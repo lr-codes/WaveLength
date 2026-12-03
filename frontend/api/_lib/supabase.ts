@@ -4,13 +4,34 @@ import { HttpError, qs } from './http.js';
 
 let admin: SupabaseClient | null = null;
 
+function cleanEnv(v?: string): string {
+  return (v || '').trim().replace(/^["']|["']$/g, '').trim();
+}
+
+function resolveSupabaseUrl(): string {
+  const candidates = [cleanEnv(process.env.SUPABASE_URL), cleanEnv(process.env.VITE_SUPABASE_URL)];
+  for (const c of candidates) {
+    if (!c) continue;
+    try {
+      const u = new URL(c);
+      if (u.protocol === 'http:' || u.protocol === 'https:') return u.origin;
+    } catch {
+      // probar siguiente candidato
+    }
+  }
+  return '';
+}
+
 /** Supabase client with the service_role key (bypasses RLS). Server-only. */
 export function db(): SupabaseClient {
   if (!admin) {
-    const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-    const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const url = resolveSupabaseUrl();
+    const key = cleanEnv(process.env.SUPABASE_SERVICE_ROLE_KEY);
     if (!url || !key) {
-      throw new HttpError(500, 'Supabase no está configurado (SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY)');
+      throw new HttpError(
+        500,
+        'Supabase no está bien configurado en Vercel (revisa que SUPABASE_URL empiece por https:// y que SUPABASE_SERVICE_ROLE_KEY esté definida)'
+      );
     }
     admin = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
   }
