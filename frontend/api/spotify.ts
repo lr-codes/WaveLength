@@ -532,11 +532,24 @@ export default route(async (req: VercelRequest, res: VercelResponse) => {
       return res.status(200).json({ playing: false });
     }
 
-    const [album] = await mapSpotifyAlbums([item.album], 1);
+    const [mappedArr, tracksData] = await Promise.all([
+      mapSpotifyAlbums([item.album], 1),
+      spotifyFetch(token, `/albums/${encodeURIComponent(item.album.id)}/tracks?limit=50`).catch(() => null),
+    ]);
+    const album = {
+      ...mappedArr[0],
+      tracks: (tracksData?.items || []).map((t: any, idx: number) => ({
+        position: t.track_number || idx + 1,
+        title: t.name,
+        length: t.duration_ms ?? undefined,
+      })),
+    };
+
     return res.status(200).json({
       playing: true,
       isPaused: !data.is_playing,
       track: item.name,
+      trackNumber: item.track_number ?? 1,
       artist: (item.artists || []).map((a: any) => a.name).join(', '),
       album,
       progressMs: data.progress_ms ?? 0,

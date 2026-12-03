@@ -22,8 +22,9 @@ function ProfileRedirect() {
 
 function AnimatedRoutes() {
   const location = useLocation();
+  const skipAnim = Boolean((location.state as { fromNowPlaying?: boolean } | null)?.fromNowPlaying);
   return (
-    <div key={location.pathname} className="page-transition">
+    <div key={location.pathname} className={skipAnim ? '' : 'page-transition'}>
       <Routes location={location}>
         <Route path="/" element={<Home />} />
         <Route path="/search" element={<Search />} />

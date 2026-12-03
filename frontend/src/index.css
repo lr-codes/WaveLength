@@ -2317,3 +2317,593 @@ button, input, textarea, select {
     scroll-behavior: auto !important;
   }
 }
+
+
+/* ==========================================================================
+   NOW PLAYING PILL + SLIDE-DOWN FLOATING MINI-PLAYER + FULLSCREEN MORPH
+   ========================================================================== */
+.now-playing {
+  border-color: rgba(29, 185, 84, 0.35);
+  box-shadow: 0 2px 14px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(29, 185, 84, 0.12);
+  padding: 4px 10px 4px 4px;
+  gap: 0.55rem;
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.2s ease,
+    background-color 0.2s ease,
+    box-shadow 0.22s ease;
+}
+
+.now-playing:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 22px rgba(29, 185, 84, 0.22), 0 0 0 1px rgba(29, 185, 84, 0.5);
+}
+
+.now-playing:active {
+  transform: scale(0.96);
+}
+
+.now-playing--open {
+  border-color: var(--spotify-green);
+  background-color: var(--bg-surface-elevated);
+  box-shadow: 0 0 0 2px rgba(29, 185, 84, 0.25);
+}
+
+.now-playing:not(.now-playing--paused) .now-playing__cover img {
+  animation: npVinylPulse 3.2s ease-in-out infinite;
+}
+
+@keyframes npVinylPulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.06); }
+}
+
+.now-playing__chev {
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+  margin-left: 0.1rem;
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), color 0.2s ease;
+  flex-shrink: 0;
+}
+
+.now-playing__chev.is-open {
+  transform: rotate(180deg);
+  color: var(--spotify-green);
+}
+
+.now-playing__progress {
+  background: linear-gradient(90deg, var(--spotify-green), #4ade80);
+  transition: width 0.9s linear;
+}
+
+/* Backdrop del pop-up flotante */
+.np-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  background: rgba(5, 9, 14, 0.52);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 4.35rem 1rem 1rem;
+  animation: npBackdropIn 0.22s ease-out forwards;
+}
+
+.np-backdrop--closing {
+  animation: npBackdropOut 0.2s ease-in forwards;
+}
+
+@keyframes npBackdropIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes npBackdropOut {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+/* Ventana flotante deslizante hacia abajo */
+.np-sheet {
+  position: relative;
+  width: min(560px, 100%);
+  border-radius: 20px;
+  overflow: hidden;
+  background-color: #101824;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(29, 185, 84, 0.22);
+  transform-origin: top center;
+  animation: npSlideDown 0.34s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.np-sheet--closing {
+  animation: npSlideUp 0.22s cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+@keyframes npSlideDown {
+  0% {
+    opacity: 0;
+    transform: translateY(-28px) scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes npSlideUp {
+  0% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-22px) scale(0.94);
+  }
+}
+
+.np-sheet__ambient {
+  position: absolute;
+  inset: -24px;
+  background-size: cover;
+  background-position: center;
+  filter: blur(36px) saturate(1.45) brightness(0.36);
+  transform: scale(1.1);
+  pointer-events: none;
+}
+
+.np-sheet__inner {
+  position: relative;
+  z-index: 2;
+  padding: 1.05rem 1.15rem 1rem;
+  background: linear-gradient(180deg, rgba(11, 17, 24, 0.55) 0%, rgba(11, 17, 24, 0.86) 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.np-sheet__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.np-sheet__meta {
+  min-width: 0;
+  flex: 1;
+}
+
+.np-sheet__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #4ade80;
+}
+
+.np-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--spotify-green);
+  box-shadow: 0 0 8px var(--spotify-green);
+  animation: npDotPulse 1.5s ease-in-out infinite;
+}
+
+.np-dot--paused {
+  animation: none;
+  opacity: 0.55;
+}
+
+@keyframes npDotPulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.35); opacity: 0.65; }
+}
+
+.np-sheet__album-title {
+  font-size: 1.08rem;
+  font-weight: 800;
+  color: var(--text-white);
+  margin-top: 0.18rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.np-sheet__album-artist {
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.np-sheet__top-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-shrink: 0;
+}
+
+.np-expand-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  padding: 0.42rem 0.78rem;
+  border-radius: var(--radius-full);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  background: rgba(37, 99, 235, 0.25);
+  color: var(--text-white);
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.16s ease, background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.np-expand-btn:hover {
+  background: var(--rym-blue);
+  border-color: var(--rym-cyan);
+  box-shadow: 0 4px 16px rgba(37, 99, 235, 0.45);
+  transform: translateY(-1px);
+}
+
+.np-expand-btn:active {
+  transform: scale(0.95);
+}
+
+.np-close-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-full);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-secondary);
+  font-size: 1.15rem;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.np-close-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+  color: var(--text-white);
+}
+
+/* Cuerpo principal: Portada grande izquierda + Lista de canciones centrada derecha (misma altura) */
+.np-sheet__body {
+  display: grid;
+  grid-template-columns: 188px 1fr;
+  gap: 1rem;
+  align-items: center;
+}
+
+.np-sheet__art-wrap {
+  position: relative;
+  width: 188px;
+  height: 188px;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  padding: 0;
+  cursor: pointer;
+  background: var(--bg-surface);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.65);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease;
+}
+
+.np-sheet__art-wrap:hover {
+  transform: scale(1.025);
+  box-shadow: 0 18px 38px rgba(0, 0, 0, 0.78), 0 0 0 2px var(--rym-cyan);
+}
+
+.np-sheet__art {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.np-sheet__art-hint {
+  position: absolute;
+  inset: auto 8px 8px 8px;
+  background: rgba(11, 17, 24, 0.78);
+  backdrop-filter: blur(6px);
+  color: var(--text-white);
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.26rem 0.55rem;
+  border-radius: var(--radius-full);
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity 0.18s ease, transform 0.18s ease;
+  text-align: center;
+}
+
+.np-sheet__art-wrap:hover .np-sheet__art-hint {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* Lista de pistas con la EXACTA misma altura que la portada */
+.np-sheet__tracks {
+  height: 188px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  mask-image: linear-gradient(180deg, transparent 0%, #000 14%, #000 86%, transparent 100%);
+  -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 14%, #000 86%, transparent 100%);
+  padding: 4px 0;
+}
+
+.np-track {
+  display: grid;
+  grid-template-columns: 22px 1fr auto;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.36rem 0.6rem;
+  border-radius: 9px;
+  font-size: 0.84rem;
+  transition: all 0.22s ease;
+}
+
+/* Pistas anteriores (ya oídas): más oscuras */
+.np-track--past {
+  opacity: 0.36;
+  color: var(--text-secondary);
+}
+
+/* Pistas siguientes: ligeramente atenuadas */
+.np-track--next {
+  opacity: 0.58;
+  color: var(--text-main);
+}
+
+/* Pista sonando ahora mismo (en el medio): iluminada */
+.np-track--current {
+  opacity: 1;
+  color: var(--text-white);
+  font-weight: 700;
+  background: linear-gradient(90deg, rgba(29, 185, 84, 0.22), rgba(56, 189, 248, 0.16));
+  border: 1px solid rgba(74, 222, 128, 0.42);
+  box-shadow: 0 4px 18px rgba(29, 185, 84, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  transform: scale(1.015);
+}
+
+.np-track__num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  color: inherit;
+}
+
+.np-track__title {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.np-track__len {
+  font-size: 0.73rem;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.78;
+}
+
+/* Mini ecualizador en la pista activa */
+.np-eq {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 12px;
+}
+
+.np-eq i {
+  width: 2.5px;
+  height: 11px;
+  border-radius: 2px;
+  background: #4ade80;
+  animation: eq 0.65s ease-in-out infinite alternate;
+}
+
+.np-eq i:nth-child(2) { animation-delay: 0.2s; height: 12px; }
+.np-eq i:nth-child(3) { animation-delay: 0.42s; height: 7px; }
+.np-eq--paused i { animation: none; height: 4px; opacity: 0.6; }
+
+/* Pie del pop-up: barra de progreso y botón valorar */
+.np-sheet__footer {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  padding-top: 0.2rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.np-bar-wrap {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex: 1;
+}
+
+.np-time {
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  min-width: 2.2rem;
+}
+
+.np-bar {
+  flex: 1;
+  height: 4px;
+  border-radius: var(--radius-full);
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.np-bar__fill {
+  height: 100%;
+  border-radius: var(--radius-full);
+  background: linear-gradient(90deg, var(--spotify-green), #4ade80);
+  transition: width 0.9s linear;
+}
+
+.np-rate-btn {
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.14);
+  color: #fcd34d;
+  border-radius: var(--radius-full);
+  padding: 0.34rem 0.78rem;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.16s ease, transform 0.14s ease;
+}
+
+.np-rate-btn:hover {
+  background: rgba(245, 158, 11, 0.26);
+  color: #fff;
+}
+
+.np-rate-btn:active {
+  transform: scale(0.95);
+}
+
+/* Transición fluida «Hacer grande» que agranda el pop-up hasta ocupar toda la pantalla */
+.np-morph {
+  position: fixed;
+  z-index: 300;
+  overflow: hidden;
+  background-color: var(--bg-canvas);
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.85);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    top 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    left 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    width 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    height 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.24s ease;
+  pointer-events: none;
+}
+
+.np-morph--fade {
+  opacity: 0;
+}
+
+.np-morph__bg {
+  position: absolute;
+  inset: -40px;
+  background-size: cover;
+  background-position: center;
+  filter: blur(48px) saturate(1.4) brightness(0.32);
+  transform: scale(1.12);
+}
+
+.np-morph__content {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+  padding: 2rem;
+  transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.np-morph--start .np-morph__content {
+  transform: scale(0.88);
+}
+
+.np-morph--expand .np-morph__content,
+.np-morph--fade .np-morph__content {
+  transform: scale(1.04);
+}
+
+.np-morph__cover {
+  width: 190px;
+  height: 190px;
+  border-radius: 12px;
+  object-fit: cover;
+  box-shadow: 0 20px 55px rgba(0, 0, 0, 0.75);
+}
+
+.np-morph__text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.np-morph__text strong {
+  font-size: 1.6rem;
+  font-weight: 800;
+  color: var(--text-white);
+}
+
+.np-morph__text span {
+  font-size: 1.05rem;
+  color: var(--text-secondary);
+}
+
+/* Ajuste responsive en móvil para mantener portada izquierda + pistas derecha a la misma altura */
+@media (max-width: 600px) {
+  .now-playing {
+    max-width: 155px;
+  }
+
+  .np-backdrop {
+    padding: 3.85rem 0.65rem 1rem;
+  }
+
+  .np-sheet__inner {
+    padding: 0.85rem 0.9rem;
+  }
+
+  .np-sheet__body {
+    grid-template-columns: 128px 1fr;
+    gap: 0.75rem;
+  }
+
+  .np-sheet__art-wrap {
+    width: 128px;
+    height: 128px;
+  }
+
+  .np-sheet__tracks {
+    height: 128px;
+    gap: 2px;
+  }
+
+  .np-track {
+    padding: 0.22rem 0.42rem;
+    font-size: 0.76rem;
+    grid-template-columns: 18px 1fr auto;
+    gap: 0.35rem;
+  }
+
+  .np-expand-btn span {
+    display: none;
+  }
+
+  .np-morph__content {
+    flex-direction: column;
+    text-align: center;
+  }
+
+  .np-morph__cover {
+    width: 168px;
+    height: 168px;
+  }
+}

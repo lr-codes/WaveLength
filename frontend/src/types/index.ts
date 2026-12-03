@@ -114,6 +114,7 @@ export interface SpotifyAlbum {
   lastPlayedAt?: string;
   tracksPlayed?: number;
   totalTracks?: number;
+  tracks?: Track[];
 }
 
 export type NowPlaying =
@@ -122,6 +123,7 @@ export type NowPlaying =
       playing: true;
       isPaused: boolean;
       track: string;
+      trackNumber?: number;
       artist: string;
       album: SpotifyAlbum;
       progressMs: number;
