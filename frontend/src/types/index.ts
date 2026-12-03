@@ -111,6 +111,7 @@ export interface SpotifyAlbum {
   mbid: string | null;
   lastPlayedAt?: string;
   tracksPlayed?: number;
+  totalTracks?: number;
 }
 
 export type NowPlaying =

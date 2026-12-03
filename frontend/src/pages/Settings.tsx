@@ -27,12 +27,14 @@ export default function Settings() {
   const [preview, setPreview] = useState<CsvImportResult | null>(null);
   const [result, setResult] = useState<CsvImportResult | null>(null);
   const [busy, setBusy] = useState<'' | 'dry' | 'import' | 'export' | 'unlink'>('');
+  const [spotifyStatus, setSpotifyStatus] = useState<{ configured: boolean; redirectUri: string } | null>(null);
 
   const fileRef = useRef<HTMLInputElement>(null);
   const avatarFileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     document.title = 'Ajustes · Wavelength';
+    api.getSpotifyStatus().then(setSpotifyStatus).catch(() => setSpotifyStatus(null));
   }, []);
 
   useEffect(() => {
@@ -52,6 +54,13 @@ export default function Settings() {
     if (s === 'connected') {
       setToast({ type: 'ok', msg: '¡Spotify conectado correctamente!' });
       refreshUser();
+    } else if (s === 'not_configured') {
+      setToast({
+        type: 'err',
+        msg: 'Faltan SPOTIFY_CLIENT_ID y SPOTIFY_CLIENT_SECRET en las variables de entorno de Vercel.',
+      });
+    } else if (s === 'expired') {
+      setToast({ type: 'err', msg: 'La solicitud de Spotify caducó. Inténtalo de nuevo.' });
     } else {
       setToast({ type: 'err', msg: 'No se pudo conectar con Spotify.' });
     }
@@ -316,8 +325,8 @@ export default function Settings() {
             <strong>Spotify</strong>
             <p className="muted small">
               {user?.spotify?.connected
-                ? `Conectado${user.spotify.displayName ? ` como ${user.spotify.displayName}` : ''}. Verás lo que suena ahora, tus tops y sugerencias automáticas.`
-                : 'Conecta tu cuenta para ver lo que escuchas en tiempo real y recibir sugerencias para tu diario.'}
+                ? `Conectado${user.spotify.displayName ? ` como ${user.spotify.displayName}` : ''}. Cuando escuches alrededor del 70% (±5%) de un álbum te avisaremos con un pop-up para añadirlo a «Escuchar más tarde».`
+                : 'Conecta tu cuenta para ver lo que escuchas ahora, tus tops y recibir un pop-up automático cuando oigas un 70% (±5%) de un álbum.'}
             </p>
           </div>
           {user?.spotify?.connected ? (
@@ -327,6 +336,7 @@ export default function Settings() {
           ) : (
             <Button
               id="settings-spotify-link"
+              disabled={spotifyStatus !== null && !spotifyStatus.configured}
               onClick={() => {
                 window.location.href = api.spotifyLoginUrl();
               }}
@@ -335,6 +345,29 @@ export default function Settings() {
             </Button>
           )}
         </div>
+        {spotifyStatus && !spotifyStatus.configured && (
+          <div className="auth__notice auth__notice--warn mt">
+            <p>
+              <strong>Falta activar las credenciales de Spotify en Vercel:</strong> añade{' '}
+              <code>SPOTIFY_CLIENT_ID</code> y <code>SPOTIFY_CLIENT_SECRET</code> en tu proyecto de Vercel y pon esta
+              Redirect URI en tu app de Spotify Developer Dashboard:
+            </p>
+            <div className="profile-actions">
+              <code className="small">{spotifyStatus.redirectUri}</code>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  navigator.clipboard?.writeText(spotifyStatus.redirectUri);
+                  setToast({ type: 'ok', msg: 'Redirect URI copiada al portapapeles' });
+                }}
+              >
+                Copiar URI
+              </Button>
+            </div>
+          </div>
+        )}
       </section>
 
       <section className="card glass">

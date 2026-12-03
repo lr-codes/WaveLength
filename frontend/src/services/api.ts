@@ -981,6 +981,8 @@ export async function importCsv(file: File, dryRun: boolean): Promise<CsvImportR
 // =====================================================================
 // Spotify (vía Serverless endpoints)
 // =====================================================================
+export const getSpotifyStatus = () =>
+  http.get<{ configured: boolean; redirectUri: string }>('/spotify/status').then((r) => r.data);
 export const spotifyLoginUrl = () => `${API_URL}/spotify/login?token=${encodeURIComponent(getToken() || '')}`;
 export const disconnectSpotify = () => http.delete<{ ok: true }>('/spotify').then((r) => r.data);
 export const getNowPlaying = () => http.get<NowPlaying>('/spotify/now-playing').then((r) => r.data);
@@ -994,6 +996,8 @@ export const getSuggestions = () =>
   http.get<{ suggestions: Suggestion[] }>('/spotify/suggestions').then((r) => r.data.suggestions);
 export const dismissSuggestion = (id: string) =>
   http.post<{ ok: true }>(`/spotify/suggestions/${id}/dismiss`).then((r) => r.data);
+export const addSuggestionToWatchlist = (id: string) =>
+  http.post<{ ok: true; wantToListen: boolean; mbid: string }>(`/spotify/suggestions/${id}/watchlist`).then((r) => r.data);
 export const acceptSuggestion = (id: string, data: { rating?: number | null; review?: string }) =>
   http.post<LogEntry>(`/spotify/suggestions/${id}/accept`, data).then((r) => r.data);
 

@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import { route, HttpError, originOf, qs } from './_lib/http.js';
 import { db, requireUser } from './_lib/supabase.js';
 import { encrypt, decrypt } from './_lib/crypto.js';
+import { fetchAlbumDetails, searchDeezer, searchItunes } from './_lib/music.js';
 
 const ACCOUNTS = 'https://accounts.spotify.com';
 const API = 'https://api.spotify.com/v1';
@@ -14,18 +15,36 @@ const SCOPES = [
   'user-library-read',
 ].join(' ');
 
+// Regla de detección: 70% del álbum con ±5% de margen de error → umbral mínimo 65%
+const LISTEN_TARGET_RATIO = 0.7;
+const LISTEN_MARGIN_RATIO = 0.05;
+const LISTEN_MIN_RATIO = LISTEN_TARGET_RATIO - LISTEN_MARGIN_RATIO; // 0.65
+const WINDOW_MS = 24 * 60 * 60 * 1000;
+
 const b64url = (b: Buffer) =>
   b.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
+const norm = (s: string) =>
+  s
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\(.*?\)|\[.*?\]/g, '')
+    .replace(/[^a-z0-9]/g, '');
+
+function isSpotifyConfigured() {
+  return Boolean(process.env.SPOTIFY_CLIENT_ID);
+}
+
 function getRedirectUri(req: VercelRequest) {
   if (process.env.SPOTIFY_REDIRECT_URI) return process.env.SPOTIFY_REDIRECT_URI;
-  return `${originOf(req)}/api/spotify?path=callback`;
+  return `${originOf(req)}/api/spotify/callback`;
 }
 
 async function tokenRequest(body: Record<string, string>, redirectUri: string) {
   const clientId = process.env.SPOTIFY_CLIENT_ID;
   const clientSecret = process.env.SPOTIFY_CLIENT_SECRET;
-  if (!clientId) throw new HttpError(503, 'Spotify no está configurado');
+  if (!clientId) throw new HttpError(503, 'Spotify no está configurado en el servidor');
 
   const headers: Record<string, string> = { 'Content-Type': 'application/x-www-form-urlencoded' };
   if (clientSecret) {
@@ -77,14 +96,333 @@ async function getAccessToken(userId: string, redirectUri: string): Promise<stri
   return tok.access_token;
 }
 
+async function spotifyFetch(token: string, endpoint: string): Promise<any> {
+  const res = await fetch(`${API}${endpoint}`, {
+    headers: { Authorization: `Bearer ${token}` },
+    signal: AbortSignal.timeout(8000),
+  });
+  if (res.status === 204) return null;
+  if (res.status === 401) throw new HttpError(401, 'La sesión de Spotify caducó. Vuelve a conectarlo en Ajustes.');
+  if (!res.ok) throw new HttpError(502, `Error de la API de Spotify (${res.status})`);
+  return res.json();
+}
+
+function cleanAlbumTitle(title: string) {
+  return (
+    title
+      .replace(/\s*[-([\s]*(remaster(ed)?|deluxe|expanded|anniversary|special|bonus|explicit|clean).*$/i, '')
+      .trim() || title
+  );
+}
+
+/** Resuelve un álbum de Spotify a un ID del catálogo público (iTunes / Deezer) con caché en Supabase. */
+async function resolveCatalogId(spAlbum: any): Promise<string | null> {
+  const spotifyId = spAlbum?.id;
+  if (!spotifyId) return null;
+
+  const supabase = db();
+  const { data: hit } = await supabase
+    .from('spotify_album_map')
+    .select('mbid')
+    .eq('spotify_id', spotifyId)
+    .maybeSingle();
+
+  if (hit && hit.mbid) return hit.mbid;
+
+  const artist = spAlbum.artists?.[0]?.name || '';
+  const title = cleanAlbumTitle(spAlbum.name || '');
+  if (!title) return null;
+
+  const targetTitle = norm(title);
+  const targetArtist = norm(artist);
+
+  let resolved: string | null = null;
+  try {
+    const query = `${artist} ${title}`.trim();
+    const itunesMatches = await searchItunes(query, 8);
+    const bestItunes =
+      itunesMatches.find((m) => norm(m.title) === targetTitle && norm(m.artist).includes(targetArtist)) ||
+      itunesMatches.find((m) => norm(m.title).includes(targetTitle) && norm(m.artist).includes(targetArtist)) ||
+      itunesMatches.find((m) => norm(m.title) === targetTitle) ||
+      itunesMatches[0];
+
+    if (bestItunes) {
+      resolved = bestItunes.mbid;
+    } else {
+      const deezerMatches = await searchDeezer(query, 6);
+      const bestDeezer =
+        deezerMatches.find((m) => norm(m.title) === targetTitle && norm(m.artist).includes(targetArtist)) ||
+        deezerMatches[0];
+      if (bestDeezer) resolved = bestDeezer.mbid;
+    }
+  } catch {
+    return null;
+  }
+
+  await supabase
+    .from('spotify_album_map')
+    .upsert(
+      {
+        spotify_id: spotifyId,
+        mbid: resolved,
+        total_tracks: spAlbum.total_tracks || null,
+      },
+      { onConflict: 'spotify_id' }
+    )
+    .then(() => undefined);
+
+  return resolved;
+}
+
+async function mapSpotifyAlbums(spAlbums: any[], maxResolve = 6) {
+  const supabase = db();
+  const ids = spAlbums.map((a) => a.id).filter(Boolean);
+  const byId = new Map<string, string | null>();
+
+  if (ids.length > 0) {
+    const { data: cached } = await supabase
+      .from('spotify_album_map')
+      .select('spotify_id, mbid')
+      .in('spotify_id', ids);
+    for (const row of cached || []) {
+      byId.set(row.spotify_id, row.mbid);
+    }
+  }
+
+  let resolvedCount = 0;
+  const out = [];
+
+  for (const a of spAlbums) {
+    let mbid: string | null = byId.has(a.id) ? byId.get(a.id) ?? null : null;
+    if (!byId.has(a.id) && resolvedCount < maxResolve) {
+      resolvedCount += 1;
+      mbid = await resolveCatalogId(a);
+    }
+    out.push({
+      spotifyId: a.id,
+      title: a.name,
+      artist: (a.artists || []).map((x: any) => x.name).join(', '),
+      coverImage: a.images?.[0]?.url || '',
+      mbid,
+      totalTracks: a.total_tracks || undefined,
+    });
+  }
+
+  return out;
+}
+
+/** Garantiza que un álbum (resuelto o directamente desde Spotify) exista en public.albums y devuelve su row. */
+async function ensureAlbumRowFromSpotify(albumMeta: {
+  spotifyId: string;
+  mbid: string | null;
+  title: string;
+  artist: string;
+  coverImage?: string;
+}) {
+  const supabase = db();
+
+  // 1. Si tenemos ID del catálogo público, cargar detalles reales y guardar
+  if (albumMeta.mbid) {
+    const { data: existing } = await supabase.from('albums').select('*').eq('mbid', albumMeta.mbid).maybeSingle();
+    if (existing) return existing;
+
+    try {
+      const details = await fetchAlbumDetails(albumMeta.mbid);
+      const { data: upserted } = await supabase
+        .from('albums')
+        .upsert(
+          {
+            ...details,
+            spotify_id: albumMeta.spotifyId,
+          },
+          { onConflict: 'mbid' }
+        )
+        .select('*')
+        .single();
+      if (upserted) return upserted;
+    } catch {
+      // Fallback a los metadatos de Spotify
+    }
+  }
+
+  // 2. Fallback por spotify_id o mbid sintético `spotify-<id>`
+  const fallbackMbid = albumMeta.mbid || `spotify-${albumMeta.spotifyId}`;
+  const { data: upserted, error } = await supabase
+    .from('albums')
+    .upsert(
+      {
+        mbid: fallbackMbid,
+        title: albumMeta.title,
+        artist: albumMeta.artist,
+        cover_image: albumMeta.coverImage || '',
+        primary_type: 'Album',
+        spotify_id: albumMeta.spotifyId,
+      },
+      { onConflict: 'mbid' }
+    )
+    .select('*')
+    .single();
+
+  if (error || !upserted) throw new HttpError(500, 'No se pudo guardar el álbum');
+  return upserted;
+}
+
+function dayKeyUtc(d: Date) {
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * Analiza las escuchas recientes (+ canción actual) de Spotify y crea sugerencias
+ * cuando el usuario escucha >= 65% (70% con ±5% de margen de error) de un álbum.
+ */
+async function detectAlbumSuggestions(userId: string, token: string) {
+  const supabase = db();
+
+  const [recentData, currentData] = await Promise.all([
+    spotifyFetch(token, '/me/player/recently-played?limit=50').catch(() => null),
+    spotifyFetch(token, '/me/player/currently-playing').catch(() => null),
+  ]);
+
+  const byAlbum = new Map<string, { album: any; plays: { trackId: string; at: number }[] }>();
+
+  for (const it of recentData?.items || []) {
+    const album = it.track?.album;
+    if (!album?.id || !it.track?.id) continue;
+    if (!byAlbum.has(album.id)) byAlbum.set(album.id, { album, plays: [] });
+    byAlbum.get(album.id)!.plays.push({
+      trackId: it.track.id,
+      at: new Date(it.played_at).getTime(),
+    });
+  }
+
+  // Incluir también la pista que está sonando ahora si lleva más de 30s
+  if (
+    currentData?.currently_playing_type === 'track' &&
+    currentData.item?.id &&
+    currentData.item?.album?.id &&
+    (currentData.progress_ms ?? 0) >= 30_000
+  ) {
+    const album = currentData.item.album;
+    if (!byAlbum.has(album.id)) byAlbum.set(album.id, { album, plays: [] });
+    byAlbum.get(album.id)!.plays.push({
+      trackId: currentData.item.id,
+      at: Date.now(),
+    });
+  }
+
+  // Cargar watchlist actual del usuario para no sugerir discos que ya tiene en "Escuchar más tarde"
+  const { data: userWatchlist } = await supabase
+    .from('watchlist')
+    .select('albums(mbid, spotify_id)')
+    .eq('user_id', userId);
+  const watchlistMbids = new Set<string>();
+  const watchlistSpotifyIds = new Set<string>();
+  for (const w of userWatchlist || []) {
+    const a: any = (w as any).albums;
+    if (a?.mbid) watchlistMbids.add(a.mbid);
+    if (a?.spotify_id) watchlistSpotifyIds.add(a.spotify_id);
+  }
+
+  for (const { album, plays } of byAlbum.values()) {
+    const total = Number(album.total_tracks || 0);
+    // Ignorar singles de 1-2 canciones; requerir mínimo 3 pistas para considerarlo álbum/EP
+    if (total < 3) continue;
+    if (watchlistSpotifyIds.has(album.id)) continue;
+
+    plays.sort((a, b) => a.at - b.at);
+    let bestUnique = 0;
+    let bestEnd = 0;
+
+    for (let i = 0; i < plays.length; i++) {
+      const set = new Set<string>();
+      for (let j = i; j < plays.length && plays[j].at - plays[i].at <= WINDOW_MS; j++) {
+        set.add(plays[j].trackId);
+        if (set.size > bestUnique) {
+          bestUnique = set.size;
+          bestEnd = plays[j].at;
+        }
+      }
+    }
+
+    const ratio = bestUnique / total;
+    // 70% con ±5% de margen de error → >= 65% (ej: 67% en un álbum de 6, 9 o 12 canciones)
+    if (ratio < LISTEN_MIN_RATIO) continue;
+
+    const detectedAt = new Date(bestEnd || Date.now());
+    const dKey = dayKeyUtc(detectedAt);
+
+    // ¿Ya existe una sugerencia para este álbum hoy (pendiente, aceptada o descartada)?
+    const { data: existingSug } = await supabase
+      .from('listen_suggestions')
+      .select('id')
+      .eq('user_id', userId)
+      .eq('spotify_id', album.id)
+      .eq('day_key', dKey)
+      .maybeSingle();
+    if (existingSug) continue;
+
+    const [mapped] = await mapSpotifyAlbums([album], 1);
+    if (mapped.mbid && watchlistMbids.has(mapped.mbid)) continue;
+
+    // ¿Ya lo registró hoy en su diario?
+    if (mapped.mbid) {
+      const { data: dbAlbum } = await supabase.from('albums').select('id').eq('mbid', mapped.mbid).maybeSingle();
+      if (dbAlbum) {
+        const startDay = `${dKey}T00:00:00.000Z`;
+        const endDay = `${dKey}T23:59:59.999Z`;
+        const { data: loggedToday } = await supabase
+          .from('log_entries')
+          .select('id')
+          .eq('user_id', userId)
+          .eq('album_id', dbAlbum.id)
+          .gte('listened_at', startDay)
+          .lte('listened_at', endDay)
+          .maybeSingle();
+        if (loggedToday) continue;
+      }
+    }
+
+    const percentListened = Math.round(Math.min(1, ratio) * 100);
+    await supabase
+      .from('listen_suggestions')
+      .upsert(
+        {
+          user_id: userId,
+          spotify_id: album.id,
+          album: {
+            ...mapped,
+            tracksPlayed: bestUnique,
+            totalTracks: total,
+          },
+          percent_listened: percentListened,
+          detected_at: detectedAt.toISOString(),
+          day_key: dKey,
+          status: 'pending',
+        },
+        { onConflict: 'user_id,spotify_id,day_key', ignoreDuplicates: true }
+      );
+  }
+}
+
 export default route(async (req: VercelRequest, res: VercelResponse) => {
   const path = qs(req.query.path).replace(/^\/+/, '');
-  const method = req.method?.toUpperCase();
+  const method = (req.method || 'GET').toUpperCase();
   const redirectUri = getRedirectUri(req);
   const origin = originOf(req);
 
-  // 1. Iniciar login Spotify (GET /api/spotify?path=login&token=...)
+  // 0. Estado de configuración de Spotify (GET /api/spotify/status)
+  if (path === 'status') {
+    return res.status(200).json({
+      configured: isSpotifyConfigured(),
+      redirectUri,
+    });
+  }
+
+  // 1. Iniciar login Spotify OAuth PKCE (GET /api/spotify/login?token=...)
   if (path === 'login') {
+    if (!isSpotifyConfigured()) {
+      return res.redirect(302, `${origin}/settings?spotify=not_configured`);
+    }
     const userId = await requireUser(req);
     const verifier = b64url(crypto.randomBytes(64));
     const challenge = b64url(crypto.createHash('sha256').update(verifier).digest());
@@ -99,7 +437,7 @@ export default route(async (req: VercelRequest, res: VercelResponse) => {
     });
 
     const params = new URLSearchParams({
-      client_id: process.env.SPOTIFY_CLIENT_ID || '',
+      client_id: process.env.SPOTIFY_CLIENT_ID!,
       response_type: 'code',
       redirect_uri: redirectUri,
       code_challenge_method: 'S256',
@@ -111,7 +449,7 @@ export default route(async (req: VercelRequest, res: VercelResponse) => {
     return res.redirect(302, `${ACCOUNTS}/authorize?${params}`);
   }
 
-  // 2. Callback OAuth (GET /api/spotify?path=callback&code=...&state=...)
+  // 2. Callback OAuth (GET /api/spotify/callback?code=...&state=...)
   if (path === 'callback') {
     const code = qs(req.query.code);
     const state = qs(req.query.state);
@@ -178,7 +516,7 @@ export default route(async (req: VercelRequest, res: VercelResponse) => {
     return res.status(200).json({ ok: true });
   }
 
-  // 4. Reproducción actual (GET /api/spotify?path=now-playing)
+  // 4. Reproducción actual (GET /api/spotify/now-playing)
   if (path === 'now-playing') {
     const userId = await requireUser(req);
     let token: string;
@@ -188,28 +526,13 @@ export default route(async (req: VercelRequest, res: VercelResponse) => {
       return res.status(200).json({ playing: false });
     }
 
-    const spotifyRes = await fetch(`${API}/me/player/currently-playing`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-
-    if (spotifyRes.status === 204 || !spotifyRes.ok) {
-      return res.status(200).json({ playing: false });
-    }
-
-    const data: any = await spotifyRes.json().catch(() => null);
+    const data = await spotifyFetch(token, '/me/player/currently-playing').catch(() => null);
     const item = data?.item;
     if (!item || data.currently_playing_type !== 'track' || !item.album) {
       return res.status(200).json({ playing: false });
     }
 
-    const album = {
-      spotifyId: item.album.id,
-      title: item.album.name,
-      artist: (item.album.artists || []).map((a: any) => a.name).join(', '),
-      coverImage: item.album.images?.[0]?.url || '',
-      mbid: null,
-    };
-
+    const [album] = await mapSpotifyAlbums([item.album], 1);
     return res.status(200).json({
       playing: true,
       isPaused: !data.is_playing,
@@ -221,7 +544,7 @@ export default route(async (req: VercelRequest, res: VercelResponse) => {
     });
   }
 
-  // 5. Escuchas recientes (GET /api/spotify?path=recent)
+  // 5. Escuchas recientes (GET /api/spotify/recent)
   if (path === 'recent') {
     const userId = await requireUser(req);
     let token: string;
@@ -231,28 +554,199 @@ export default route(async (req: VercelRequest, res: VercelResponse) => {
       return res.status(200).json({ albums: [] });
     }
 
-    const spotifyRes = await fetch(`${API}/me/player/recently-played?limit=50`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    const data = await spotifyFetch(token, '/me/player/recently-played?limit=50').catch(() => null);
+    const groups = new Map<string, { album: any; last: string; tracks: Set<string> }>();
 
-    if (!spotifyRes.ok) return res.status(200).json({ albums: [] });
-    const data: any = await spotifyRes.json().catch(() => null);
-
-    const albumsMap = new Map<string, any>();
     for (const it of data?.items || []) {
       const a = it.track?.album;
-      if (!a?.id || albumsMap.has(a.id)) continue;
-      albumsMap.set(a.id, {
-        spotifyId: a.id,
-        title: a.name,
-        artist: (a.artists || []).map((art: any) => art.name).join(', '),
-        coverImage: a.images?.[0]?.url || '',
-        mbid: null,
-        lastPlayedAt: it.played_at,
-      });
+      if (!a?.id) continue;
+      const g = groups.get(a.id) || { album: a, last: it.played_at, tracks: new Set<string>() };
+      if (it.played_at > g.last) g.last = it.played_at;
+      if (it.track?.id) g.tracks.add(it.track.id);
+      groups.set(a.id, g);
     }
 
-    return res.status(200).json({ albums: Array.from(albumsMap.values()) });
+    const list = [...groups.values()].sort((a, b) => b.last.localeCompare(a.last));
+    const mapped = await mapSpotifyAlbums(
+      list.map((g) => g.album),
+      8
+    );
+
+    return res.status(200).json({
+      albums: mapped.map((m, i) => ({
+        ...m,
+        lastPlayedAt: list[i].last,
+        tracksPlayed: list[i].tracks.size,
+      })),
+    });
+  }
+
+  // 6. Top álbumes (GET /api/spotify/top-albums?range=short_term|medium_term|long_term)
+  if (path === 'top-albums') {
+    const userId = await requireUser(req);
+    const range = qs(req.query.range) || 'medium_term';
+    if (!['short_term', 'medium_term', 'long_term'].includes(range)) {
+      throw new HttpError(400, 'Rango de tiempo no válido');
+    }
+    const token = await getAccessToken(userId, redirectUri);
+    const data = await spotifyFetch(token, `/me/top/tracks?limit=50&time_range=${range}`);
+
+    const groups = new Map<string, { album: any; count: number; firstIdx: number }>();
+    (data?.items || []).forEach((t: any, idx: number) => {
+      const a = t.album;
+      if (!a?.id) return;
+      const g = groups.get(a.id) || { album: a, count: 0, firstIdx: idx };
+      g.count += 1;
+      groups.set(a.id, g);
+    });
+
+    const list = [...groups.values()].sort((a, b) => b.count - a.count || a.firstIdx - b.firstIdx);
+    const mapped = await mapSpotifyAlbums(
+      list.map((g) => g.album),
+      8
+    );
+    return res.status(200).json({
+      albums: mapped.map((m, i) => ({ ...m, tracksPlayed: list[i].count })),
+    });
+  }
+
+  // 7. Álbumes guardados en biblioteca de Spotify (GET /api/spotify/saved-albums)
+  if (path === 'saved-albums') {
+    const userId = await requireUser(req);
+    const token = await getAccessToken(userId, redirectUri);
+    const data = await spotifyFetch(token, '/me/albums?limit=50');
+    const spAlbums = (data?.items || []).map((i: any) => i.album).filter(Boolean);
+    const mapped = await mapSpotifyAlbums(spAlbums, 8);
+    return res.status(200).json({ albums: mapped });
+  }
+
+  // 8. Sugerencias basadas en 70% ± 5% de escucha (GET /api/spotify/suggestions)
+  if (path === 'suggestions' && method === 'GET') {
+    const userId = await requireUser(req);
+    let token: string;
+    try {
+      token = await getAccessToken(userId, redirectUri);
+    } catch {
+      return res.status(200).json({ suggestions: [] });
+    }
+
+    try {
+      await detectAlbumSuggestions(userId, token);
+    } catch (err) {
+      console.warn('Error detectando sugerencias de Spotify:', err);
+    }
+
+    const supabase = db();
+    const { data: rows } = await supabase
+      .from('listen_suggestions')
+      .select('id, album, percent_listened, detected_at')
+      .eq('user_id', userId)
+      .eq('status', 'pending')
+      .order('detected_at', { ascending: false })
+      .limit(15);
+
+    const suggestions = (rows || []).map((r: any) => ({
+      _id: r.id,
+      album: r.album,
+      percentListened: r.percent_listened,
+      detectedAt: r.detected_at,
+    }));
+
+    return res.status(200).json({ suggestions });
+  }
+
+  // 9. Acciones sobre una sugerencia: dismiss | watchlist | accept
+  const sugMatch = path.match(/^suggestions\/([^/]+)\/(dismiss|watchlist|accept)$/);
+  if (sugMatch && method === 'POST') {
+    const [, sugId, action] = sugMatch;
+    const userId = await requireUser(req);
+    const supabase = db();
+
+    const { data: s, error: sErr } = await supabase
+      .from('listen_suggestions')
+      .select('*')
+      .eq('id', sugId)
+      .eq('user_id', userId)
+      .maybeSingle();
+
+    if (sErr || !s) throw new HttpError(404, 'Sugerencia no encontrada');
+
+    if (action === 'dismiss') {
+      await supabase
+        .from('listen_suggestions')
+        .update({ status: 'dismissed' })
+        .eq('id', sugId)
+        .eq('user_id', userId);
+      return res.status(200).json({ ok: true });
+    }
+
+    if (action === 'watchlist') {
+      const albumRow = await ensureAlbumRowFromSpotify(s.album);
+      await supabase.from('watchlist').upsert(
+        {
+          user_id: userId,
+          album_id: albumRow.id,
+        },
+        { onConflict: 'user_id,album_id' }
+      );
+      await supabase
+        .from('listen_suggestions')
+        .update({ status: 'accepted' })
+        .eq('id', sugId)
+        .eq('user_id', userId);
+
+      return res.status(200).json({ ok: true, wantToListen: true, mbid: albumRow.mbid });
+    }
+
+    if (action === 'accept') {
+      const body = (req.body || {}) as { rating?: number | null; review?: string };
+      const albumRow = await ensureAlbumRowFromSpotify(s.album);
+      const { data: entry, error: entryErr } = await supabase
+        .from('log_entries')
+        .insert({
+          user_id: userId,
+          album_id: albumRow.id,
+          rating: body.rating !== undefined ? body.rating : null,
+          review: body.review || null,
+          listened_at: s.detected_at || new Date().toISOString(),
+        })
+        .select('*, user:profiles(id, username, profile_picture), album:albums(*)')
+        .single();
+
+      if (entryErr || !entry) throw new HttpError(500, 'No se pudo registrar la escucha');
+
+      await supabase
+        .from('listen_suggestions')
+        .update({ status: 'accepted' })
+        .eq('id', sugId)
+        .eq('user_id', userId);
+
+      return res.status(201).json({
+        _id: entry.id,
+        user: {
+          _id: entry.user?.id || userId,
+          username: entry.user?.username || 'usuario',
+          profilePicture: entry.user?.profile_picture,
+        },
+        album: {
+          _id: albumRow.id,
+          mbid: albumRow.mbid,
+          title: albumRow.title,
+          artist: albumRow.artist,
+          coverImage: albumRow.cover_image,
+          genres: albumRow.genres || [],
+          averageRating: Number(albumRow.average_rating || 0),
+          ratingCount: Number(albumRow.rating_count || 0),
+        },
+        rating: entry.rating !== null ? Number(entry.rating) : null,
+        review: entry.review || undefined,
+        listenedAt: entry.listened_at,
+        relisten: Boolean(entry.relisten),
+        liked: Boolean(entry.liked),
+        tags: entry.tags || [],
+        createdAt: entry.created_at,
+      });
+    }
   }
 
   throw new HttpError(404, 'Ruta de Spotify no encontrada');

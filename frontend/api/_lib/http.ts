@@ -27,7 +27,7 @@ export const route =
 export const handle = route;
 
 export const ALBUM_ID_RE =
-  /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|itunes-\d+|deezer-\d+)$/i;
+  /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|itunes-\d+|deezer-\d+|spotify-[a-z0-9]+)$/i;
 
 export function assertAlbumId(id: string) {
   if (!ALBUM_ID_RE.test(id)) throw new HttpError(400, 'Identificador de álbum no válido');

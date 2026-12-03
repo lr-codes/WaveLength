@@ -1,6 +1,7 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { LogModalProvider } from './context/LogModalContext';
+import { SpotifySuggestionsProvider } from './context/SpotifySuggestionsContext';
 import Header from './components/layout/Header';
 import Footer from './components/layout/Footer';
 import BottomNav from './components/layout/BottomNav';
@@ -24,25 +25,27 @@ export default function App() {
     <BrowserRouter>
       <AuthProvider>
         <LogModalProvider>
-          <div className="app">
-            <Header />
-            <main className="main">
-              <Routes>
-                <Route path="/" element={<Home />} />
-                <Route path="/search" element={<Search />} />
-                <Route path="/lists" element={<Lists />} />
-                <Route path="/album/:mbid" element={<AlbumDetail />} />
-                <Route path="/u/:username" element={<Profile />} />
-                <Route path="/profile" element={<ProfileRedirect />} />
-                <Route path="/settings" element={<ProtectedRoute><Settings /></ProtectedRoute>} />
-                <Route path="/login" element={<AuthPage mode="login" />} />
-                <Route path="/register" element={<AuthPage mode="register" />} />
-                <Route path="*" element={<Navigate to="/" replace />} />
-              </Routes>
-            </main>
-            <Footer />
-            <BottomNav />
-          </div>
+          <SpotifySuggestionsProvider>
+            <div className="app">
+              <Header />
+              <main className="main">
+                <Routes>
+                  <Route path="/" element={<Home />} />
+                  <Route path="/search" element={<Search />} />
+                  <Route path="/lists" element={<Lists />} />
+                  <Route path="/album/:mbid" element={<AlbumDetail />} />
+                  <Route path="/u/:username" element={<Profile />} />
+                  <Route path="/profile" element={<ProfileRedirect />} />
+                  <Route path="/settings" element={<ProtectedRoute><Settings /></ProtectedRoute>} />
+                  <Route path="/login" element={<AuthPage mode="login" />} />
+                  <Route path="/register" element={<AuthPage mode="register" />} />
+                  <Route path="*" element={<Navigate to="/" replace />} />
+                </Routes>
+              </main>
+              <Footer />
+              <BottomNav />
+            </div>
+          </SpotifySuggestionsProvider>
         </LogModalProvider>
       </AuthProvider>
     </BrowserRouter>
