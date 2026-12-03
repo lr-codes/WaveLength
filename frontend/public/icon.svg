@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0b1118"/>
+      <stop offset="50%" stop-color="#121b27"/>
+      <stop offset="100%" stop-color="#182535"/>
+    </linearGradient>
+    <linearGradient id="wave" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="50%" stop-color="#2563eb"/>
+      <stop offset="100%" stop-color="#f59e0b"/>
+    </linearGradient>
+    <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="12" result="blur"/>
+      <feComposite in="SourceGraphic" in2="blur" operator="over"/>
+    </filter>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <circle cx="256" cy="256" r="190" fill="none" stroke="rgba(56, 189, 248, 0.15)" stroke-width="4"/>
+  <circle cx="256" cy="256" r="140" fill="none" stroke="rgba(56, 189, 248, 0.2)" stroke-width="3"/>
+  <circle cx="256" cy="256" r="90" fill="none" stroke="rgba(56, 189, 248, 0.25)" stroke-width="3"/>
+  <path d="M76 256 c 40 -100, 50 -100, 90 0 s 50 160, 90 0 s 50 -200, 90 0 s 50 120, 90 0" 
+        fill="none" stroke="url(#wave)" stroke-width="26" stroke-linecap="round" stroke-linejoin="round" filter="url(#glow)"/>
+  <circle cx="256" cy="256" r="28" fill="#f59e0b"/>
+  <circle cx="256" cy="256" r="10" fill="#0b1118"/>
+</svg>

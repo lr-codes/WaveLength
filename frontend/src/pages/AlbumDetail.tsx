@@ -1,0 +1,150 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import * as api from '../services/api';
+import { useAuth } from '../context/AuthContext';
+import { useLogModal } from '../context/LogModalContext';
+import StarRating from '../components/common/StarRating';
+import RatingDistribution from '../components/music/RatingDistribution';
+import EntryRow from '../components/music/EntryRow';
+import Button from '../components/common/Button';
+import { EmptyState, SkeletonRows } from '../components/common/Skeleton';
+import { FALLBACK_COVER, formatDate, formatDuration } from '../utils/helpers';
+import type { Album, AlbumMe, LogEntry } from '../types';
+
+export default function AlbumDetail() {
+  const { mbid = '' } = useParams();
+  const { user } = useAuth();
+  const { openLog, version } = useLogModal();
+  const navigate = useNavigate();
+  const [album, setAlbum] = useState<Album | null>(null);
+  const [me, setMe] = useState<AlbumMe | null>(null);
+  const [reviews, setReviews] = useState<LogEntry[] | null>(null);
+  const [error, setError] = useState('');
+  const [wlBusy, setWlBusy] = useState(false);
+
+  useEffect(() => {
+    setAlbum(null); setError('');
+    api.getAlbum(mbid).then((a) => { setAlbum(a); document.title = `${a.title} · ${a.artist} · Wavelength`; })
+      .catch((err) => setError(api.errorMessage(err, 'No se pudo cargar el álbum')));
+  }, [mbid]);
+
+  const loadMine = useCallback(() => {
+    api.getAlbumReviews(mbid).then(setReviews).catch(() => setReviews([]));
+    if (user) api.getAlbumMe(mbid).then(setMe).catch(() => setMe(null));
+    api.getAlbum(mbid).then(setAlbum).catch(() => undefined);
+  }, [mbid, user]);
+
+  useEffect(() => { loadMine(); }, [loadMine, version]);
+
+  const toggleWatchlist = async () => {
+    if (!user) return navigate('/login');
+    if (!me) return;
+    setWlBusy(true);
+    try {
+      const r = me.wantToListen ? await api.removeFromWatchlist(mbid) : await api.addToWatchlist(mbid);
+      setMe({ ...me, wantToListen: r.wantToListen });
+    } finally { setWlBusy(false); }
+  };
+
+  const del = async (id: string) => {
+    if (!confirm('¿Eliminar esta entrada del diario?')) return;
+    await api.deleteEntry(id);
+    loadMine();
+  };
+
+  if (error) return <div className="container page"><EmptyState>{error}</EmptyState></div>;
+  if (!album) return (
+    <div className="container page">
+      <div className="album-hero">
+        <div className="skeleton skeleton--cover album-hero__cover" />
+        <div className="grow"><div className="skeleton skeleton--title" /><SkeletonRows count={3} /></div>
+      </div>
+    </div>
+  );
+
+  const distribution: Record<string, number> = {};
+  (reviews || []).forEach((r) => { if (r.rating != null) distribution[String(r.rating)] = (distribution[String(r.rating)] || 0) + 1; });
+  const totalLength = album.tracks?.reduce((s, t) => s + (t.length || 0), 0) || 0;
+
+  return (
+    <div className="album-page">
+      <div className="album-backdrop" style={{ backgroundImage: `url(${album.coverImage || FALLBACK_COVER})` }} aria-hidden />
+      <div className="container page">
+        <section className="album-hero">
+          <img className="album-hero__cover" src={album.coverImage || FALLBACK_COVER} alt={`Portada de ${album.title}`} onError={(e) => { e.currentTarget.src = FALLBACK_COVER; }} />
+          <div className="album-hero__info">
+            <p className="eyebrow">{album.primaryType || 'Álbum'}{album.secondaryTypes?.length ? ` · ${album.secondaryTypes.join(', ')}` : ''}</p>
+            <h1>{album.title}</h1>
+            <p className="album-hero__artist">{album.artist}</p>
+            <p className="muted">
+              {album.releaseDate && formatDate(album.releaseDate)}
+              {album.tracks?.length ? ` · ${album.tracks.length} pistas` : ''}
+              {totalLength ? ` · ${Math.round(totalLength / 60000)} min` : ''}
+            </p>
+            {album.genres?.length > 0 && <div className="tags">{album.genres.map((g) => <span key={g} className="chip">{g}</span>)}</div>}
+
+            <div className="album-hero__actions">
+              <Button id="album-log-btn" onClick={() => (user ? openLog({ mbid: album.mbid, title: album.title, artist: album.artist, coverImage: album.coverImage }) : navigate('/login'))}>
+                ＋ Registrar escucha
+              </Button>
+              <Button id="album-watchlist-btn" variant={me?.wantToListen ? 'subtle' : 'ghost'} loading={wlBusy} onClick={toggleWatchlist}>
+                {me?.wantToListen ? '✓ En tu lista' : '⏱ Quiero escucharlo'}
+              </Button>
+            </div>
+          </div>
+
+          <aside className="rating-card glass">
+            <p className="eyebrow">Valoración media</p>
+            <div className="rating-card__avg">
+              <span className="rating-card__num">{album.ratingCount ? album.averageRating.toFixed(1) : '–'}</span>
+              <div>
+                <StarRating value={album.averageRating || 0} size={16} />
+                <small className="muted">{album.ratingCount} valoraciones</small>
+              </div>
+            </div>
+            {reviews && reviews.some((r) => r.rating != null) && <RatingDistribution distribution={distribution} height={70} />}
+            {user && me && (
+              <div className="rating-card__mine">
+                <p className="eyebrow">Tu valoración</p>
+                {me.rating != null ? <StarRating value={me.rating} size={20} /> : <span className="muted small">Aún no lo has puntuado</span>}
+              </div>
+            )}
+          </aside>
+        </section>
+
+        <div className="two-col">
+          <section className="section">
+            <div className="section__head"><h2>Reseñas</h2></div>
+            {reviews === null ? <SkeletonRows count={3} /> : reviews.length === 0 ? <EmptyState>Nadie ha reseñado este álbum todavía.</EmptyState> : (
+              <div className="stack">{reviews.map((r) => <EntryRow key={r._id} entry={r} showUser showAlbum={false} />)}</div>
+            )}
+
+            {me && me.entries.length > 0 && (
+              <>
+                <div className="section__head mt"><h2>Tus escuchas</h2></div>
+                <div className="stack">{me.entries.map((e) => <EntryRow key={e._id} entry={{ ...e, album }} showAlbum={false} onDelete={del} />)}</div>
+              </>
+            )}
+          </section>
+
+          <aside className="section">
+            <div className="section__head"><h2>Lista de pistas</h2></div>
+            {album.tracks?.length ? (
+              <ol className="tracklist">
+                {album.tracks.map((t) => (
+                  <li key={`${t.position}-${t.title}`}>
+                    <span className="tracklist__pos">{t.position}</span>
+                    <span className="tracklist__title">{t.title}</span>
+                    <span className="muted">{formatDuration(t.length)}</span>
+                  </li>
+                ))}
+              </ol>
+            ) : <p className="muted">Lista de pistas no disponible.</p>}
+            {album.artistMbid && <p className="small muted mt"><a href={`https://musicbrainz.org/release-group/${album.mbid}`} target="_blank" rel="noreferrer" id="album-mb-link">Ver en MusicBrainz ↗</a></p>}
+            {!user && <p className="small mt"><Link to="/login">Inicia sesión</Link> para registrar este álbum.</p>}
+          </aside>
+        </div>
+      </div>
+    </div>
+  );
+}

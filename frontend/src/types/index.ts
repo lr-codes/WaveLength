@@ -1,0 +1,139 @@
+export interface Track { position: number; title: string; length?: number }
+
+export interface Album {
+  _id: string;
+  mbid: string;
+  title: string;
+  artist: string;
+  artistMbid?: string;
+  releaseDate?: string;
+  primaryType?: string;
+  secondaryTypes?: string[];
+  coverImage?: string;
+  genres: string[];
+  tracks?: Track[];
+  spotifyId?: string;
+  averageRating: number;
+  ratingCount: number;
+}
+
+export interface SearchResult {
+  mbid: string;
+  title: string;
+  artist: string;
+  releaseDate?: string;
+  primaryType?: string;
+  coverImage: string;
+}
+
+export interface PublicUserRef { _id: string; username: string; profilePicture?: string }
+
+export interface LogEntry {
+  _id: string;
+  user: string | PublicUserRef;
+  album: Album;
+  rating: number | null;
+  review?: string;
+  listenedAt: string;
+  relisten: boolean;
+  liked: boolean;
+  tags: string[];
+  createdAt: string;
+}
+
+export interface CustomListItem {
+  album: Album;
+  notes?: string;
+  addedAt: string;
+}
+
+export interface CustomList {
+  _id: string;
+  name: string;
+  description?: string;
+  isPublic: boolean;
+  user: PublicUserRef | string;
+  albums: CustomListItem[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface User {
+  _id: string;
+  username: string;
+  email: string;
+  bio?: string;
+  profilePicture?: string;
+  spotify?: { connected: boolean; displayName?: string };
+  wantToListen?: Album[];
+}
+
+export interface UserStats {
+  total: number;
+  avgRating: number | null;
+  distribution: Record<string, number>;
+  byYear: Record<string, number>;
+}
+
+export interface AuthResponse { token: string; user: User }
+
+export interface AlbumMe { rating: number | null; entries: LogEntry[]; wantToListen: boolean }
+
+export interface DiaryPayload {
+  mbid?: string;
+  rating?: number | null;
+  review?: string;
+  listenedAt?: string;
+  relisten?: boolean;
+  liked?: boolean;
+  tags?: string[];
+}
+
+export interface CsvImportResult {
+  format: 'wavelength' | 'rym';
+  imported: number;
+  skipped: number;
+  duplicates: number;
+  unmatched: { row: number; artist: string; title: string }[];
+  preview: { artist: string; title: string; rating: number | null; mbid: string | null }[];
+}
+
+export interface SpotifyAlbum {
+  spotifyId: string;
+  title: string;
+  artist: string;
+  coverImage: string;
+  mbid: string | null;
+  lastPlayedAt?: string;
+  tracksPlayed?: number;
+}
+
+export type NowPlaying =
+  | { playing: false }
+  | {
+      playing: true;
+      isPaused: boolean;
+      track: string;
+      artist: string;
+      album: SpotifyAlbum;
+      progressMs: number;
+      durationMs: number;
+    };
+
+export interface Suggestion {
+  _id: string;
+  album: SpotifyAlbum;
+  percentListened: number;
+  detectedAt: string;
+}
+
+export type SpotifyRange = 'short_term' | 'medium_term' | 'long_term';
+
+/** Minimal album info used to prefill the log modal. */
+export interface LogTarget {
+  mbid: string | null;
+  title: string;
+  artist: string;
+  coverImage?: string;
+  suggestionId?: string;
+}

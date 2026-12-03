@@ -1,0 +1,50 @@
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { AuthProvider, useAuth } from './context/AuthContext';
+import { LogModalProvider } from './context/LogModalContext';
+import Header from './components/layout/Header';
+import Footer from './components/layout/Footer';
+import BottomNav from './components/layout/BottomNav';
+import ProtectedRoute from './components/layout/ProtectedRoute';
+import Home from './pages/Home';
+import Search from './pages/Search';
+import Lists from './pages/Lists';
+import AlbumDetail from './pages/AlbumDetail';
+import Profile from './pages/Profile';
+import Settings from './pages/Settings';
+import AuthPage from './pages/AuthPage';
+
+function ProfileRedirect() {
+  const { user, loading } = useAuth();
+  if (loading) return null;
+  return user ? <Navigate to={`/u/${user.username}`} replace /> : <Navigate to="/login" replace />;
+}
+
+export default function App() {
+  return (
+    <BrowserRouter>
+      <AuthProvider>
+        <LogModalProvider>
+          <div className="app">
+            <Header />
+            <main className="main">
+              <Routes>
+                <Route path="/" element={<Home />} />
+                <Route path="/search" element={<Search />} />
+                <Route path="/lists" element={<Lists />} />
+                <Route path="/album/:mbid" element={<AlbumDetail />} />
+                <Route path="/u/:username" element={<Profile />} />
+                <Route path="/profile" element={<ProfileRedirect />} />
+                <Route path="/settings" element={<ProtectedRoute><Settings /></ProtectedRoute>} />
+                <Route path="/login" element={<AuthPage mode="login" />} />
+                <Route path="/register" element={<AuthPage mode="register" />} />
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Routes>
+            </main>
+            <Footer />
+            <BottomNav />
+          </div>
+        </LogModalProvider>
+      </AuthProvider>
+    </BrowserRouter>
+  );
+}

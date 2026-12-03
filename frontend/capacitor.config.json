@@ -1,0 +1,9 @@
+{
+  "appId": "com.wavelength.app",
+  "appName": "Wavelength",
+  "webDir": "dist",
+  "bundledWebRuntime": false,
+  "server": {
+    "cleartext": true
+  }
+}

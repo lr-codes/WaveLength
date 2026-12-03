@@ -1,0 +1,790 @@
+import axios from 'axios';
+import { supabase, isSupabaseConfigured } from './supabase';
+import { FEATURED_ALBUMS } from '../data/featuredAlbums';
+import type {
+  Album,
+  AlbumMe,
+  AuthResponse,
+  CsvImportResult,
+  CustomList,
+  DiaryPayload,
+  LogEntry,
+  NowPlaying,
+  SearchResult,
+  SpotifyAlbum,
+  SpotifyRange,
+  Suggestion,
+  User,
+  UserStats,
+} from '../types';
+
+export const API_URL: string =
+  import.meta.env.VITE_API_URL &&
+  !import.meta.env.VITE_API_URL.includes('127.0.0.1') &&
+  !import.meta.env.VITE_API_URL.includes('localhost')
+    ? import.meta.env.VITE_API_URL
+    : '/api';
+
+export const TOKEN_KEY = 'wavelength_token';
+export const getToken = () => localStorage.getItem(TOKEN_KEY);
+
+const http = axios.create({ baseURL: API_URL });
+http.interceptors.request.use((config) => {
+  const token = getToken();
+  if (token) config.headers.Authorization = `Bearer ${token}`;
+  return config;
+});
+
+export function errorMessage(err: unknown, fallback = 'Ha ocurrido un error'): string {
+  if (axios.isAxiosError(err)) {
+    const data = err.response?.data as { message?: string } | undefined;
+    return data?.message || err.message || fallback;
+  }
+  return err instanceof Error ? err.message : fallback;
+}
+
+export const errorStatus = (err: unknown): number | undefined =>
+  axios.isAxiosError(err) ? err.response?.status : undefined;
+
+// =====================================================================
+// Helpers para formatear filas de Supabase a los tipos de TypeScript
+// =====================================================================
+export function formatAlbum(row: any): Album {
+  if (!row) {
+    return {
+      _id: '',
+      mbid: '',
+      title: 'Desconocido',
+      artist: 'Desconocido',
+      genres: [],
+      averageRating: 0,
+      ratingCount: 0,
+    };
+  }
+  return {
+    _id: row.id || row._id || row.mbid,
+    mbid: row.mbid || '',
+    title: row.title || '',
+    artist: row.artist || '',
+    artistMbid: row.artist_mbid || row.artistMbid,
+    releaseDate: row.release_date || row.releaseDate,
+    primaryType: row.primary_type || row.primaryType,
+    secondaryTypes: row.secondary_types || row.secondaryTypes || [],
+    coverImage: row.cover_image || row.coverImage,
+    genres: row.genres || [],
+    tracks: row.tracks || [],
+    spotifyId: row.spotify_id || row.spotifyId,
+    averageRating: Number(row.average_rating ?? row.averageRating ?? 0),
+    ratingCount: Number(row.rating_count ?? row.ratingCount ?? 0),
+  };
+}
+
+export function formatLogEntry(row: any): LogEntry {
+  const userProfile = row.user || row.profiles || {};
+  return {
+    _id: row.id || row._id,
+    user: {
+      _id: userProfile.id || row.user_id || '',
+      username: userProfile.username || 'usuario',
+      profilePicture: userProfile.profile_picture,
+    },
+    album: formatAlbum(row.album || row.albums),
+    rating: row.rating !== null && row.rating !== undefined ? Number(row.rating) : null,
+    review: row.review || undefined,
+    listenedAt: row.listened_at || row.listenedAt || row.created_at || new Date().toISOString(),
+    relisten: Boolean(row.relisten),
+    liked: Boolean(row.liked),
+    tags: row.tags || [],
+    createdAt: row.created_at || row.createdAt || new Date().toISOString(),
+  };
+}
+
+export function formatCustomList(row: any): CustomList {
+  const userProfile = row.user || row.profiles || {};
+  const items = row.list_items || row.albums || [];
+  return {
+    _id: row.id || row._id,
+    name: row.name || 'Lista',
+    description: row.description || '',
+    isPublic: row.is_public !== undefined ? row.is_public : Boolean(row.isPublic),
+    user: {
+      _id: userProfile.id || row.user_id || '',
+      username: userProfile.username || 'usuario',
+      profilePicture: userProfile.profile_picture,
+    },
+    albums: items.map((it: any) => ({
+      album: formatAlbum(it.album || it.albums || it),
+      notes: it.notes || undefined,
+      addedAt: it.added_at || it.addedAt || new Date().toISOString(),
+    })),
+    createdAt: row.created_at || row.createdAt || new Date().toISOString(),
+    updatedAt: row.updated_at || row.updatedAt || new Date().toISOString(),
+  };
+}
+
+// =====================================================================
+// Auth & Perfiles
+// =====================================================================
+export async function register(username: string, email: string, password: string): Promise<AuthResponse> {
+  if (isSupabaseConfigured()) {
+    const { data, error } = await supabase.auth.signUp({
+      email,
+      password,
+      options: { data: { username } },
+    });
+    if (error) throw new Error(error.message);
+    if (!data.session) {
+      throw new Error('Registro recibido. Si tienes confirmación de correo activa, revisa tu buzón.');
+    }
+    const token = data.session.access_token;
+    localStorage.setItem(TOKEN_KEY, token);
+
+    // Intentar obtener el perfil
+    const { data: profile } = await supabase.from('profiles').select('*').eq('id', data.user!.id).maybeSingle();
+    const user: User = {
+      _id: data.user!.id,
+      username: profile?.username || username,
+      email: data.user!.email || email,
+      bio: profile?.bio,
+      profilePicture: profile?.profile_picture,
+      wantToListen: [],
+    };
+    return { token, user };
+  }
+
+  // Fallback API tradicional
+  return http.post<AuthResponse>('/users/register', { username, email, password }).then((r) => r.data);
+}
+
+export async function login(email: string, password: string): Promise<AuthResponse> {
+  if (isSupabaseConfigured()) {
+    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+    if (error) throw new Error(error.message);
+    if (!data.session) throw new Error('No se pudo iniciar sesión');
+
+    const token = data.session.access_token;
+    localStorage.setItem(TOKEN_KEY, token);
+
+    const { data: profile } = await supabase.from('profiles').select('*').eq('id', data.user.id).maybeSingle();
+    const user: User = {
+      _id: data.user.id,
+      username: profile?.username || 'usuario',
+      email: data.user.email || email,
+      bio: profile?.bio,
+      profilePicture: profile?.profile_picture,
+      spotify: { connected: profile?.spotify_connected, displayName: profile?.spotify_display_name },
+      wantToListen: [],
+    };
+    return { token, user };
+  }
+
+  return http.post<AuthResponse>('/users/login', { email, password }).then((r) => r.data);
+}
+
+export async function getMe(): Promise<User> {
+  if (isSupabaseConfigured()) {
+    const { data: authData } = await supabase.auth.getUser();
+    const authUser = authData?.user;
+    if (!authUser) throw new Error('No autenticado');
+
+    const { data: profile } = await supabase.from('profiles').select('*').eq('id', authUser.id).maybeSingle();
+    const { data: wl } = await supabase.from('watchlist').select('albums(*)').eq('user_id', authUser.id);
+
+    return {
+      _id: authUser.id,
+      username: profile?.username || 'usuario',
+      email: authUser.email || '',
+      bio: profile?.bio,
+      profilePicture: profile?.profile_picture,
+      spotify: {
+        connected: Boolean(profile?.spotify_connected),
+        displayName: profile?.spotify_display_name,
+      },
+      wantToListen: (wl || []).map((w: any) => formatAlbum(w.albums)),
+    };
+  }
+
+  return http.get<User>('/users/me').then((r) => r.data);
+}
+
+export async function updateMe(data: { bio?: string; profilePicture?: string }): Promise<User> {
+  if (isSupabaseConfigured()) {
+    const { data: authData } = await supabase.auth.getUser();
+    if (!authData?.user) throw new Error('No autenticado');
+
+    const updatePayload: any = {};
+    if (data.bio !== undefined) updatePayload.bio = data.bio;
+    if (data.profilePicture !== undefined) updatePayload.profile_picture = data.profilePicture;
+
+    const { error } = await supabase.from('profiles').update(updatePayload).eq('id', authData.user.id);
+    if (error) throw new Error(error.message);
+    return getMe();
+  }
+
+  return http.put<User>('/users/me', data).then((r) => r.data);
+}
+
+export async function getUserProfile(username: string): Promise<{ user: User; stats: UserStats }> {
+  if (isSupabaseConfigured()) {
+    const { data: profile, error } = await supabase
+      .from('profiles')
+      .select('*')
+      .ilike('username', username)
+      .maybeSingle();
+
+    if (error || !profile) throw new Error('Usuario no encontrado');
+
+    const { data: entries } = await supabase
+      .from('log_entries')
+      .select('rating, listened_at')
+      .eq('user_id', profile.id);
+
+    const { data: wl } = await supabase.from('watchlist').select('albums(*)').eq('user_id', profile.id);
+
+    const total = entries?.length || 0;
+    const rated = (entries || []).filter((e) => e.rating != null);
+    const avgRating = rated.length
+      ? Number((rated.reduce((s, e) => s + Number(e.rating), 0) / rated.length).toFixed(2))
+      : null;
+
+    const distribution: Record<string, number> = {};
+    const byYear: Record<string, number> = {};
+
+    (entries || []).forEach((e) => {
+      if (e.rating != null) {
+        const k = String(e.rating);
+        distribution[k] = (distribution[k] || 0) + 1;
+      }
+      if (e.listened_at) {
+        const y = new Date(e.listened_at).getFullYear();
+        if (y) byYear[String(y)] = (byYear[String(y)] || 0) + 1;
+      }
+    });
+
+    return {
+      user: {
+        _id: profile.id,
+        username: profile.username,
+        email: '',
+        bio: profile.bio,
+        profilePicture: profile.profile_picture,
+        spotify: { connected: profile.spotify_connected, displayName: profile.spotify_display_name },
+        wantToListen: (wl || []).map((w: any) => formatAlbum(w.albums)),
+      },
+      stats: { total, avgRating, distribution, byYear },
+    };
+  }
+
+  return http.get<{ user: User; stats: UserStats }>(`/users/${encodeURIComponent(username)}`).then((r) => r.data);
+}
+
+// =====================================================================
+// Búsqueda y Álbumes
+// =====================================================================
+export async function searchAlbums(q: string, page = 1): Promise<SearchResult[]> {
+  try {
+    const res = await http.get<{ results: SearchResult[] }>('/search', { params: { q, page } });
+    return res.data.results || [];
+  } catch {
+    // Si la función serverless / proxy falla, buscar localmente en álbumes destacados
+    const cleanQ = q.toLowerCase().trim();
+    if (!cleanQ) {
+      return FEATURED_ALBUMS.map((a) => ({
+        mbid: a.mbid,
+        title: a.title,
+        artist: a.artist,
+        releaseDate: a.releaseDate,
+        primaryType: a.primaryType,
+        coverImage: a.coverImage,
+      }));
+    }
+    return FEATURED_ALBUMS.filter(
+      (a) => a.title.toLowerCase().includes(cleanQ) || a.artist.toLowerCase().includes(cleanQ)
+    ).map((a) => ({
+      mbid: a.mbid,
+      title: a.title,
+      artist: a.artist,
+      releaseDate: a.releaseDate,
+      primaryType: a.primaryType,
+      coverImage: a.coverImage,
+    }));
+  }
+}
+
+export async function getFeaturedAlbums(): Promise<{ trending: SearchResult[]; classics: SearchResult[]; all: SearchResult[] }> {
+  const trending = FEATURED_ALBUMS.filter((a) => a.category === 'trending').map((a) => ({
+    mbid: a.mbid,
+    title: a.title,
+    artist: a.artist,
+    releaseDate: a.releaseDate,
+    primaryType: a.primaryType,
+    coverImage: a.coverImage,
+  }));
+  const classics = FEATURED_ALBUMS.filter((a) => a.category === 'classic').map((a) => ({
+    mbid: a.mbid,
+    title: a.title,
+    artist: a.artist,
+    releaseDate: a.releaseDate,
+    primaryType: a.primaryType,
+    coverImage: a.coverImage,
+  }));
+  const all = FEATURED_ALBUMS.map((a) => ({
+    mbid: a.mbid,
+    title: a.title,
+    artist: a.artist,
+    releaseDate: a.releaseDate,
+    primaryType: a.primaryType,
+    coverImage: a.coverImage,
+  }));
+  return { trending, classics, all };
+}
+
+export async function ensureAlbumInDb(mbid: string): Promise<Album> {
+  if (isSupabaseConfigured()) {
+    const { data: existing } = await supabase.from('albums').select('*').eq('mbid', mbid).maybeSingle();
+    if (existing && existing.tracks?.length > 0) return formatAlbum(existing);
+  }
+
+  // Llamar al endpoint de albums para sincronizar con iTunes/MusicBrainz
+  try {
+    const res = await http.get<Album>('/albums', { params: { mbid } });
+    if (res.data) return res.data;
+  } catch {
+    // Si falla endpoint, intentar recuperar de FEATURED_ALBUMS
+    const feat = FEATURED_ALBUMS.find((f) => f.mbid === mbid);
+    if (feat) {
+      if (isSupabaseConfigured()) {
+        const { data: inserted } = await supabase
+          .from('albums')
+          .upsert(
+            {
+              mbid: feat.mbid,
+              title: feat.title,
+              artist: feat.artist,
+              release_date: feat.releaseDate,
+              primary_type: feat.primaryType,
+              cover_image: feat.coverImage,
+              genres: feat.genres,
+            },
+            { onConflict: 'mbid' }
+          )
+          .select()
+          .single();
+        if (inserted) return formatAlbum(inserted);
+      }
+      return formatAlbum({ ...feat, id: feat.mbid });
+    }
+  }
+
+  // Si existe en Supabase aunque no tenga tracks
+  if (isSupabaseConfigured()) {
+    const { data: existing } = await supabase.from('albums').select('*').eq('mbid', mbid).maybeSingle();
+    if (existing) return formatAlbum(existing);
+  }
+
+  throw new Error('No se pudo encontrar el álbum');
+}
+
+export async function getAlbum(mbid: string): Promise<Album> {
+  return ensureAlbumInDb(mbid);
+}
+
+export async function getAlbumMe(mbid: string): Promise<AlbumMe> {
+  if (isSupabaseConfigured()) {
+    const { data: authData } = await supabase.auth.getUser();
+    if (!authData?.user) return { rating: null, entries: [], wantToListen: false };
+
+    const { data: album } = await supabase.from('albums').select('id').eq('mbid', mbid).maybeSingle();
+    if (!album) return { rating: null, entries: [], wantToListen: false };
+
+    const [entriesRes, wlRes] = await Promise.all([
+      supabase
+        .from('log_entries')
+        .select('*, user:profiles(id, username, profile_picture), album:albums(*)')
+        .eq('user_id', authData.user.id)
+        .eq('album_id', album.id)
+        .order('listened_at', { ascending: false }),
+      supabase
+        .from('watchlist')
+        .select('album_id')
+        .eq('user_id', authData.user.id)
+        .eq('album_id', album.id)
+        .maybeSingle(),
+    ]);
+
+    const mappedEntries = (entriesRes.data || []).map(formatLogEntry);
+    const rating = mappedEntries.find((e) => e.rating != null)?.rating ?? null;
+
+    return {
+      rating,
+      entries: mappedEntries,
+      wantToListen: Boolean(wlRes.data),
+    };
+  }
+
+  return http.get<AlbumMe>(`/albums/mb/${mbid}/me`).then((r) => r.data);
+}
+
+export async function getAlbumReviews(mbid: string): Promise<LogEntry[]> {
+  if (isSupabaseConfigured()) {
+    const { data: album } = await supabase.from('albums').select('id').eq('mbid', mbid).maybeSingle();
+    if (!album) return [];
+
+    const { data: entries } = await supabase
+      .from('log_entries')
+      .select('*, user:profiles(id, username, profile_picture), album:albums(*)')
+      .eq('album_id', album.id)
+      .not('review', 'is', null)
+      .neq('review', '')
+      .order('created_at', { ascending: false })
+      .limit(100);
+
+    return (entries || []).map(formatLogEntry);
+  }
+
+  return http.get<LogEntry[]>(`/albums/mb/${mbid}/reviews`).then((r) => r.data);
+}
+
+// =====================================================================
+// Diario
+// =====================================================================
+export async function createEntry(data: DiaryPayload & { mbid: string }): Promise<LogEntry> {
+  if (isSupabaseConfigured()) {
+    const { data: authData } = await supabase.auth.getUser();
+    if (!authData?.user) throw new Error('Inicia sesión para registrar');
+
+    const album = await ensureAlbumInDb(data.mbid);
+    const { data: entry, error } = await supabase
+      .from('log_entries')
+      .insert({
+        user_id: authData.user.id,
+        album_id: album._id,
+        rating: data.rating !== undefined ? data.rating : null,
+        review: data.review || null,
+        listened_at: data.listenedAt || new Date().toISOString(),
+        relisten: Boolean(data.relisten),
+        liked: Boolean(data.liked),
+        tags: data.tags || [],
+      })
+      .select('*, user:profiles(id, username, profile_picture), album:albums(*)')
+      .single();
+
+    if (error) throw new Error(error.message);
+    return formatLogEntry(entry);
+  }
+
+  return http.post<LogEntry>('/diary', data).then((r) => r.data);
+}
+
+export async function updateEntry(id: string, data: DiaryPayload): Promise<LogEntry> {
+  if (isSupabaseConfigured()) {
+    const { data: updated, error } = await supabase
+      .from('log_entries')
+      .update({
+        rating: data.rating !== undefined ? data.rating : null,
+        review: data.review || null,
+        listened_at: data.listenedAt,
+        relisten: Boolean(data.relisten),
+        liked: Boolean(data.liked),
+        tags: data.tags || [],
+      })
+      .eq('id', id)
+      .select('*, user:profiles(id, username, profile_picture), album:albums(*)')
+      .single();
+
+    if (error) throw new Error(error.message);
+    return formatLogEntry(updated);
+  }
+
+  return http.put<LogEntry>(`/diary/${id}`, data).then((r) => r.data);
+}
+
+export async function deleteEntry(id: string): Promise<{ ok: true }> {
+  if (isSupabaseConfigured()) {
+    const { error } = await supabase.from('log_entries').delete().eq('id', id);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  }
+
+  return http.delete<{ ok: true }>(`/diary/${id}`).then((r) => r.data);
+}
+
+export async function getUserDiary(
+  username: string,
+  page = 1,
+  limit = 30
+): Promise<{ entries: LogEntry[]; total: number }> {
+  if (isSupabaseConfigured()) {
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('id')
+      .ilike('username', username)
+      .maybeSingle();
+
+    if (!profile) return { entries: [], total: 0 };
+
+    const from = (page - 1) * limit;
+    const to = from + limit - 1;
+
+    const { data: entries, count, error } = await supabase
+      .from('log_entries')
+      .select('*, user:profiles(id, username, profile_picture), album:albums(*)', { count: 'exact' })
+      .eq('user_id', profile.id)
+      .order('listened_at', { ascending: false })
+      .range(from, to);
+
+    if (error) throw new Error(error.message);
+    return {
+      entries: (entries || []).map(formatLogEntry),
+      total: count || 0,
+    };
+  }
+
+  return http
+    .get<{ entries: LogEntry[]; total: number }>(`/diary/user/${encodeURIComponent(username)}`, {
+      params: { page, limit },
+    })
+    .then((r) => r.data);
+}
+
+export async function getRecentActivity(): Promise<LogEntry[]> {
+  if (isSupabaseConfigured()) {
+    const { data: entries, error } = await supabase
+      .from('log_entries')
+      .select('*, user:profiles(id, username, profile_picture), album:albums(*)')
+      .order('created_at', { ascending: false })
+      .limit(30);
+
+    if (error) return [];
+    return (entries || []).map(formatLogEntry);
+  }
+
+  return http.get<LogEntry[]>('/diary/recent').then((r) => r.data);
+}
+
+export async function addToWatchlist(mbid: string): Promise<{ wantToListen: boolean }> {
+  if (isSupabaseConfigured()) {
+    const { data: authData } = await supabase.auth.getUser();
+    if (!authData?.user) throw new Error('Inicia sesión');
+
+    const album = await ensureAlbumInDb(mbid);
+    const { error } = await supabase.from('watchlist').upsert(
+      { user_id: authData.user.id, album_id: album._id },
+      { onConflict: 'user_id,album_id' }
+    );
+    if (error) throw new Error(error.message);
+    return { wantToListen: true };
+  }
+
+  return http.post<{ wantToListen: boolean }>(`/watchlist/${mbid}`).then((r) => r.data);
+}
+
+export async function removeFromWatchlist(mbid: string): Promise<{ wantToListen: boolean }> {
+  if (isSupabaseConfigured()) {
+    const { data: authData } = await supabase.auth.getUser();
+    if (!authData?.user) throw new Error('Inicia sesión');
+
+    const { data: album } = await supabase.from('albums').select('id').eq('mbid', mbid).maybeSingle();
+    if (album) {
+      await supabase.from('watchlist').delete().eq('user_id', authData.user.id).eq('album_id', album.id);
+    }
+    return { wantToListen: false };
+  }
+
+  return http.delete<{ wantToListen: boolean }>(`/watchlist/${mbid}`).then((r) => r.data);
+}
+
+// =====================================================================
+// Listas personalizadas
+// =====================================================================
+export async function getCustomLists(): Promise<CustomList[]> {
+  if (isSupabaseConfigured()) {
+    const { data: lists, error } = await supabase
+      .from('lists')
+      .select('*, user:profiles(id, username, profile_picture), list_items(*, album:albums(*))')
+      .eq('is_public', true)
+      .order('updated_at', { ascending: false });
+
+    if (error) return [];
+    return (lists || []).map(formatCustomList);
+  }
+
+  return http.get<CustomList[]>('/lists').then((r) => r.data);
+}
+
+export async function getMyLists(): Promise<CustomList[]> {
+  if (isSupabaseConfigured()) {
+    const { data: authData } = await supabase.auth.getUser();
+    if (!authData?.user) return [];
+
+    const { data: lists, error } = await supabase
+      .from('lists')
+      .select('*, user:profiles(id, username, profile_picture), list_items(*, album:albums(*))')
+      .eq('user_id', authData.user.id)
+      .order('updated_at', { ascending: false });
+
+    if (error) return [];
+    return (lists || []).map(formatCustomList);
+  }
+
+  return http.get<CustomList[]>('/lists/me').then((r) => r.data);
+}
+
+export async function getCustomList(id: string): Promise<CustomList> {
+  if (isSupabaseConfigured()) {
+    const { data: list, error } = await supabase
+      .from('lists')
+      .select('*, user:profiles(id, username, profile_picture), list_items(*, album:albums(*))')
+      .eq('id', id)
+      .single();
+
+    if (error || !list) throw new Error('Lista no encontrada');
+    return formatCustomList(list);
+  }
+
+  return http.get<CustomList>(`/lists/${id}`).then((r) => r.data);
+}
+
+export async function createCustomList(data: {
+  name: string;
+  description?: string;
+  isPublic?: boolean;
+}): Promise<CustomList> {
+  if (isSupabaseConfigured()) {
+    const { data: authData } = await supabase.auth.getUser();
+    if (!authData?.user) throw new Error('Inicia sesión para crear una lista');
+
+    const { data: created, error } = await supabase
+      .from('lists')
+      .insert({
+        user_id: authData.user.id,
+        name: data.name,
+        description: data.description || null,
+        is_public: data.isPublic !== undefined ? data.isPublic : true,
+      })
+      .select('*, user:profiles(id, username, profile_picture), list_items(*)')
+      .single();
+
+    if (error) throw new Error(error.message);
+    return formatCustomList(created);
+  }
+
+  return http.post<CustomList>('/lists', data).then((r) => r.data);
+}
+
+export async function deleteCustomList(id: string): Promise<{ ok: true }> {
+  if (isSupabaseConfigured()) {
+    const { error } = await supabase.from('lists').delete().eq('id', id);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  }
+
+  return http.delete<{ ok: true }>(`/lists/${id}`).then((r) => r.data);
+}
+
+export async function addAlbumToList(
+  listId: string,
+  data: { mbid: string; notes?: string }
+): Promise<CustomList> {
+  if (isSupabaseConfigured()) {
+    const album = await ensureAlbumInDb(data.mbid);
+    const { error } = await supabase.from('list_items').upsert(
+      {
+        list_id: listId,
+        album_id: album._id,
+        notes: data.notes || null,
+      },
+      { onConflict: 'list_id,album_id' }
+    );
+
+    if (error) throw new Error(error.message);
+    return getCustomList(listId);
+  }
+
+  return http.post<CustomList>(`/lists/${listId}/albums`, data).then((r) => r.data);
+}
+
+export async function removeAlbumFromList(listId: string, albumId: string): Promise<CustomList> {
+  if (isSupabaseConfigured()) {
+    const { error } = await supabase
+      .from('list_items')
+      .delete()
+      .eq('list_id', listId)
+      .eq('album_id', albumId);
+
+    if (error) throw new Error(error.message);
+    return getCustomList(listId);
+  }
+
+  return http.delete<CustomList>(`/lists/${listId}/albums/${albumId}`).then((r) => r.data);
+}
+
+// =====================================================================
+// CSV Export & Import (100% en cliente / navegador)
+// =====================================================================
+export async function exportCsv(): Promise<Blob> {
+  if (isSupabaseConfigured()) {
+    const { data: authData } = await supabase.auth.getUser();
+    if (!authData?.user) throw new Error('Inicia sesión para exportar');
+
+    const { data: entries } = await supabase
+      .from('log_entries')
+      .select('*, album:albums(*)')
+      .eq('user_id', authData.user.id)
+      .order('listened_at', { ascending: false });
+
+    const escape = (v: any) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const headers = ['artist', 'title', 'release_date', 'rating', 'review', 'listened_at', 'relisten', 'liked', 'tags', 'mbid'];
+    const lines = [headers.join(',')];
+
+    (entries || []).forEach((row: any) => {
+      const a = row.album || {};
+      lines.push(
+        [
+          escape(a.artist),
+          escape(a.title),
+          escape(a.release_date || ''),
+          escape(row.rating ?? ''),
+          escape(row.review ?? ''),
+          escape(row.listened_at ? new Date(row.listened_at).toISOString().slice(0, 10) : ''),
+          escape(row.relisten ? 'true' : 'false'),
+          escape(row.liked ? 'true' : 'false'),
+          escape((row.tags || []).join('; ')),
+          escape(a.mbid || ''),
+        ].join(',')
+      );
+    });
+
+    return new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+  }
+
+  return http.get<Blob>('/csv/export', { responseType: 'blob' }).then((r) => r.data);
+}
+
+export async function importCsv(file: File, dryRun: boolean): Promise<CsvImportResult> {
+  // Para CSV import complejo, delegar al endpoint o procesar
+  const fd = new FormData();
+  fd.append('file', file);
+  return http.post<CsvImportResult>('/csv/import', fd, { params: { dryRun } }).then((r) => r.data);
+}
+
+// =====================================================================
+// Spotify (vía Serverless endpoints)
+// =====================================================================
+export const spotifyLoginUrl = () => `${API_URL}/spotify/login?token=${encodeURIComponent(getToken() || '')}`;
+export const disconnectSpotify = () => http.delete<{ ok: true }>('/spotify').then((r) => r.data);
+export const getNowPlaying = () => http.get<NowPlaying>('/spotify/now-playing').then((r) => r.data);
+export const getSpotifyRecent = () =>
+  http.get<{ albums: SpotifyAlbum[] }>('/spotify/recent').then((r) => r.data.albums);
+export const getSpotifyTopAlbums = (range: SpotifyRange) =>
+  http.get<{ albums: SpotifyAlbum[] }>('/spotify/top-albums', { params: { range } }).then((r) => r.data.albums);
+export const getSpotifySaved = () =>
+  http.get<{ albums: SpotifyAlbum[] }>('/spotify/saved-albums').then((r) => r.data.albums);
+export const getSuggestions = () =>
+  http.get<{ suggestions: Suggestion[] }>('/spotify/suggestions').then((r) => r.data.suggestions);
+export const dismissSuggestion = (id: string) =>
+  http.post<{ ok: true }>(`/spotify/suggestions/${id}/dismiss`).then((r) => r.data);
+export const acceptSuggestion = (id: string, data: { rating?: number | null; review?: string }) =>
+  http.post<LogEntry>(`/spotify/suggestions/${id}/accept`, data).then((r) => r.data);
+
+export default http;
