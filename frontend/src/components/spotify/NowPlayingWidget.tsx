@@ -59,39 +59,44 @@ export default function NowPlayingWidget() {
 
   const connected = !!user?.spotify?.connected;
 
-  // Polling de Spotify cada 20s + al volver a la pestaña/app
+  const fetchLatestNowPlaying = useCallback(async (): Promise<NowPlaying | null> => {
+    if (!connected || disabled) return null;
+    try {
+      const d = await api.getNowPlaying();
+      setNp(d);
+      if (d.playing) setLiveProgress(d.progressMs);
+      return d;
+    } catch (err) {
+      setNp(null);
+      const s = api.errorStatus(err);
+      if (s === 503 || s === 400 || s === 401 || s === 403) setDisabled(true);
+      return null;
+    }
+  }, [connected, disabled]);
+
+  // Polling de Spotify (cada 8s mientras el pop-up está abierto, cada 15s cerrado) + al volver a la app
   useEffect(() => {
     if (!connected || disabled) {
       setNp(null);
       return;
     }
-    let alive = true;
-    const tick = () =>
-      api
-        .getNowPlaying()
-        .then((d) => {
-          if (!alive) return;
-          setNp(d);
-          if (d.playing) setLiveProgress(d.progressMs);
-        })
-        .catch((err) => {
-          if (!alive) return;
-          setNp(null);
-          const s = api.errorStatus(err);
-          if (s === 503 || s === 400 || s === 401 || s === 403) setDisabled(true);
-        });
-    tick();
-    const t = window.setInterval(tick, 20_000);
+    fetchLatestNowPlaying();
+    const t = window.setInterval(fetchLatestNowPlaying, open ? 8_000 : 15_000);
     const onVisible = () => {
-      if (document.visibilityState === 'visible') tick();
+      if (document.visibilityState === 'visible') fetchLatestNowPlaying();
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => {
-      alive = false;
       window.clearInterval(t);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [connected, disabled]);
+  }, [connected, disabled, open, fetchLatestNowPlaying]);
+
+  // Limpiar tracklist de respaldo si cambia el álbum que está sonando
+  const currentSpotifyAlbumId = np && np.playing ? np.album.spotifyId : '';
+  useEffect(() => {
+    setFallbackTracks([]);
+  }, [currentSpotifyAlbumId]);
 
   // Avance suave segundo a segundo de la barra de progreso
   useEffect(() => {
@@ -159,6 +164,7 @@ export default function NowPlayingWidget() {
     } else {
       computeAnchor();
       setOpen(true);
+      fetchLatestNowPlaying();
     }
   };
 
@@ -218,16 +224,25 @@ export default function NowPlayingWidget() {
     return () => cancelAnimationFrame(frame);
   }, [open, currentIdx, tracks.length]);
 
-  // Transición fluida «Hacer grande» -> agranda suavemente el pop-up y abre la ficha del álbum
+  // Transición fluida «Hacer grande» -> refresca estado real actual, agranda el pop-up y abre la ficha del álbum exacto
   const handleExpandToAlbum = async () => {
     if (!np || !np.playing || expandingBusy) return;
     setExpandingBusy(true);
 
-    let targetMbid = np.album.mbid;
+    // 1. Verificar en vivo qué álbum suena exactamente ahora para no abrir nunca el anterior
+    const fresh = await fetchLatestNowPlaying();
+    const active = fresh && fresh.playing ? fresh : np;
+
+    let targetMbid = active.album.mbid;
     if (!targetMbid) {
       try {
-        const res = await api.searchAlbums(`${np.album.artist} ${np.album.title}`);
-        targetMbid = res[0]?.mbid || null;
+        const res = await api.searchAlbums(`${active.album.artist} ${active.album.title}`);
+        const targetNorm = normTrack(active.album.title);
+        const exact =
+          res.find((r) => normTrack(r.title) === targetNorm) ||
+          res.find((r) => normTrack(r.title).includes(targetNorm) || targetNorm.includes(normTrack(r.title))) ||
+          res[0];
+        targetMbid = exact?.mbid || null;
       } catch {
         targetMbid = null;
       }
@@ -238,9 +253,9 @@ export default function NowPlayingWidget() {
       closeSheet();
       openLog({
         mbid: null,
-        title: np.album.title,
-        artist: np.album.artist,
-        coverImage: np.album.coverImage,
+        title: active.album.title,
+        artist: active.album.artist,
+        coverImage: active.album.coverImage,
       });
       return;
     }
@@ -257,9 +272,9 @@ export default function NowPlayingWidget() {
     setMorph({
       stage: 'start',
       rect: startRect,
-      coverImage: np.album.coverImage || FALLBACK_COVER,
-      title: np.album.title,
-      artist: np.album.artist,
+      coverImage: active.album.coverImage || FALLBACK_COVER,
+      title: active.album.title,
+      artist: active.album.artist,
     });
 
     requestAnimationFrame(() => {

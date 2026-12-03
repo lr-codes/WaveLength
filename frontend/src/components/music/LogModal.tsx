@@ -236,14 +236,38 @@ export default function LogModal({ target: initialTarget, onClose, onSaved }: Pr
             {!target.suggestionId && (
               <>
                 <label className="field" htmlFor="log-tags">
-                  <span className="field__label">Etiquetas (separadas por comas)</span>
+                  <span className="field__label">Etiquetas (crean mini-listas automáticas en tu perfil)</span>
                   <input
                     id="log-tags"
                     className="input"
-                    placeholder="vinilo, noche, favorito, en directo"
+                    placeholder="vinilo, noche, chill, gym, verano"
                     value={tags}
                     onChange={(e) => setTags(e.target.value)}
                   />
+                  <div className="tag-suggestions">
+                    {['vinilo', 'noche', 'chill', 'gym', 'verano', 'viaje', 'clásico'].map((sug) => {
+                      const currentList = tags
+                        .split(',')
+                        .map((t) => t.trim().toLowerCase())
+                        .filter(Boolean);
+                      const isAdded = currentList.includes(sug);
+                      return (
+                        <button
+                          key={sug}
+                          type="button"
+                          className={`chip chip--xs chip--toggle ${isAdded ? 'chip--on' : ''}`}
+                          onClick={() => {
+                            const next = isAdded
+                              ? currentList.filter((t) => t !== sug)
+                              : [...currentList, sug];
+                            setTags(next.join(', '));
+                          }}
+                        >
+                          {isAdded ? `✓ #${sug}` : `+ #${sug}`}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </label>
                 <div className="toggles">
                   <button

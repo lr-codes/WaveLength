@@ -41,8 +41,8 @@
   --radius-full: 9999px;
 
   --shadow-poster: 0 4px 14px rgba(0, 0, 0, 0.55);
-  --shadow-hover: 0 10px 28px rgba(0, 0, 0, 0.8), 0 0 0 2px var(--rym-cyan);
-  --shadow-modal: 0 24px 64px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(56, 189, 248, 0.15);
+  --shadow-hover: 0 12px 28px rgba(0, 0, 0, 0.72);
+  --shadow-modal: 0 24px 64px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(255, 255, 255, 0.08);
 }
 
 /* Base Reset */
@@ -726,9 +726,9 @@ button, input, textarea, select {
 }
 
 .album-card:hover .album-card__cover {
-  transform: translateY(-4px);
+  transform: translateY(-3px);
   box-shadow: var(--shadow-hover);
-  border-color: var(--rym-cyan);
+  border-color: rgba(255, 255, 255, 0.18);
 }
 
 .album-card__cover img {
@@ -2582,7 +2582,7 @@ button, input, textarea, select {
 
 .np-sheet__art-wrap:hover {
   transform: scale(1.025);
-  box-shadow: 0 16px 34px rgba(0, 0, 0, 0.72), 0 0 0 2px var(--rym-cyan);
+  box-shadow: 0 16px 34px rgba(0, 0, 0, 0.72);
 }
 
 .np-sheet__art {
@@ -3370,4 +3370,112 @@ button, input, textarea, select {
   .albums-toolbar__select {
     width: 100%;
   }
+}
+
+
+/* ==========================================================================
+   MULTI-FILTERS PANEL, ACTIVE FILTERS BAR & TAG MINI-LISTS
+   ========================================================================== */
+.multi-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 1.1rem 1.2rem;
+  margin-bottom: 1rem;
+  animation: pageFadeIn 0.2s ease;
+}
+
+.multi-filters__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 0.85rem;
+}
+
+.year-range {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.year-range input {
+  width: 100%;
+  min-width: 0;
+}
+
+.multi-filters__group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.multi-filters__chips {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.multi-filters__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.active-filters-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-bottom: 1rem;
+  padding: 0.55rem 0.8rem;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+}
+
+.tag-minilists-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 1rem;
+}
+
+.tag-minilist-card {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  padding: 0.85rem;
+  cursor: pointer;
+  margin-bottom: 0;
+  transition: transform 0.18s ease, border-color 0.18s ease, background-color 0.18s ease;
+}
+
+.tag-minilist-card:hover {
+  transform: translateY(-3px);
+  border-color: rgba(255, 255, 255, 0.2);
+  background-color: var(--bg-surface-elevated);
+}
+
+.tag-minilist-card__body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  margin-top: 0.7rem;
+}
+
+.tag-minilist-card__body strong {
+  font-size: 1rem;
+  color: var(--text-white);
+}
+
+.tag-suggestions {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+  margin-top: 0.45rem;
 }

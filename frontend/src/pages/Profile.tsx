@@ -6,6 +6,7 @@ import { useLogModal } from '../context/LogModalContext';
 import EntryRow from '../components/music/EntryRow';
 import AlbumCard from '../components/music/AlbumCard';
 import AlbumPickerModal from '../components/music/AlbumPickerModal';
+import AlbumCollectionView from '../components/music/AlbumCollectionView';
 import RatingDistribution, { BarChart } from '../components/music/RatingDistribution';
 import Button from '../components/common/Button';
 import Input from '../components/common/Input';
@@ -22,17 +23,8 @@ import type {
   UserStats,
 } from '../types';
 
-type Tab = 'overview' | 'albums' | 'diary' | 'lists' | 'watchlist' | 'stats' | 'spotify';
+type Tab = 'overview' | 'albums' | 'tags' | 'diary' | 'lists' | 'watchlist' | 'stats' | 'spotify';
 type FavMode = 'top5' | 'genre';
-type AlbumSort =
-  | 'their_desc'
-  | 'their_asc'
-  | 'mine_desc'
-  | 'avg_desc'
-  | 'release_desc'
-  | 'release_asc'
-  | 'listened_desc'
-  | 'title_asc';
 
 const PAGE = 100;
 const RANGES: { v: SpotifyRange; label: string }[] = [
@@ -63,10 +55,8 @@ export default function Profile() {
   const [selectedFavGenre, setSelectedFavGenre] = useState<string>('');
   const [editingFavSlot, setEditingFavSlot] = useState<number | null>(null);
 
-  // Todos los álbumes: ordenación y filtros + mapa de mis notas para comparar
-  const [albumSort, setAlbumSort] = useState<AlbumSort>('their_desc');
-  const [albumGenreFilter, setAlbumGenreFilter] = useState<string>('all');
-  const [albumQuery, setAlbumQuery] = useState('');
+  // Mini-lista de etiqueta abierta + mapa de mis notas para comparar
+  const [activeTag, setActiveTag] = useState<string | null>(null);
   const [myRatings, setMyRatings] = useState<Record<string, number>>({});
 
   // Spotify personal (pestaña Spotify en perfil propio)
@@ -164,20 +154,57 @@ export default function Profile() {
   const stats = profile?.stats;
   const watchlist = u?.wantToListen || [];
 
-  // Colección deduplicada de álbumes escuchados por este usuario (conservando última nota y fecha)
+  // Colección deduplicada de álbumes escuchados por este usuario (fusionando todas sus etiquetas y última nota)
   const uniqueAlbums = useMemo(() => {
     const map = new Map<string, LogEntry>();
     for (const e of entries || []) {
       if (!e.album?.mbid) continue;
       const existing = map.get(e.album.mbid);
       if (!existing) {
-        map.set(e.album.mbid, e);
-      } else if (existing.rating == null && e.rating != null) {
-        map.set(e.album.mbid, { ...existing, rating: e.rating });
+        map.set(e.album.mbid, { ...e, tags: [...(e.tags || [])] });
+      } else {
+        const mergedTags = Array.from(
+          new Set([...(existing.tags || []), ...(e.tags || [])].map((t) => t.trim()).filter(Boolean))
+        );
+        map.set(e.album.mbid, {
+          ...existing,
+          rating: existing.rating ?? e.rating,
+          liked: existing.liked || e.liked,
+          relisten: existing.relisten || e.relisten,
+          tags: mergedTags,
+        });
       }
     }
     return Array.from(map.values());
   }, [entries]);
+
+  // Mini-listas generadas automáticamente por cada etiqueta asignada a los álbumes
+  const tagMiniLists = useMemo(() => {
+    const byTag = new Map<string, LogEntry[]>();
+    for (const e of uniqueAlbums) {
+      for (const rawTag of e.tags || []) {
+        const clean = rawTag.trim().toLowerCase();
+        if (!clean || clean === 'spoiler') continue;
+        const arr = byTag.get(clean) || [];
+        arr.push(e);
+        byTag.set(clean, arr);
+      }
+    }
+    return [...byTag.entries()]
+      .map(([tag, list]) => {
+        const rated = list.filter((x) => x.rating != null);
+        const avgRating = rated.length
+          ? rated.reduce((s, x) => s + Number(x.rating), 0) / rated.length
+          : null;
+        return { tag, entries: list, avgRating };
+      })
+      .sort((a, b) => b.entries.length - a.entries.length || a.tag.localeCompare(b.tag, 'es'));
+  }, [uniqueAlbums]);
+
+  const activeTagList = useMemo(
+    () => (activeTag ? tagMiniLists.find((t) => t.tag === activeTag) || null : null),
+    [activeTag, tagMiniLists]
+  );
 
   // Todos los géneros presentes en los álbumes del usuario (ordenados por frecuencia)
   const userGenres = useMemo(() => {
@@ -217,51 +244,6 @@ export default function Profile() {
       .sort((a, b) => (b.rating ?? -1) - (a.rating ?? -1))
       .slice(0, 10);
   }, [uniqueAlbums, selectedFavGenre]);
-
-  // Lista filtrada y ordenada para la sección «Todos los álbumes»
-  const sortedFilteredAlbums = useMemo(() => {
-    const q = albumQuery.trim().toLowerCase();
-    const list = uniqueAlbums.filter((e) => {
-      if (albumGenreFilter !== 'all') {
-        const hasGenre = (e.album.genres || []).some(
-          (g) => g.toLowerCase() === albumGenreFilter.toLowerCase()
-        );
-        if (!hasGenre) return false;
-      }
-      if (q) {
-        const hit =
-          e.album.title.toLowerCase().includes(q) || e.album.artist.toLowerCase().includes(q);
-        if (!hit) return false;
-      }
-      return true;
-    });
-
-    const myScore = (e: LogEntry) => (isOwn ? (e.rating ?? -1) : (myRatings[e.album.mbid] ?? -1));
-
-    list.sort((a, b) => {
-      switch (albumSort) {
-        case 'their_desc':
-          return (b.rating ?? -1) - (a.rating ?? -1);
-        case 'their_asc':
-          return (a.rating ?? 99) - (b.rating ?? 99);
-        case 'mine_desc':
-          return myScore(b) - myScore(a);
-        case 'avg_desc':
-          return (b.album.averageRating || 0) - (a.album.averageRating || 0);
-        case 'release_desc':
-          return (b.album.releaseDate || '0000').localeCompare(a.album.releaseDate || '0000');
-        case 'release_asc':
-          return (a.album.releaseDate || '9999').localeCompare(b.album.releaseDate || '9999');
-        case 'title_asc':
-          return a.album.title.localeCompare(b.album.title, 'es');
-        case 'listened_desc':
-        default:
-          return new Date(b.listenedAt).getTime() - new Date(a.listenedAt).getTime();
-      }
-    });
-
-    return list;
-  }, [uniqueAlbums, albumGenreFilter, albumQuery, albumSort, isOwn, myRatings]);
 
   const openEditModal = () => {
     setEditUsername(u?.username || username);
@@ -390,6 +372,7 @@ export default function Profile() {
   const tabs: Tab[] = [
     'overview',
     'albums',
+    'tags',
     'diary',
     'lists',
     'watchlist',
@@ -399,6 +382,7 @@ export default function Profile() {
   const tabLabels: Record<Tab, string> = {
     overview: 'Perfil',
     albums: `Todos los álbumes${uniqueAlbums.length ? ` (${uniqueAlbums.length})` : ''}`,
+    tags: `Etiquetas${tagMiniLists.length ? ` (${tagMiniLists.length})` : ''}`,
     diary: 'Diario',
     lists: 'Listas',
     watchlist: 'Por escuchar',
@@ -745,13 +729,77 @@ export default function Profile() {
             )}
           </section>
 
+          {/* 6b. MINI-LISTAS DE ETIQUETAS (si el usuario ha puesto etiquetas a sus álbumes) */}
+          {tagMiniLists.length > 0 && (
+            <section className="section">
+              <div className="section__head">
+                <div>
+                  <span className="section__label">ETIQUETAS</span>
+                  <h2>Mini-listas por etiqueta</h2>
+                </div>
+                <button
+                  type="button"
+                  className="link-more link-more--btn"
+                  onClick={() => {
+                    setActiveTag(null);
+                    setTab('tags');
+                  }}
+                >
+                  Ver todas ({tagMiniLists.length}) →
+                </button>
+              </div>
+              <div className="tag-minilists-grid">
+                {tagMiniLists.slice(0, 4).map((ml) => (
+                  <button
+                    key={ml.tag}
+                    type="button"
+                    className="card tag-minilist-card"
+                    onClick={() => {
+                      setActiveTag(ml.tag);
+                      setTab('tags');
+                      window.setTimeout(() => {
+                        tabsNavRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                      }, 50);
+                    }}
+                  >
+                    <div className="list-card__covers">
+                      {[0, 1, 2, 3].map((i) => {
+                        const item = ml.entries[i];
+                        return item ? (
+                          <img
+                            key={i}
+                            src={item.album.coverImage || FALLBACK_COVER}
+                            alt=""
+                            className="list-card__thumb"
+                            onError={(e) => {
+                              e.currentTarget.src = FALLBACK_COVER;
+                            }}
+                          />
+                        ) : (
+                          <div key={i} className="list-card__thumb list-card__thumb--empty" />
+                        );
+                      })}
+                    </div>
+                    <div className="tag-minilist-card__body">
+                      <strong>#{ml.tag}</strong>
+                      <span className="muted small">
+                        {ml.entries.length} {ml.entries.length === 1 ? 'álbum' : 'álbumes'}
+                        {ml.avgRating != null ? ` · ★ ${ml.avgRating.toFixed(1)}` : ''}
+                      </span>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+
           {/* 7. ACCESO DIRECTO A TODOS LOS ÁLBUMES (con ordenación y filtros) */}
           {uniqueAlbums.length > 0 && (
             <section className="card profile-all-cta">
               <div>
                 <h3>Explorar todos los álbumes de @{displayUsername}</h3>
                 <p className="muted small">
-                  Ordena sus {uniqueAlbums.length} álbumes por nota, tu nota, nota media, fecha de salida o filtra por género.
+                  Combina varios filtros a la vez (géneros, etiquetas, fecha, nota media) y ordena sus {uniqueAlbums.length} álbumes como quieras.
                 </p>
               </div>
               <Button id="profile-open-all-albums" onClick={goToAllAlbums}>
@@ -762,75 +810,108 @@ export default function Profile() {
         </div>
       )}
 
-      {/* PESTAÑA TODOS LOS ÁLBUMES (con ordenación avanzada y filtro por género) */}
+      {/* PESTAÑA TODOS LOS ÁLBUMES (multi-filtros combinables + ordenación simultánea) */}
       {tab === 'albums' && (
         <section className="section">
-          <div className="albums-toolbar card">
-            <input
-              type="search"
-              className="input albums-toolbar__search"
-              placeholder="Filtrar por álbum o artista…"
-              value={albumQuery}
-              onChange={(e) => setAlbumQuery(e.target.value)}
-            />
-
-            <select
-              aria-label="Ordenar álbumes"
-              className="input albums-toolbar__select"
-              value={albumSort}
-              onChange={(e) => setAlbumSort(e.target.value as AlbumSort)}
-            >
-              <option value="their_desc">{isOwn ? 'Mi nota: mayor a menor' : 'Su nota: mayor a menor'}</option>
-              <option value="their_asc">{isOwn ? 'Mi nota: menor a mayor' : 'Su nota: menor a mayor'}</option>
-              {!isOwn && me && <option value="mine_desc">Mi nota: mayor a menor</option>}
-              <option value="avg_desc">Nota promedio (comunidad)</option>
-              <option value="release_desc">Fecha de salida: más recientes</option>
-              <option value="release_asc">Fecha de salida: más antiguos</option>
-              <option value="listened_desc">Escuchado recientemente</option>
-              <option value="title_asc">Título (A–Z)</option>
-            </select>
-
-            <select
-              aria-label="Filtrar por género"
-              className="input albums-toolbar__select"
-              value={albumGenreFilter}
-              onChange={(e) => setAlbumGenreFilter(e.target.value)}
-            >
-              <option value="all">Todos los géneros</option>
-              {userGenres.map(({ genre, count }) => (
-                <option key={genre} value={genre}>
-                  {genre} ({count})
-                </option>
-              ))}
-            </select>
-          </div>
-
           {entries === null ? (
             <SkeletonGrid />
-          ) : sortedFilteredAlbums.length === 0 ? (
-            <EmptyState>No hay álbumes que coincidan con esos filtros.</EmptyState>
           ) : (
-            <div className="album-grid">
-              {sortedFilteredAlbums.map((e) => {
-                const mine = !isOwn ? myRatings[e.album.mbid] : undefined;
-                const badgeParts: string[] = [];
-                if (mine != null) badgeParts.push(`Tú: ${mine.toFixed(1)}★`);
-                else if (albumSort === 'avg_desc' && e.album.ratingCount > 0) {
-                  badgeParts.push(`Media: ${e.album.averageRating.toFixed(1)}★`);
-                }
-                return (
-                  <AlbumCard
-                    key={e.album.mbid}
-                    mbid={e.album.mbid}
-                    title={e.album.title}
-                    artist={e.album.artist}
-                    coverImage={e.album.coverImage}
-                    releaseDate={e.album.releaseDate}
-                    rating={e.rating}
-                    badge={badgeParts[0]}
-                  />
-                );
-              })}
+            <AlbumCollectionView
+              items={uniqueAlbums}
+              isOwn={isOwn}
+              hasMe={!!me}
+              myRatings={myRatings}
+              emptyMessage="Sin álbumes registrados todavía."
+            />
+          )}
+        </section>
+      )}
+
+      {/* PESTAÑA ETIQUETAS (Mini-listas automáticas con multi-filtros combinables + ordenación) */}
+      {tab === 'tags' && (
+        <section className="section">
+          {entries === null ? (
+            <SkeletonGrid count={4} />
+          ) : activeTagList ? (
+            <>
+              <div className="section__head">
+                <div>
+                  <span className="section__label">MINI-LISTA DE ETIQUETA</span>
+                  <h2>
+                    #{activeTagList.tag}{' '}
+                    <span className="muted small">
+                      ({activeTagList.entries.length}{' '}
+                      {activeTagList.entries.length === 1 ? 'álbum' : 'álbumes'}
+                      {activeTagList.avgRating != null ? ` · Media ★ ${activeTagList.avgRating.toFixed(2)}` : ''})
+                    </span>
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn--ghost btn--sm"
+                  onClick={() => setActiveTag(null)}
+                >
+                  ← Todas las etiquetas
+                </button>
+              </div>
+
+              <AlbumCollectionView
+                items={activeTagList.entries}
+                isOwn={isOwn}
+                hasMe={!!me}
+                myRatings={myRatings}
+                hideTagFilter
+                emptyMessage={`No hay álbumes en #${activeTagList.tag}.`}
+              />
+            </>
+          ) : tagMiniLists.length === 0 ? (
+            <EmptyState>
+              <p>
+                {isOwn
+                  ? 'Aún no has puesto etiquetas a ningún álbum.'
+                  : 'Este usuario todavía no ha creado etiquetas.'}
+              </p>
+              <p className="muted small mt-xs">
+                Cuando añades etiquetas (ej. <code>#noche</code>, <code>#vinilo</code>, <code>#favorito</code>) al
+                valorar un álbum, se crea automáticamente aquí su mini-lista filtrable.
+              </p>
+            </EmptyState>
+          ) : (
+            <div className="tag-minilists-grid">
+              {tagMiniLists.map((ml) => (
+                <button
+                  key={ml.tag}
+                  type="button"
+                  className="card tag-minilist-card"
+                  onClick={() => setActiveTag(ml.tag)}
+                >
+                  <div className="list-card__covers">
+                    {[0, 1, 2, 3].map((i) => {
+                      const item = ml.entries[i];
+                      return item ? (
+                        <img
+                          key={i}
+                          src={item.album.coverImage || FALLBACK_COVER}
+                          alt=""
+                          className="list-card__thumb"
+                          onError={(e) => {
+                            e.currentTarget.src = FALLBACK_COVER;
+                          }}
+                        />
+                      ) : (
+                        <div key={i} className="list-card__thumb list-card__thumb--empty" />
+                      );
+                    })}
+                  </div>
+                  <div className="tag-minilist-card__body">
+                    <strong>#{ml.tag}</strong>
+                    <span className="muted small">
+                      {ml.entries.length} {ml.entries.length === 1 ? 'álbum' : 'álbumes'}
+                      {ml.avgRating != null ? ` · ★ ${ml.avgRating.toFixed(1)}` : ''}
+                    </span>
+                  </div>
+                </button>
+              ))}
             </div>
           )}
         </section>

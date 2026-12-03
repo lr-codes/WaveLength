@@ -1210,9 +1210,10 @@ export const getSpotifyStatus = () =>
   http.get<{ configured: boolean; redirectUri: string }>('/spotify/status').then((r) => r.data);
 export const spotifyLoginUrl = () => `${API_URL}/spotify/login?token=${encodeURIComponent(getToken() || '')}`;
 export const disconnectSpotify = () => http.delete<{ ok: true }>('/spotify').then((r) => r.data);
-export const getNowPlaying = () => http.get<NowPlaying>('/spotify/now-playing').then((r) => r.data);
+export const getNowPlaying = () =>
+  http.get<NowPlaying>('/spotify/now-playing', { params: { _t: Date.now() } }).then((r) => r.data);
 export const getPublicSpotifyLive = (username: string) =>
-  http.get<NowPlaying>('/spotify/live', { params: { username } }).then((r) => r.data);
+  http.get<NowPlaying>('/spotify/live', { params: { username, _t: Date.now() } }).then((r) => r.data);
 export const getSpotifyRecent = () =>
   http.get<{ albums: SpotifyAlbum[] }>('/spotify/recent').then((r) => r.data.albums);
 export const getSpotifyTopAlbums = (range: SpotifyRange) =>

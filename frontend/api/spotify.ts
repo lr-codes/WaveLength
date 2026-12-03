@@ -139,21 +139,29 @@ async function resolveCatalogId(spAlbum: any): Promise<string | null> {
   let resolved: string | null = null;
   try {
     const query = `${artist} ${title}`.trim();
-    const itunesMatches = await searchItunes(query, 8);
-    const bestItunes =
-      itunesMatches.find((m) => norm(m.title) === targetTitle && norm(m.artist).includes(targetArtist)) ||
-      itunesMatches.find((m) => norm(m.title).includes(targetTitle) && norm(m.artist).includes(targetArtist)) ||
-      itunesMatches.find((m) => norm(m.title) === targetTitle) ||
-      itunesMatches[0];
+    const [itunesMatches, deezerMatches] = await Promise.all([
+      searchItunes(query, 10),
+      searchDeezer(query, 10),
+    ]);
 
-    if (bestItunes) {
-      resolved = bestItunes.mbid;
-    } else {
-      const deezerMatches = await searchDeezer(query, 6);
-      const bestDeezer =
-        deezerMatches.find((m) => norm(m.title) === targetTitle && norm(m.artist).includes(targetArtist)) ||
-        deezerMatches[0];
-      if (bestDeezer) resolved = bestDeezer.mbid;
+    const titleMatches = (mTitle: string) => {
+      const nt = norm(cleanAlbumTitle(mTitle));
+      return nt === targetTitle || (targetTitle.length >= 3 && (nt.includes(targetTitle) || targetTitle.includes(nt)));
+    };
+    const artistMatches = (mArtist: string) => {
+      if (!targetArtist) return true;
+      const na = norm(mArtist);
+      return na === targetArtist || na.includes(targetArtist) || targetArtist.includes(na);
+    };
+
+    const allCandidates = [...itunesMatches, ...deezerMatches];
+    const best =
+      allCandidates.find((m) => norm(cleanAlbumTitle(m.title)) === targetTitle && artistMatches(m.artist)) ||
+      allCandidates.find((m) => titleMatches(m.title) && artistMatches(m.artist)) ||
+      allCandidates.find((m) => norm(cleanAlbumTitle(m.title)) === targetTitle);
+
+    if (best) {
+      resolved = best.mbid;
     }
   } catch {
     return null;
@@ -518,6 +526,7 @@ export default route(async (req: VercelRequest, res: VercelResponse) => {
 
   // 4. Reproducción actual (GET /api/spotify/now-playing)
   if (path === 'now-playing') {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     const userId = await requireUser(req);
     let token: string;
     try {
@@ -560,6 +569,7 @@ export default route(async (req: VercelRequest, res: VercelResponse) => {
   // 4b. Reproducción pública en directo de cualquier usuario (si tiene show_live_spotify = true)
   // GET /api/spotify/live?username=...
   if (path === 'live') {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     const username = qs(req.query.username).trim();
     if (!username) return res.status(200).json({ playing: false });
 
