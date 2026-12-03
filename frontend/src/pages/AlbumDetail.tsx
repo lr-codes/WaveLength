@@ -140,7 +140,25 @@ export default function AlbumDetail() {
                 ))}
               </ol>
             ) : <p className="muted">Lista de pistas no disponible.</p>}
-            {album.artistMbid && <p className="small muted mt"><a href={`https://musicbrainz.org/release-group/${album.mbid}`} target="_blank" rel="noreferrer" id="album-mb-link">Ver en MusicBrainz ↗</a></p>}
+            {album.mbid.startsWith('itunes-') ? (
+              <p className="small muted mt">
+                <a href={`https://music.apple.com/album/${album.mbid.replace(/^itunes-/, '')}`} target="_blank" rel="noreferrer" id="album-ext-link">
+                  Ver en Apple Music ↗
+                </a>
+              </p>
+            ) : album.mbid.startsWith('deezer-') ? (
+              <p className="small muted mt">
+                <a href={`https://www.deezer.com/album/${album.mbid.replace(/^deezer-/, '')}`} target="_blank" rel="noreferrer" id="album-ext-link">
+                  Ver en Deezer ↗
+                </a>
+              </p>
+            ) : (
+              <p className="small muted mt">
+                <a href={`https://musicbrainz.org/release-group/${album.mbid}`} target="_blank" rel="noreferrer" id="album-mb-link">
+                  Ver en MusicBrainz ↗
+                </a>
+              </p>
+            )}
             {!user && <p className="small mt"><Link to="/login">Inicia sesión</Link> para registrar este álbum.</p>}
           </aside>
         </div>

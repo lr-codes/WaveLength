@@ -5,7 +5,6 @@
   "rewrites": [
     { "source": "/api/albums/(.*)", "destination": "/api/albums?path=$1" },
     { "source": "/api/spotify/(.*)", "destination": "/api/spotify?path=$1" },
-    { "source": "/api/(.*)", "destination": "/api/$1" },
-    { "source": "/(.*)", "destination": "/index.html" }
+    { "source": "/((?!api/).*)", "destination": "/index.html" }
   ]
 }

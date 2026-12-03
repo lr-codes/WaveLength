@@ -48,7 +48,7 @@ export default function Lists() {
     if (!showAddModal) return;
     const q = albumSearchQuery.trim();
     const t = window.setTimeout(() => {
-      api.searchAlbums(q || 'rock')
+      api.searchAlbums(q)
         .then((r) => setAlbumMatches(r.slice(0, 8)))
         .catch(() => setAlbumMatches([]));
     }, q ? 300 : 0);

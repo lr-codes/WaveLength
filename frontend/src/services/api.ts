@@ -1,6 +1,5 @@
 import axios from 'axios';
 import { supabase, isSupabaseConfigured } from './supabase';
-import { FEATURED_ALBUMS } from '../data/featuredAlbums';
 import type {
   Album,
   AlbumMe,
@@ -34,6 +33,8 @@ http.interceptors.request.use((config) => {
   if (token) config.headers.Authorization = `Bearer ${token}`;
   return config;
 });
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function errorMessage(err: unknown, fallback = 'Ha ocurrido un error'): string {
   if (axios.isAxiosError(err)) {
@@ -123,6 +124,59 @@ export function formatCustomList(row: any): CustomList {
 }
 
 // =====================================================================
+// Fallback directo a APIs públicas si se ejecuta en local sin /api
+// =====================================================================
+async function directItunesSearch(q: string): Promise<SearchResult[]> {
+  const term = q.trim() || 'top albums';
+  const res = await fetch(
+    `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&entity=album&limit=25`
+  );
+  if (!res.ok) throw new Error('No se pudo conectar con la API pública de música');
+  const data = await res.json();
+  return (data.results || []).map((item: any) => ({
+    mbid: `itunes-${item.collectionId}`,
+    title: item.collectionName,
+    artist: item.artistName,
+    releaseDate: item.releaseDate ? String(item.releaseDate).slice(0, 10) : undefined,
+    primaryType: item.collectionType === 'Album' ? 'Album' : 'EP',
+    coverImage: item.artworkUrl100 ? String(item.artworkUrl100).replace(/\d+x\d+bb/i, '600x600bb') : '',
+  }));
+}
+
+async function directItunesLookup(mbid: string): Promise<Album> {
+  const id = mbid.replace(/^itunes-/, '');
+  let res = await fetch(`https://itunes.apple.com/lookup?id=${encodeURIComponent(id)}&entity=song`);
+  let data = res.ok ? await res.json() : { results: [] };
+  if (!data.results?.length) {
+    res = await fetch(`https://itunes.apple.com/lookup?id=${encodeURIComponent(id)}&entity=song&country=es`);
+    data = res.ok ? await res.json() : { results: [] };
+  }
+  const results = data.results || [];
+  const coll = results.find((r: any) => r.wrapperType === 'collection') || results[0];
+  if (!coll) throw new Error('Álbum no encontrado');
+  const tracks = results
+    .filter((r: any) => r.wrapperType === 'track')
+    .map((s: any, idx: number) => ({
+      position: s.trackNumber || idx + 1,
+      title: s.trackName,
+      length: s.trackTimeMillis,
+    }));
+  return {
+    _id: mbid,
+    mbid: `itunes-${id}`,
+    title: coll.collectionName,
+    artist: coll.artistName,
+    releaseDate: coll.releaseDate ? String(coll.releaseDate).slice(0, 10) : undefined,
+    primaryType: coll.collectionType === 'Album' ? 'Album' : 'EP',
+    coverImage: coll.artworkUrl100 ? String(coll.artworkUrl100).replace(/\d+x\d+bb/i, '600x600bb') : '',
+    genres: coll.primaryGenreName ? [coll.primaryGenreName] : [],
+    tracks,
+    averageRating: 0,
+    ratingCount: 0,
+  };
+}
+
+// =====================================================================
 // Auth & Perfiles
 // =====================================================================
 export async function register(username: string, email: string, password: string): Promise<AuthResponse> {
@@ -139,7 +193,6 @@ export async function register(username: string, email: string, password: string
     const token = data.session.access_token;
     localStorage.setItem(TOKEN_KEY, token);
 
-    // Intentar obtener el perfil
     const { data: profile } = await supabase.from('profiles').select('*').eq('id', data.user!.id).maybeSingle();
     const user: User = {
       _id: data.user!.id,
@@ -152,7 +205,6 @@ export async function register(username: string, email: string, password: string
     return { token, user };
   }
 
-  // Fallback API tradicional
   return http.post<AuthResponse>('/users/register', { username, email, password }).then((r) => r.data);
 }
 
@@ -279,110 +331,102 @@ export async function getUserProfile(username: string): Promise<{ user: User; st
 }
 
 // =====================================================================
-// Búsqueda y Álbumes
+// Búsqueda y Álbumes (100% APIs públicas en vivo: Apple/iTunes, Deezer, MusicBrainz)
 // =====================================================================
 export async function searchAlbums(q: string, page = 1): Promise<SearchResult[]> {
   try {
     const res = await http.get<{ results: SearchResult[] }>('/search', { params: { q, page } });
-    return res.data.results || [];
-  } catch {
-    // Si la función serverless / proxy falla, buscar localmente en álbumes destacados
-    const cleanQ = q.toLowerCase().trim();
-    if (!cleanQ) {
-      return FEATURED_ALBUMS.map((a) => ({
-        mbid: a.mbid,
-        title: a.title,
-        artist: a.artist,
-        releaseDate: a.releaseDate,
-        primaryType: a.primaryType,
-        coverImage: a.coverImage,
-      }));
+    if (Array.isArray(res.data?.results)) {
+      return res.data.results;
     }
-    return FEATURED_ALBUMS.filter(
-      (a) => a.title.toLowerCase().includes(cleanQ) || a.artist.toLowerCase().includes(cleanQ)
-    ).map((a) => ({
-      mbid: a.mbid,
-      title: a.title,
-      artist: a.artist,
-      releaseDate: a.releaseDate,
-      primaryType: a.primaryType,
-      coverImage: a.coverImage,
-    }));
+  } catch {
+    // Fallback a iTunes directo si no hay proxy /api en desarrollo local
   }
+  return directItunesSearch(q);
 }
 
-export async function getFeaturedAlbums(): Promise<{ trending: SearchResult[]; classics: SearchResult[]; all: SearchResult[] }> {
-  const trending = FEATURED_ALBUMS.filter((a) => a.category === 'trending').map((a) => ({
-    mbid: a.mbid,
-    title: a.title,
-    artist: a.artist,
-    releaseDate: a.releaseDate,
-    primaryType: a.primaryType,
-    coverImage: a.coverImage,
-  }));
-  const classics = FEATURED_ALBUMS.filter((a) => a.category === 'classic').map((a) => ({
-    mbid: a.mbid,
-    title: a.title,
-    artist: a.artist,
-    releaseDate: a.releaseDate,
-    primaryType: a.primaryType,
-    coverImage: a.coverImage,
-  }));
-  const all = FEATURED_ALBUMS.map((a) => ({
-    mbid: a.mbid,
-    title: a.title,
-    artist: a.artist,
-    releaseDate: a.releaseDate,
-    primaryType: a.primaryType,
-    coverImage: a.coverImage,
-  }));
-  return { trending, classics, all };
+export async function getFeaturedAlbums(): Promise<{
+  trending: SearchResult[];
+  classics: SearchResult[];
+  all: SearchResult[];
+}> {
+  try {
+    const res = await http.get<{
+      trending: SearchResult[];
+      classics: SearchResult[];
+      all: SearchResult[];
+    }>('/albums', { params: { featured: 'true' } });
+    if (Array.isArray(res.data?.trending) && res.data.trending.length > 0) {
+      return res.data;
+    }
+  } catch {
+    // Fallback en vivo a iTunes si se corre en local sin funciones serverless
+  }
+
+  const [pop, indie] = await Promise.all([
+    directItunesSearch('2026').catch(() => []),
+    directItunesSearch('alternative rock').catch(() => []),
+  ]);
+  return {
+    trending: pop.slice(0, 15),
+    classics: indie.slice(0, 15),
+    all: [...pop, ...indie],
+  };
 }
 
 export async function ensureAlbumInDb(mbid: string): Promise<Album> {
   if (isSupabaseConfigured()) {
     const { data: existing } = await supabase.from('albums').select('*').eq('mbid', mbid).maybeSingle();
-    if (existing && existing.tracks?.length > 0) return formatAlbum(existing);
-  }
-
-  // Llamar al endpoint de albums para sincronizar con iTunes/MusicBrainz
-  try {
-    const res = await http.get<Album>('/albums', { params: { mbid } });
-    if (res.data) return res.data;
-  } catch {
-    // Si falla endpoint, intentar recuperar de FEATURED_ALBUMS
-    const feat = FEATURED_ALBUMS.find((f) => f.mbid === mbid);
-    if (feat) {
-      if (isSupabaseConfigured()) {
-        const { data: inserted } = await supabase
-          .from('albums')
-          .upsert(
-            {
-              mbid: feat.mbid,
-              title: feat.title,
-              artist: feat.artist,
-              release_date: feat.releaseDate,
-              primary_type: feat.primaryType,
-              cover_image: feat.coverImage,
-              genres: feat.genres,
-            },
-            { onConflict: 'mbid' }
-          )
-          .select()
-          .single();
-        if (inserted) return formatAlbum(inserted);
-      }
-      return formatAlbum({ ...feat, id: feat.mbid });
+    if (existing && Array.isArray(existing.tracks) && existing.tracks.length > 0) {
+      return formatAlbum(existing);
     }
   }
 
-  // Si existe en Supabase aunque no tenga tracks
-  if (isSupabaseConfigured()) {
-    const { data: existing } = await supabase.from('albums').select('*').eq('mbid', mbid).maybeSingle();
-    if (existing) return formatAlbum(existing);
+  let album: Album | null = null;
+  try {
+    const res = await http.get<Album>('/albums', { params: { mbid } });
+    if (res.data?.mbid) album = res.data;
+  } catch {
+    if (mbid.startsWith('itunes-')) {
+      album = await directItunesLookup(mbid);
+    }
   }
 
-  throw new Error('No se pudo encontrar el álbum');
+  if (!album) {
+    if (isSupabaseConfigured()) {
+      const { data: existing } = await supabase.from('albums').select('*').eq('mbid', mbid).maybeSingle();
+      if (existing) return formatAlbum(existing);
+    }
+    throw new Error('No se pudo cargar la información del álbum');
+  }
+
+  // Asegurar que exista en la tabla `albums` de Supabase con su UUID real para poder valorar/guardar en listas
+  if (isSupabaseConfigured() && (!UUID_RE.test(album._id) || album._id === album.mbid)) {
+    const { data: upserted } = await supabase
+      .from('albums')
+      .upsert(
+        {
+          mbid: album.mbid,
+          title: album.title,
+          artist: album.artist,
+          artist_mbid: album.artistMbid || null,
+          release_date: album.releaseDate || null,
+          primary_type: album.primaryType || 'Album',
+          secondary_types: album.secondaryTypes || [],
+          cover_image: album.coverImage || '',
+          genres: album.genres || [],
+          tracks: album.tracks || [],
+          details_fetched_at: new Date().toISOString(),
+        },
+        { onConflict: 'mbid' }
+      )
+      .select('*')
+      .maybeSingle();
+
+    if (upserted) return formatAlbum(upserted);
+  }
+
+  return album;
 }
 
 export async function getAlbum(mbid: string): Promise<Album> {
@@ -762,7 +806,6 @@ export async function exportCsv(): Promise<Blob> {
 }
 
 export async function importCsv(file: File, dryRun: boolean): Promise<CsvImportResult> {
-  // Para CSV import complejo, delegar al endpoint o procesar
   const fd = new FormData();
   fd.append('file', file);
   return http.post<CsvImportResult>('/csv/import', fd, { params: { dryRun } }).then((r) => r.data);

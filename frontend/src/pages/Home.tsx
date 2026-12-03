@@ -95,10 +95,10 @@ export default function Home() {
         <section className="section">
           <div className="section__head">
             <div>
-              <span className="section__label">TENDENCIAS</span>
+              <span className="section__label">TENDENCIAS EN VIVO</span>
               <h2>Populares esta semana</h2>
             </div>
-            <Link to="/search?q=2024" className="link-more">Ver más álbumes →</Link>
+            <Link to="/search" className="link-more">Buscar en el catálogo →</Link>
           </div>
           {featured?.trending ? (
             <div className="poster-row">
@@ -149,10 +149,10 @@ export default function Home() {
         <section className="section">
           <div className="section__head">
             <div>
-              <span className="section__label">IMPRESCINDIBLES</span>
-              <h2>Obras maestras de todos los tiempos</h2>
+              <span className="section__label">CHARTS GLOBALES</span>
+              <h2>Lo más escuchado en el mundo</h2>
             </div>
-            <Link to="/search?q=rock" className="link-more">Explorar catálogo →</Link>
+            <Link to="/search" className="link-more">Explorar catálogo →</Link>
           </div>
           {featured?.classics ? (
             <div className="poster-row">

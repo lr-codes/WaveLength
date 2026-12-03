@@ -40,7 +40,7 @@ export default function LogModal({ target: initialTarget, onClose, onSaved }: Pr
     const q = searchQuery.trim();
     const t = window.setTimeout(() => {
       setSearching(true);
-      api.searchAlbums(q || 'rock')
+      api.searchAlbums(q)
         .then((r) => setMatches(r.slice(0, 8)))
         .catch(() => setMatches([]))
         .finally(() => setSearching(false));

@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import crypto from 'node:crypto';
-import { handle, HttpError, originOf, qs } from './_lib/http.js';
+import { route, HttpError, originOf, qs } from './_lib/http.js';
 import { db, requireUser } from './_lib/supabase.js';
 import { encrypt, decrypt } from './_lib/crypto.js';
 
@@ -77,7 +77,7 @@ async function getAccessToken(userId: string, redirectUri: string): Promise<stri
   return tok.access_token;
 }
 
-export default handle(async (req: VercelRequest, res: VercelResponse) => {
+export default route(async (req: VercelRequest, res: VercelResponse) => {
   const path = qs(req.query.path).replace(/^\/+/, '');
   const method = req.method?.toUpperCase();
   const redirectUri = getRedirectUri(req);
