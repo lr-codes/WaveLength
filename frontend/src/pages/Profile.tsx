@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import * as api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useLogModal } from '../context/LogModalContext';
+import { useAlbumTransition } from '../context/AlbumTransitionContext';
 import EntryRow from '../components/music/EntryRow';
 import AlbumCard from '../components/music/AlbumCard';
 import AlbumPickerModal from '../components/music/AlbumPickerModal';
@@ -38,6 +39,7 @@ export default function Profile() {
   const navigate = useNavigate();
   const { user: me, setUser, refreshUser, logout } = useAuth();
   const { openLog, openListeningPicker, version } = useLogModal();
+  const { openAlbum } = useAlbumTransition();
 
   const [profile, setProfile] = useState<{ user: User; stats: UserStats } | null>(null);
   const [error, setError] = useState('');
@@ -492,7 +494,22 @@ export default function Profile() {
               </p>
             </div>
             {liveSpotify.album.mbid && (
-              <Link to={`/album/${liveSpotify.album.mbid}`} className="btn btn--subtle btn--sm">
+              <Link
+                to={`/album/${liveSpotify.album.mbid}`}
+                className="btn btn--subtle btn--sm"
+                onClick={(e) =>
+                  openAlbum(
+                    {
+                      mbid: liveSpotify.album.mbid!,
+                      title: liveSpotify.album.title,
+                      artist: liveSpotify.album.artist,
+                      coverImage: liveSpotify.album.coverImage,
+                    },
+                    e.currentTarget.closest('.profile-live-card') as HTMLElement | null,
+                    e
+                  )
+                }
+              >
                 Ver álbum →
               </Link>
             )}
@@ -503,7 +520,23 @@ export default function Profile() {
       {/* 4. ÁLBUM QUE ESTÁ ESCUCHANDO AHORA (fijado por el usuario en su perfil) */}
       {currentListeningAlbum ? (
         <section className="profile-now-card card" aria-label="Álbum escuchando ahora">
-          <Link to={`/album/${currentListeningAlbum.mbid}`} className="profile-now-card__cover-link">
+          <Link
+            to={`/album/${currentListeningAlbum.mbid}`}
+            className="profile-now-card__cover-link"
+            onClick={(e) =>
+              openAlbum(
+                {
+                  mbid: currentListeningAlbum.mbid,
+                  title: currentListeningAlbum.title,
+                  artist: currentListeningAlbum.artist,
+                  coverImage: currentListeningAlbum.coverImage,
+                  releaseDate: currentListeningAlbum.releaseDate,
+                },
+                e.currentTarget,
+                e
+              )
+            }
+          >
             <img
               src={currentListeningAlbum.coverImage || FALLBACK_COVER}
               alt={currentListeningAlbum.title}
@@ -515,7 +548,23 @@ export default function Profile() {
           </Link>
           <div className="grow min-w-0">
             <span className="section__label">🎧 ESCUCHANDO AHORA</span>
-            <Link to={`/album/${currentListeningAlbum.mbid}`} className="profile-now-card__title">
+            <Link
+              to={`/album/${currentListeningAlbum.mbid}`}
+              className="profile-now-card__title"
+              onClick={(e) =>
+                openAlbum(
+                  {
+                    mbid: currentListeningAlbum.mbid,
+                    title: currentListeningAlbum.title,
+                    artist: currentListeningAlbum.artist,
+                    coverImage: currentListeningAlbum.coverImage,
+                    releaseDate: currentListeningAlbum.releaseDate,
+                  },
+                  e.currentTarget.closest('.profile-now-card') as HTMLElement | null,
+                  e
+                )
+              }
+            >
               {currentListeningAlbum.title}
             </Link>
             <p className="muted">
@@ -533,7 +582,23 @@ export default function Profile() {
             )}
           </div>
           <div className="profile-now-card__actions">
-            <Link to={`/album/${currentListeningAlbum.mbid}`} className="btn btn--subtle btn--sm">
+            <Link
+              to={`/album/${currentListeningAlbum.mbid}`}
+              className="btn btn--subtle btn--sm"
+              onClick={(e) =>
+                openAlbum(
+                  {
+                    mbid: currentListeningAlbum.mbid,
+                    title: currentListeningAlbum.title,
+                    artist: currentListeningAlbum.artist,
+                    coverImage: currentListeningAlbum.coverImage,
+                    releaseDate: currentListeningAlbum.releaseDate,
+                  },
+                  e.currentTarget.closest('.profile-now-card') as HTMLElement | null,
+                  e
+                )
+              }
+            >
               Ver álbum
             </Link>
             {isOwn && (

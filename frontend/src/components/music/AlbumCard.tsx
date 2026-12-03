@@ -1,5 +1,7 @@
+import { useRef } from 'react';
 import { Link } from 'react-router-dom';
 import StarRating from '../common/StarRating';
+import { useAlbumTransition } from '../../context/AlbumTransitionContext';
 import { FALLBACK_COVER, yearOf } from '../../utils/helpers';
 
 interface AlbumCardProps {
@@ -14,29 +16,67 @@ interface AlbumCardProps {
   id?: string;
 }
 
-export default function AlbumCard({ mbid, title, artist, coverImage, releaseDate, rating, badge, onClick, id }: AlbumCardProps) {
+export default function AlbumCard({
+  mbid,
+  title,
+  artist,
+  coverImage,
+  releaseDate,
+  rating,
+  badge,
+  onClick,
+  id,
+}: AlbumCardProps) {
+  const { openAlbum } = useAlbumTransition();
+  const coverRef = useRef<HTMLDivElement>(null);
+
   const body = (
     <>
-      <div className="album-card__cover">
+      <div className="album-card__cover" ref={coverRef}>
         <img
           src={coverImage || FALLBACK_COVER}
           alt={`Portada de ${title}`}
           loading="lazy"
-          onError={(e) => { (e.currentTarget as HTMLImageElement).src = FALLBACK_COVER; }}
+          onError={(e) => {
+            (e.currentTarget as HTMLImageElement).src = FALLBACK_COVER;
+          }}
         />
         {badge && <span className="album-card__badge">{badge}</span>}
       </div>
       <div className="album-card__meta">
-        <h3 className="album-card__title" title={title}>{title}</h3>
+        <h3 className="album-card__title" title={title}>
+          {title}
+        </h3>
         <p className="album-card__artist">
-          {artist}{releaseDate && <span className="muted"> · {yearOf(releaseDate)}</span>}
+          {artist}
+          {releaseDate && <span className="muted"> · {yearOf(releaseDate)}</span>}
         </p>
         {rating != null && <StarRating value={rating} size={14} />}
       </div>
     </>
   );
+
   if (mbid && !onClick) {
-    return <Link id={id} to={`/album/${mbid}`} className="album-card">{body}</Link>;
+    return (
+      <Link
+        id={id}
+        to={`/album/${mbid}`}
+        className="album-card"
+        onClick={(e) =>
+          openAlbum(
+            { mbid, title, artist, coverImage, releaseDate },
+            coverRef.current || e.currentTarget,
+            e
+          )
+        }
+      >
+        {body}
+      </Link>
+    );
   }
-  return <button id={id} type="button" className="album-card album-card--btn" onClick={onClick}>{body}</button>;
+  return (
+    <button id={id} type="button" className="album-card album-card--btn" onClick={onClick}>
+      {body}
+    </button>
+  );
 }

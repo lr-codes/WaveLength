@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import * as api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useLogModal } from '../context/LogModalContext';
+import { useAlbumTransition } from '../context/AlbumTransitionContext';
 import EntryRow from '../components/music/EntryRow';
 import AlbumCard from '../components/music/AlbumCard';
 import { EmptyState, SkeletonGrid, SkeletonRows } from '../components/common/Skeleton';
@@ -24,6 +25,8 @@ const GENRES = [
 export default function Home() {
   const { user } = useAuth();
   const { openLog, version } = useLogModal();
+  const { openAlbum } = useAlbumTransition();
+  const spotlightPosterRef = useRef<HTMLAnchorElement>(null);
   const [featured, setFeatured] = useState<{ trending: SearchResult[]; classics: SearchResult[] } | null>(null);
   const [recent, setRecent] = useState<LogEntry[] | null>(null);
   const [mine, setMine] = useState<LogEntry[] | null>(null);
@@ -59,7 +62,23 @@ export default function Home() {
               <h1 className="spotlight-banner__title">{spotlight.title}</h1>
               <p className="spotlight-banner__artist">{spotlight.artist} {spotlight.releaseDate && <span className="muted">· {spotlight.releaseDate.slice(0, 4)}</span>}</p>
               <div className="spotlight-banner__actions">
-                <Link to={`/album/${spotlight.mbid}`} className="btn btn--primary">
+                <Link
+                  to={`/album/${spotlight.mbid}`}
+                  className="btn btn--primary"
+                  onClick={(e) =>
+                    openAlbum(
+                      {
+                        mbid: spotlight.mbid,
+                        title: spotlight.title,
+                        artist: spotlight.artist,
+                        coverImage: spotlight.coverImage,
+                        releaseDate: spotlight.releaseDate,
+                      },
+                      spotlightPosterRef.current,
+                      e
+                    )
+                  }
+                >
                   Ver álbum y lista de canciones
                 </Link>
                 <button
@@ -71,7 +90,24 @@ export default function Home() {
                 </button>
               </div>
             </div>
-            <Link to={`/album/${spotlight.mbid}`} className="spotlight-banner__poster">
+            <Link
+              ref={spotlightPosterRef}
+              to={`/album/${spotlight.mbid}`}
+              className="spotlight-banner__poster"
+              onClick={(e) =>
+                openAlbum(
+                  {
+                    mbid: spotlight.mbid,
+                    title: spotlight.title,
+                    artist: spotlight.artist,
+                    coverImage: spotlight.coverImage,
+                    releaseDate: spotlight.releaseDate,
+                  },
+                  spotlightPosterRef.current,
+                  e
+                )
+              }
+            >
               <img src={spotlight.coverImage} alt={spotlight.title} />
             </Link>
           </div>

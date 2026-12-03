@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import StarRating from '../common/StarRating';
 import * as api from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
+import { useAlbumTransition } from '../../context/AlbumTransitionContext';
 import { entryUsername, FALLBACK_COVER, formatDate } from '../../utils/helpers';
 import type { LogEntry } from '../../types';
 
@@ -29,7 +30,9 @@ export default function EntryRow({
   onLikeChange,
 }: Props) {
   const { user } = useAuth();
+  const { openAlbum } = useAlbumTransition();
   const navigate = useNavigate();
+  const coverRef = useRef<HTMLAnchorElement>(null);
 
   const username = entryUsername(entry);
   const avatar = typeof entry.user === 'string' ? undefined : entry.user?.profilePicture;
@@ -85,7 +88,24 @@ export default function EntryRow({
   return (
     <article className="entry">
       {showAlbum && a && (
-        <Link to={`/album/${a.mbid}`} className="entry__cover">
+        <Link
+          ref={coverRef}
+          to={`/album/${a.mbid}`}
+          className="entry__cover"
+          onClick={(e) =>
+            openAlbum(
+              {
+                mbid: a.mbid,
+                title: a.title,
+                artist: a.artist,
+                coverImage: a.coverImage,
+                releaseDate: a.releaseDate,
+              },
+              coverRef.current,
+              e
+            )
+          }
+        >
           <img
             src={a.coverImage || FALLBACK_COVER}
             alt={`Portada de ${a.title}`}
@@ -99,7 +119,23 @@ export default function EntryRow({
       <div className="entry__body">
         <div className="entry__top">
           {showAlbum && a && (
-            <Link to={`/album/${a.mbid}`} className="entry__title">
+            <Link
+              to={`/album/${a.mbid}`}
+              className="entry__title"
+              onClick={(e) =>
+                openAlbum(
+                  {
+                    mbid: a.mbid,
+                    title: a.title,
+                    artist: a.artist,
+                    coverImage: a.coverImage,
+                    releaseDate: a.releaseDate,
+                  },
+                  coverRef.current || e.currentTarget,
+                  e
+                )
+              }
+            >
               {a.title} <span className="muted">· {a.artist}</span>
             </Link>
           )}

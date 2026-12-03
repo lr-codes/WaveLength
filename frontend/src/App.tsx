@@ -2,6 +2,7 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-route
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { LogModalProvider } from './context/LogModalContext';
 import { SpotifySuggestionsProvider } from './context/SpotifySuggestionsContext';
+import { AlbumTransitionProvider } from './context/AlbumTransitionContext';
 import Header from './components/layout/Header';
 import Footer from './components/layout/Footer';
 import BottomNav from './components/layout/BottomNav';
@@ -22,7 +23,8 @@ function ProfileRedirect() {
 
 function AnimatedRoutes() {
   const location = useLocation();
-  const skipAnim = Boolean((location.state as { fromNowPlaying?: boolean } | null)?.fromNowPlaying);
+  const st = location.state as { fromNowPlaying?: boolean; fromAlbumTransition?: boolean } | null;
+  const skipAnim = Boolean(st?.fromNowPlaying || st?.fromAlbumTransition);
   return (
     <div key={location.pathname} className={skipAnim ? '' : 'page-transition'}>
       <Routes location={location}>
@@ -45,18 +47,20 @@ export default function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
-        <LogModalProvider>
-          <SpotifySuggestionsProvider>
-            <div className="app">
-              <Header />
-              <main className="main">
-                <AnimatedRoutes />
-              </main>
-              <Footer />
-              <BottomNav />
-            </div>
-          </SpotifySuggestionsProvider>
-        </LogModalProvider>
+        <AlbumTransitionProvider>
+          <LogModalProvider>
+            <SpotifySuggestionsProvider>
+              <div className="app">
+                <Header />
+                <main className="main">
+                  <AnimatedRoutes />
+                </main>
+                <Footer />
+                <BottomNav />
+              </div>
+            </SpotifySuggestionsProvider>
+          </LogModalProvider>
+        </AlbumTransitionProvider>
       </AuthProvider>
     </BrowserRouter>
   );

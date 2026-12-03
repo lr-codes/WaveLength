@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import * as api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useLogModal } from '../context/LogModalContext';
+import type { AlbumTransitionPayload } from '../context/AlbumTransitionContext';
 import StarRating from '../components/common/StarRating';
 import RatingDistribution from '../components/music/RatingDistribution';
 import EntryRow from '../components/music/EntryRow';
@@ -16,10 +17,27 @@ type ReviewFilter = 'all' | 'high' | 'mid' | 'low';
 
 export default function AlbumDetail() {
   const { mbid = '' } = useParams();
+  const location = useLocation();
+  const preload = (location.state as { preloadAlbum?: AlbumTransitionPayload } | null)?.preloadAlbum;
   const { user } = useAuth();
   const { openLog, version } = useLogModal();
   const navigate = useNavigate();
-  const [album, setAlbum] = useState<Album | null>(null);
+  const [album, setAlbum] = useState<Album | null>(() =>
+    preload && preload.mbid === mbid
+      ? {
+          _id: mbid,
+          mbid,
+          title: preload.title,
+          artist: preload.artist,
+          coverImage: preload.coverImage,
+          releaseDate: preload.releaseDate,
+          genres: [],
+          averageRating: 0,
+          ratingCount: 0,
+        }
+      : null
+  );
+  const [tracksLoading, setTracksLoading] = useState(true);
   const [me, setMe] = useState<AlbumMe | null>(null);
   const [reviews, setReviews] = useState<LogEntry[] | null>(null);
   const [error, setError] = useState('');
@@ -29,16 +47,39 @@ export default function AlbumDetail() {
   const [filterBy, setFilterBy] = useState<ReviewFilter>('all');
 
   useEffect(() => {
-    setAlbum(null);
+    let alive = true;
+    const pre = (location.state as { preloadAlbum?: AlbumTransitionPayload } | null)?.preloadAlbum;
+    if (pre && pre.mbid === mbid) {
+      setAlbum({
+        _id: mbid,
+        mbid,
+        title: pre.title,
+        artist: pre.artist,
+        coverImage: pre.coverImage,
+        releaseDate: pre.releaseDate,
+        genres: [],
+        averageRating: 0,
+        ratingCount: 0,
+      });
+      document.title = `${pre.title} · ${pre.artist} · Wavelength`;
+    } else {
+      setAlbum(null);
+    }
+    setTracksLoading(true);
     setError('');
     api
       .getAlbum(mbid)
       .then((a) => {
+        if (!alive) return;
         setAlbum(a);
         document.title = `${a.title} · ${a.artist} · Wavelength`;
       })
-      .catch((err) => setError(api.errorMessage(err, 'No se pudo cargar el álbum')));
-  }, [mbid]);
+      .catch((err) => alive && setError(api.errorMessage(err, 'No se pudo cargar el álbum')))
+      .finally(() => alive && setTracksLoading(false));
+    return () => {
+      alive = false;
+    };
+  }, [mbid, location.state]);
 
   const loadMine = useCallback(() => {
     api
@@ -372,6 +413,8 @@ export default function AlbumDetail() {
                   </li>
                 ))}
               </ol>
+            ) : tracksLoading ? (
+              <SkeletonRows count={5} />
             ) : (
               <p className="muted">Lista de pistas no disponible.</p>
             )}

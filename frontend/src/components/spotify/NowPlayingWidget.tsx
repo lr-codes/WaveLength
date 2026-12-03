@@ -1,19 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useNavigate } from 'react-router-dom';
 import * as api from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { useLogModal } from '../../context/LogModalContext';
+import { useAlbumTransition } from '../../context/AlbumTransitionContext';
 import { FALLBACK_COVER, formatDuration } from '../../utils/helpers';
 import type { NowPlaying, Track } from '../../types';
-
-interface MorphState {
-  stage: 'start' | 'expand' | 'fade';
-  rect: { top: number; left: number; width: number; height: number };
-  coverImage: string;
-  title: string;
-  artist: string;
-}
 
 interface AnchorPos {
   top: number;
@@ -39,7 +31,7 @@ const normTrack = (s: string) =>
 export default function NowPlayingWidget() {
   const { user } = useAuth();
   const { openLog } = useLogModal();
-  const navigate = useNavigate();
+  const { openAlbum } = useAlbumTransition();
 
   const [np, setNp] = useState<NowPlaying | null>(null);
   const [liveProgress, setLiveProgress] = useState(0);
@@ -49,7 +41,6 @@ export default function NowPlayingWidget() {
   const [closing, setClosing] = useState(false);
   const [anchor, setAnchor] = useState<AnchorPos>({ top: 64, left: 16, width: 460, originX: '50%' });
   const [fallbackTracks, setFallbackTracks] = useState<Track[]>([]);
-  const [morph, setMorph] = useState<MorphState | null>(null);
   const [expandingBusy, setExpandingBusy] = useState(false);
 
   const pillRef = useRef<HTMLButtonElement>(null);
@@ -260,38 +251,20 @@ export default function NowPlayingWidget() {
       return;
     }
 
-    api.getAlbum(targetMbid).catch(() => undefined);
-
-    const r = sheetRef.current?.getBoundingClientRect();
-    const startRect = r
-      ? { top: r.top, left: r.left, width: r.width, height: r.height }
-      : { top: anchor.top, left: anchor.left, width: anchor.width, height: 240 };
-
+    const sourceEl = sheetRef.current;
     setOpen(false);
     setClosing(false);
-    setMorph({
-      stage: 'start',
-      rect: startRect,
-      coverImage: active.album.coverImage || FALLBACK_COVER,
-      title: active.album.title,
-      artist: active.album.artist,
-    });
+    setExpandingBusy(false);
 
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        setMorph((m) => (m ? { ...m, stage: 'expand' } : null));
-      });
-    });
-
-    window.setTimeout(() => {
-      navigate(`/album/${targetMbid}`, { state: { fromNowPlaying: true } });
-      setMorph((m) => (m ? { ...m, stage: 'fade' } : null));
-    }, 340);
-
-    window.setTimeout(() => {
-      setMorph(null);
-      setExpandingBusy(false);
-    }, 580);
+    openAlbum(
+      {
+        mbid: targetMbid,
+        title: active.album.title,
+        artist: active.album.artist,
+        coverImage: active.album.coverImage,
+      },
+      sourceEl
+    );
   };
 
   const handleQuickRate = () => {
@@ -484,45 +457,6 @@ export default function NowPlayingWidget() {
                 <button type="button" className="np-rate-btn" onClick={handleQuickRate}>
                   ★ Valorar
                 </button>
-              </div>
-            </div>
-          </div>,
-          document.body
-        )}
-
-      {/* Capa de transición fluida «Hacer grande» a la ficha completa del álbum */}
-      {morph &&
-        createPortal(
-          <div
-            className={`np-morph np-morph--${morph.stage}`}
-            style={
-              morph.stage === 'start'
-                ? {
-                    top: `${morph.rect.top}px`,
-                    left: `${morph.rect.left}px`,
-                    width: `${morph.rect.width}px`,
-                    height: `${morph.rect.height}px`,
-                    borderRadius: '20px',
-                  }
-                : {
-                    top: '0px',
-                    left: '0px',
-                    width: '100vw',
-                    height: '100vh',
-                    borderRadius: '0px',
-                  }
-            }
-            aria-hidden
-          >
-            <div
-              className="np-morph__bg"
-              style={{ backgroundImage: `url(${morph.coverImage})` }}
-            />
-            <div className="np-morph__content">
-              <img src={morph.coverImage} alt="" className="np-morph__cover" />
-              <div className="np-morph__text">
-                <strong>{morph.title}</strong>
-                <span>{morph.artist}</span>
               </div>
             </div>
           </div>,
