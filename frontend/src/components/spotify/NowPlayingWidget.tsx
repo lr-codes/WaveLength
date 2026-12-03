@@ -15,6 +15,13 @@ interface MorphState {
   artist: string;
 }
 
+interface AnchorPos {
+  top: number;
+  left: number;
+  width: number;
+  originX: string;
+}
+
 const normTrack = (s: string) =>
   s
     .toLowerCase()
@@ -24,10 +31,10 @@ const normTrack = (s: string) =>
 
 /**
  * Widget "Escuchando ahora" de Spotify:
- * - Pill animado en la cabecera con progreso en tiempo real.
- * - Al pulsarlo, despliega hacia abajo un pop-up flotante estilo notificación/Dynamic Island
- *   con la portada grande a la izquierda y la lista de pistas centrada en la canción actual a la derecha.
- * - Al pulsar «Hacer grande», el pop-up se expande suavemente a pantalla completa hasta abrir la ficha del álbum.
+ * - Pill animado en la barra superior con progreso en vivo.
+ * - Al pulsarlo, despliega una ventana flotante Liquid Glass justo debajo del propio widget,
+ *   con portada a la izquierda y lista completa con scroll centrada en la canción actual a la derecha.
+ * - Al pulsar «Hacer grande» (o la portada), se agranda suavemente hasta abrir la ficha del álbum.
  */
 export default function NowPlayingWidget() {
   const { user } = useAuth();
@@ -40,11 +47,16 @@ export default function NowPlayingWidget() {
 
   const [open, setOpen] = useState(false);
   const [closing, setClosing] = useState(false);
+  const [anchor, setAnchor] = useState<AnchorPos>({ top: 64, left: 16, width: 460, originX: '50%' });
   const [fallbackTracks, setFallbackTracks] = useState<Track[]>([]);
   const [morph, setMorph] = useState<MorphState | null>(null);
   const [expandingBusy, setExpandingBusy] = useState(false);
 
+  const pillRef = useRef<HTMLButtonElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
+  const tracksListRef = useRef<HTMLDivElement>(null);
+  const activeTrackRef = useRef<HTMLDivElement>(null);
+
   const connected = !!user?.spotify?.connected;
 
   // Polling de Spotify cada 20s + al volver a la pestaña/app
@@ -81,7 +93,7 @@ export default function NowPlayingWidget() {
     };
   }, [connected, disabled]);
 
-  // Avance suave segundo a segundo de la barra de progreso mientras está sonando
+  // Avance suave segundo a segundo de la barra de progreso
   useEffect(() => {
     if (!np || !np.playing || np.isPaused) return;
     const t = window.setInterval(() => {
@@ -90,7 +102,7 @@ export default function NowPlayingWidget() {
     return () => window.clearInterval(t);
   }, [np]);
 
-  // Si Spotify no devolvió pistas, intentar cargar tracklist del catálogo cuando se abre
+  // Cargar tracklist del catálogo como respaldo si Spotify no devolvió pistas
   useEffect(() => {
     if (!open || !np || !np.playing) return;
     if (np.album.tracks && np.album.tracks.length > 0) {
@@ -110,23 +122,68 @@ export default function NowPlayingWidget() {
     };
   }, [open, np]);
 
+  // Calcular posición anclada justo debajo del pill sin salirse de la pantalla
+  const computeAnchor = useCallback(() => {
+    const vw = window.innerWidth;
+    const margin = 12;
+    const width = Math.min(470, vw - margin * 2);
+    const rect = pillRef.current?.getBoundingClientRect();
+    if (!rect) {
+      setAnchor({ top: 64, left: Math.max(margin, (vw - width) / 2), width, originX: '50%' });
+      return;
+    }
+    const pillCenterX = rect.left + rect.width / 2;
+    const desiredLeft = pillCenterX - width / 2;
+    const clampedLeft = Math.max(margin, Math.min(vw - width - margin, desiredLeft));
+    const originX = `${Math.round(Math.max(24, Math.min(width - 24, pillCenterX - clampedLeft)))}px`;
+    setAnchor({
+      top: Math.round(rect.bottom + 8),
+      left: Math.round(clampedLeft),
+      width: Math.round(width),
+      originX,
+    });
+  }, []);
+
   const closeSheet = useCallback(() => {
     if (!open || closing) return;
     setClosing(true);
     window.setTimeout(() => {
       setOpen(false);
       setClosing(false);
-    }, 220);
+    }, 210);
   }, [open, closing]);
 
+  const toggleSheet = () => {
+    if (open) {
+      closeSheet();
+    } else {
+      computeAnchor();
+      setOpen(true);
+    }
+  };
+
+  // Cerrar al hacer clic fuera o pulsar Escape, y reposicionar al redimensionar
   useEffect(() => {
     if (!open) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node;
+      if (sheetRef.current?.contains(target) || pillRef.current?.contains(target)) return;
+      closeSheet();
+    };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') closeSheet();
     };
+    const onResize = () => computeAnchor();
+
+    document.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, closeSheet]);
+    window.addEventListener('resize', onResize);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('resize', onResize);
+    };
+  }, [open, closeSheet, computeAnchor]);
 
   const tracks = useMemo<Track[]>(() => {
     if (!np || !np.playing) return [];
@@ -135,7 +192,6 @@ export default function NowPlayingWidget() {
     return [{ position: np.trackNumber || 1, title: np.track, length: np.durationMs }];
   }, [np, fallbackTracks]);
 
-  // Índice de la canción que está sonando ahora mismo
   const currentIdx = useMemo(() => {
     if (!np || !np.playing || tracks.length === 0) return 0;
     const normNow = normTrack(np.track);
@@ -148,28 +204,25 @@ export default function NowPlayingWidget() {
     return 0;
   }, [np, tracks]);
 
-  // Ventana de 5 pistas (caben a la altura de la portada) con la canción actual centrada en el medio
-  const visibleWindow = useMemo(() => {
-    const WINDOW_SIZE = 5;
-    if (tracks.length <= WINDOW_SIZE) {
-      return tracks.map((t, idx) => ({ track: t, index: idx }));
-    }
-    const half = Math.floor(WINDOW_SIZE / 2); // 2 arriba, actual en medio, 2 abajo
-    let start = currentIdx - half;
-    if (start < 0) start = 0;
-    if (start + WINDOW_SIZE > tracks.length) start = tracks.length - WINDOW_SIZE;
-    return tracks.slice(start, start + WINDOW_SIZE).map((t, i) => ({
-      track: t,
-      index: start + i,
-    }));
-  }, [tracks, currentIdx]);
+  // Centrar automáticamente la canción actual dentro de la lista scrollable al abrir o al cambiar de canción
+  useEffect(() => {
+    if (!open) return;
+    const frame = requestAnimationFrame(() => {
+      const container = tracksListRef.current;
+      const activeEl = activeTrackRef.current;
+      if (!container || !activeEl) return;
+      const targetScrollTop =
+        activeEl.offsetTop - container.clientHeight / 2 + activeEl.clientHeight / 2;
+      container.scrollTo({ top: Math.max(0, targetScrollTop), behavior: 'smooth' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [open, currentIdx, tracks.length]);
 
-  // Transición fluida «Hacer grande» -> expande el pop-up hasta ocupar toda la pantalla y abre la ficha del álbum
+  // Transición fluida «Hacer grande» -> agranda suavemente el pop-up y abre la ficha del álbum
   const handleExpandToAlbum = async () => {
     if (!np || !np.playing || expandingBusy) return;
     setExpandingBusy(true);
 
-    // 1. Resolver el ID del álbum si faltase
     let targetMbid = np.album.mbid;
     if (!targetMbid) {
       try {
@@ -192,14 +245,12 @@ export default function NowPlayingWidget() {
       return;
     }
 
-    // 2. Precargar datos del álbum en paralelo mientras ocurre la expansión
     api.getAlbum(targetMbid).catch(() => undefined);
 
-    // 3. Medir posición exacta actual del pop-up flotante
     const r = sheetRef.current?.getBoundingClientRect();
     const startRect = r
       ? { top: r.top, left: r.left, width: r.width, height: r.height }
-      : { top: 64, left: window.innerWidth / 2 - 220, width: 440, height: 260 };
+      : { top: anchor.top, left: anchor.left, width: anchor.width, height: 240 };
 
     setOpen(false);
     setClosing(false);
@@ -211,14 +262,12 @@ export default function NowPlayingWidget() {
       artist: np.album.artist,
     });
 
-    // 4. Iniciar la expansión a pantalla completa en el siguiente frame
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
         setMorph((m) => (m ? { ...m, stage: 'expand' } : null));
       });
     });
 
-    // 5. Navegar al álbum justo cuando ocupa toda la pantalla y fundir suavemente
     window.setTimeout(() => {
       navigate(`/album/${targetMbid}`, { state: { fromNowPlaying: true } });
       setMorph((m) => (m ? { ...m, stage: 'fade' } : null));
@@ -249,10 +298,11 @@ export default function NowPlayingWidget() {
     <>
       {/* Pill interactivo en la barra superior */}
       <button
+        ref={pillRef}
         type="button"
         id="now-playing-widget"
         className={`now-playing ${open ? 'now-playing--open' : ''} ${np.isPaused ? 'now-playing--paused' : ''}`}
-        onClick={() => (open ? closeSheet() : setOpen(true))}
+        onClick={toggleSheet}
         aria-expanded={open}
         aria-haspopup="dialog"
         title="Ver álbum que está sonando en Spotify"
@@ -276,151 +326,156 @@ export default function NowPlayingWidget() {
         <span className="now-playing__progress" style={{ width: `${pct}%` }} />
       </button>
 
-      {/* Pop-up deslizante estilo ventana flotante móvil */}
+      {/* Ventana flotante Liquid Glass anclada justo debajo del widget (sin oscurecer toda la pantalla) */}
       {open &&
         createPortal(
           <div
-            className={`np-backdrop ${closing ? 'np-backdrop--closing' : ''}`}
-            onMouseDown={(e) => e.target === e.currentTarget && closeSheet()}
+            ref={sheetRef}
+            className={`np-sheet ${closing ? 'np-sheet--closing' : ''}`}
+            style={{
+              top: `${anchor.top}px`,
+              left: `${anchor.left}px`,
+              width: `${anchor.width}px`,
+              transformOrigin: `${anchor.originX} top`,
+            }}
+            role="dialog"
+            aria-label={`Escuchando ${np.album.title}`}
           >
+            {/* Brillo ambiental difuminado del álbum detrás del cristal */}
             <div
-              ref={sheetRef}
-              className={`np-sheet ${closing ? 'np-sheet--closing' : ''}`}
-              role="dialog"
-              aria-modal="true"
-              aria-label={`Escuchando ${np.album.title}`}
-            >
-              {/* Fondo ambiental difuminado con la portada del álbum */}
-              <div
-                className="np-sheet__ambient"
-                style={{ backgroundImage: `url(${np.album.coverImage || FALLBACK_COVER})` }}
-                aria-hidden
-              />
+              className="np-sheet__ambient"
+              style={{ backgroundImage: `url(${np.album.coverImage || FALLBACK_COVER})` }}
+              aria-hidden
+            />
 
-              <div className="np-sheet__inner">
-                {/* Cabecera del pop-up */}
-                <div className="np-sheet__top">
-                  <div className="np-sheet__meta">
-                    <span className="np-sheet__status">
-                      <span className={`np-dot ${np.isPaused ? 'np-dot--paused' : ''}`} />
-                      {np.isPaused ? 'En pausa en Spotify' : 'Sonando ahora en Spotify'}
-                    </span>
-                    <h3 className="np-sheet__album-title">{np.album.title}</h3>
-                    <p className="np-sheet__album-artist">{np.album.artist}</p>
-                  </div>
-
-                  <div className="np-sheet__top-actions">
-                    <button
-                      type="button"
-                      id="np-expand-btn"
-                      className="np-expand-btn"
-                      onClick={handleExpandToAlbum}
-                      disabled={expandingBusy}
-                      title="Abrir ficha del álbum con notas y reseñas"
-                    >
-                      <svg
-                        viewBox="0 0 24 24"
-                        width="15"
-                        height="15"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2.2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      >
-                        <polyline points="15 3 21 3 21 9" />
-                        <polyline points="9 21 3 21 3 15" />
-                        <line x1="21" y1="3" x2="14" y2="10" />
-                        <line x1="3" y1="21" x2="10" y2="14" />
-                      </svg>
-                      <span>Hacer grande</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="np-close-btn"
-                      onClick={closeSheet}
-                      aria-label="Cerrar"
-                    >
-                      ×
-                    </button>
-                  </div>
+            <div className="np-sheet__inner">
+              {/* Cabecera compacta */}
+              <div className="np-sheet__top">
+                <div className="np-sheet__meta">
+                  <span className="np-sheet__status">
+                    <span className={`np-dot ${np.isPaused ? 'np-dot--paused' : ''}`} />
+                    {np.isPaused ? 'En pausa' : 'Sonando en Spotify'}
+                  </span>
+                  <h3 className="np-sheet__album-title">{np.album.title}</h3>
+                  <p className="np-sheet__album-artist">{np.album.artist}</p>
                 </div>
 
-                {/* Cuerpo: Portada grande izquierda + Lista de canciones centrada derecha (misma altura) */}
-                <div className="np-sheet__body">
+                <div className="np-sheet__top-actions">
                   <button
                     type="button"
-                    className="np-sheet__art-wrap"
+                    id="np-expand-btn"
+                    className="np-expand-btn"
                     onClick={handleExpandToAlbum}
-                    title="Ampliar álbum"
+                    disabled={expandingBusy}
+                    title="Abrir ficha del álbum con notas y reseñas"
                   >
-                    <img
-                      src={np.album.coverImage || FALLBACK_COVER}
-                      alt={np.album.title}
-                      className="np-sheet__art"
-                      onError={(e) => {
-                        e.currentTarget.src = FALLBACK_COVER;
-                      }}
-                    />
-                    <span className="np-sheet__art-hint">⤢ Ver álbum</span>
+                    <svg
+                      viewBox="0 0 24 24"
+                      width="14"
+                      height="14"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <polyline points="15 3 21 3 21 9" />
+                      <polyline points="9 21 3 21 3 15" />
+                      <line x1="21" y1="3" x2="14" y2="10" />
+                      <line x1="3" y1="21" x2="10" y2="14" />
+                    </svg>
+                    <span>Hacer grande</span>
                   </button>
-
-                  <div className="np-sheet__tracks" aria-label="Canciones del álbum">
-                    {visibleWindow.map(({ track, index }) => {
-                      const state =
-                        index === currentIdx ? 'current' : index < currentIdx ? 'past' : 'next';
-                      return (
-                        <div
-                          key={`${track.position}-${track.title}-${index}`}
-                          className={`np-track np-track--${state}`}
-                          aria-current={state === 'current' ? 'true' : undefined}
-                        >
-                          <span className="np-track__num">
-                            {state === 'current' ? (
-                              <span className={`np-eq ${np.isPaused ? 'np-eq--paused' : ''}`} aria-hidden>
-                                <i />
-                                <i />
-                                <i />
-                              </span>
-                            ) : state === 'past' ? (
-                              '✓'
-                            ) : (
-                              track.position
-                            )}
-                          </span>
-                          <span className="np-track__title" title={track.title}>
-                            {track.title}
-                          </span>
-                          <span className="np-track__len">
-                            {track.length ? formatDuration(track.length) : ''}
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Barra de progreso en vivo + acción rápida */}
-                <div className="np-sheet__footer">
-                  <div className="np-bar-wrap">
-                    <span className="np-time">{formatDuration(liveProgress) || '0:00'}</span>
-                    <div className="np-bar">
-                      <div className="np-bar__fill" style={{ width: `${pct}%` }} />
-                    </div>
-                    <span className="np-time">{formatDuration(np.durationMs)}</span>
-                  </div>
-
-                  <button type="button" className="np-rate-btn" onClick={handleQuickRate}>
-                    ★ Valorar
+                  <button
+                    type="button"
+                    className="np-close-btn"
+                    onClick={closeSheet}
+                    aria-label="Cerrar"
+                  >
+                    ×
                   </button>
                 </div>
+              </div>
+
+              {/* Cuerpo: Portada izquierda + Lista completa scrollable derecha (misma altura) */}
+              <div className="np-sheet__body">
+                <button
+                  type="button"
+                  className="np-sheet__art-wrap"
+                  onClick={handleExpandToAlbum}
+                  title="Ampliar álbum"
+                >
+                  <img
+                    src={np.album.coverImage || FALLBACK_COVER}
+                    alt={np.album.title}
+                    className="np-sheet__art"
+                    onError={(e) => {
+                      e.currentTarget.src = FALLBACK_COVER;
+                    }}
+                  />
+                  <span className="np-sheet__art-hint">⤢ Ver álbum</span>
+                </button>
+
+                <div
+                  ref={tracksListRef}
+                  className="np-sheet__tracks"
+                  aria-label="Canciones del álbum (desliza para ver todas)"
+                >
+                  {tracks.map((track, index) => {
+                    const state =
+                      index === currentIdx ? 'current' : index < currentIdx ? 'past' : 'next';
+                    return (
+                      <div
+                        key={`${track.position}-${track.title}-${index}`}
+                        ref={state === 'current' ? activeTrackRef : undefined}
+                        className={`np-track np-track--${state}`}
+                        aria-current={state === 'current' ? 'true' : undefined}
+                      >
+                        <span className="np-track__num">
+                          {state === 'current' ? (
+                            <span className={`np-eq ${np.isPaused ? 'np-eq--paused' : ''}`} aria-hidden>
+                              <i />
+                              <i />
+                              <i />
+                            </span>
+                          ) : state === 'past' ? (
+                            '✓'
+                          ) : (
+                            track.position
+                          )}
+                        </span>
+                        <span className="np-track__title" title={track.title}>
+                          {track.title}
+                        </span>
+                        <span className="np-track__len">
+                          {track.length ? formatDuration(track.length) : ''}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Barra de progreso en vivo + acción rápida */}
+              <div className="np-sheet__footer">
+                <div className="np-bar-wrap">
+                  <span className="np-time">{formatDuration(liveProgress) || '0:00'}</span>
+                  <div className="np-bar">
+                    <div className="np-bar__fill" style={{ width: `${pct}%` }} />
+                  </div>
+                  <span className="np-time">{formatDuration(np.durationMs)}</span>
+                </div>
+
+                <button type="button" className="np-rate-btn" onClick={handleQuickRate}>
+                  ★ Valorar
+                </button>
               </div>
             </div>
           </div>,
           document.body
         )}
 
-      {/* Capa de transición fluida «Hacer grande» a pantalla completa */}
+      {/* Capa de transición fluida «Hacer grande» a la ficha completa del álbum */}
       {morph &&
         createPortal(
           <div
@@ -432,7 +487,7 @@ export default function NowPlayingWidget() {
                     left: `${morph.rect.left}px`,
                     width: `${morph.rect.width}px`,
                     height: `${morph.rect.height}px`,
-                    borderRadius: '18px',
+                    borderRadius: '20px',
                   }
                 : {
                     top: '0px',
