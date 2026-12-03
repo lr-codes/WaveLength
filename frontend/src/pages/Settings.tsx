@@ -15,6 +15,7 @@ export default function Settings() {
   const [username, setUsername] = useState(user?.username || '');
   const [bio, setBio] = useState(user?.bio || '');
   const [avatar, setAvatar] = useState(user?.profilePicture || '');
+  const [showLiveSpotify, setShowLiveSpotify] = useState(user?.showLiveSpotify !== false);
   const [savingProfile, setSavingProfile] = useState(false);
 
   const [newPassword, setNewPassword] = useState('');
@@ -41,6 +42,7 @@ export default function Settings() {
     setUsername(user?.username || '');
     setBio(user?.bio || '');
     setAvatar(user?.profilePicture || '');
+    setShowLiveSpotify(user?.showLiveSpotify !== false);
   }, [user]);
 
   useEffect(() => {
@@ -96,6 +98,7 @@ export default function Settings() {
         username: username.trim(),
         bio: bio.trim(),
         profilePicture: avatar.trim(),
+        showLiveSpotify,
       });
       setUser(updated);
       setToast({ type: 'ok', msg: 'Perfil actualizado correctamente.' });
@@ -260,6 +263,15 @@ export default function Settings() {
               onChange={(e) => setBio(e.target.value)}
               placeholder="Cuéntanos qué escuchas…"
             />
+          </label>
+          <label className="check small">
+            <input
+              id="settings-show-live-spotify"
+              type="checkbox"
+              checked={showLiveSpotify}
+              onChange={(e) => setShowLiveSpotify(e.target.checked)}
+            />
+            <span>Mostrar públicamente en mi perfil lo que escucho en directo en Spotify</span>
           </label>
           <div>
             <Button id="settings-save-profile" type="submit" loading={savingProfile}>

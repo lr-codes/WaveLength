@@ -20,7 +20,7 @@ Documento vivo con el estado actual del proyecto, las funcionalidades ya complet
 - [x] **PWA instalable en móvil:** Manifest, iconos, Service Worker y HTTPS automático en Vercel.
 - [x] **Diseño tema oscuro estilo Rate Your Music (RYM):** Paleta azul medianoche, estrellas doradas y barra inferior móvil de 5 pestañas (`Inicio`, `Buscar`, `＋ Valorar`, `Listas`, `Perfil`).
 - [x] **Catálogo musical en vivo con APIs públicas (sin placeholders):** Rankings reales de Apple Music RSS + Deezer Charts, buscador combinado (iTunes + Deezer + MusicBrainz) y detalle de álbumes con portadas HD y lista de canciones.
-- [x] **Autenticación y perfil propio:** Registro con comprobación de `@usuario` en vivo, login, recuperación de contraseña, edición de perfil con subida de foto desde galería/PC, diario, álbumes, listas, watchlist y exportación CSV.
+- [x] **Autenticación y perfil propio:** Registro con comprobación de `@usuario` en vivo, login, recuperación de contraseña, edición de perfil con subida de foto desde galería/PC, estado «Escuchando ahora» (desde perfil y mini-menú Liquid Glass del botón `＋`), Spotify en directo público opcional, Top 5 favoritos / por género, últimos escuchados, vista «Todos los álbumes» con ordenación/filtros avanzados, diario, listas, watchlist y exportación CSV.
 - [x] **Listas personalizadas:** Crear, editar, añadir/quitar álbumes con búsqueda en vivo y explorar listas de la comunidad.
 
 ---

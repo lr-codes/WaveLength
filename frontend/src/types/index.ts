@@ -75,6 +75,10 @@ export interface User {
   bio?: string;
   profilePicture?: string;
   spotify?: { connected: boolean; displayName?: string };
+  showLiveSpotify?: boolean;
+  currentlyListening?: Album | null;
+  currentlyListeningUpdatedAt?: string | null;
+  favoriteAlbums?: { position: number; album: Album }[];
   wantToListen?: Album[];
 }
 

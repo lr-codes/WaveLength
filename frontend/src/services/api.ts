@@ -362,6 +362,46 @@ export async function updatePassword(newPassword: string): Promise<void> {
   if (error) throw new Error(translateAuthError(error.message));
 }
 
+async function loadProfileExtras(profile: any): Promise<{
+  currentlyListening: Album | null;
+  currentlyListeningUpdatedAt: string | null;
+  showLiveSpotify: boolean;
+  favoriteAlbums: { position: number; album: Album }[];
+}> {
+  let currentlyListening: Album | null = null;
+  if (profile?.currently_listening_album_id) {
+    const { data: albumRow } = await supabase
+      .from('albums')
+      .select('*')
+      .eq('id', profile.currently_listening_album_id)
+      .maybeSingle();
+    if (albumRow) currentlyListening = formatAlbum(albumRow);
+  }
+
+  let favoriteAlbums: { position: number; album: Album }[] = [];
+  try {
+    const { data: favRows } = await supabase
+      .from('user_favorites')
+      .select('position, albums(*)')
+      .eq('user_id', profile.id)
+      .order('position', { ascending: true });
+    if (favRows) {
+      favoriteAlbums = favRows
+        .filter((f: any) => f.albums)
+        .map((f: any) => ({ position: Number(f.position), album: formatAlbum(f.albums) }));
+    }
+  } catch {
+    favoriteAlbums = [];
+  }
+
+  return {
+    currentlyListening,
+    currentlyListeningUpdatedAt: profile?.currently_listening_updated_at || null,
+    showLiveSpotify: profile?.show_live_spotify !== false,
+    favoriteAlbums,
+  };
+}
+
 export async function getMe(): Promise<User> {
   if (isSupabaseConfigured()) {
     const { data: sessionData } = await supabase.auth.getSession();
@@ -373,7 +413,10 @@ export async function getMe(): Promise<User> {
     if (!authUser) throw new Error('No autenticado');
 
     const profile = await ensureOwnProfile(authUser);
-    const { data: wl } = await supabase.from('watchlist').select('albums(*)').eq('user_id', authUser.id);
+    const [{ data: wl }, extras] = await Promise.all([
+      supabase.from('watchlist').select('albums(*)').eq('user_id', authUser.id),
+      loadProfileExtras(profile),
+    ]);
 
     return {
       _id: authUser.id,
@@ -385,6 +428,7 @@ export async function getMe(): Promise<User> {
         connected: Boolean(profile?.spotify_connected),
         displayName: profile?.spotify_display_name,
       },
+      ...extras,
       wantToListen: (wl || []).map((w: any) => formatAlbum(w.albums)),
     };
   }
@@ -392,7 +436,12 @@ export async function getMe(): Promise<User> {
   return http.get<User>('/users/me').then((r) => r.data);
 }
 
-export async function updateMe(data: { username?: string; bio?: string; profilePicture?: string }): Promise<User> {
+export async function updateMe(data: {
+  username?: string;
+  bio?: string;
+  profilePicture?: string;
+  showLiveSpotify?: boolean;
+}): Promise<User> {
   if (isSupabaseConfigured()) {
     const { data: authData } = await supabase.auth.getUser();
     if (!authData?.user) throw new Error('No autenticado');
@@ -407,6 +456,7 @@ export async function updateMe(data: { username?: string; bio?: string; profileP
     }
     if (data.bio !== undefined) updatePayload.bio = data.bio;
     if (data.profilePicture !== undefined) updatePayload.profile_picture = data.profilePicture;
+    if (data.showLiveSpotify !== undefined) updatePayload.show_live_spotify = data.showLiveSpotify;
 
     const { error } = await supabase.from('profiles').update(updatePayload).eq('id', authData.user.id);
     if (error) {
@@ -421,6 +471,95 @@ export async function updateMe(data: { username?: string; bio?: string; profileP
   return http.put<User>('/users/me', data).then((r) => r.data);
 }
 
+export async function setCurrentlyListening(mbid: string | null): Promise<Album | null> {
+  if (!isSupabaseConfigured()) throw new Error('Requiere conexión con Supabase');
+  const { data: authData } = await supabase.auth.getUser();
+  if (!authData?.user) throw new Error('Inicia sesión para actualizar lo que escuchas');
+
+  if (!mbid) {
+    const { error } = await supabase
+      .from('profiles')
+      .update({ currently_listening_album_id: null, currently_listening_updated_at: null })
+      .eq('id', authData.user.id);
+    if (error) {
+      throw new Error('Ejecuta la migración 0003_profile_listening_favorites.sql en Supabase para activar «Escuchando ahora».');
+    }
+    return null;
+  }
+
+  const album = await ensureAlbumInDb(mbid);
+  const { error } = await supabase
+    .from('profiles')
+    .update({
+      currently_listening_album_id: album._id,
+      currently_listening_updated_at: new Date().toISOString(),
+    })
+    .eq('id', authData.user.id);
+
+  if (error) {
+    throw new Error('Ejecuta la migración 0003_profile_listening_favorites.sql en Supabase para activar «Escuchando ahora».');
+  }
+  return album;
+}
+
+export async function setFavoriteAlbum(position: number, mbid: string | null): Promise<void> {
+  if (!isSupabaseConfigured()) throw new Error('Requiere conexión con Supabase');
+  const { data: authData } = await supabase.auth.getUser();
+  if (!authData?.user) throw new Error('Inicia sesión para editar tu Top 5');
+
+  if (!mbid) {
+    await supabase
+      .from('user_favorites')
+      .delete()
+      .eq('user_id', authData.user.id)
+      .eq('position', position);
+    return;
+  }
+
+  const album = await ensureAlbumInDb(mbid);
+  // Quitar si este álbum ya estaba en otra posición del Top 5
+  await supabase
+    .from('user_favorites')
+    .delete()
+    .eq('user_id', authData.user.id)
+    .eq('album_id', album._id);
+
+  const { error } = await supabase.from('user_favorites').upsert(
+    {
+      user_id: authData.user.id,
+      position,
+      album_id: album._id,
+    },
+    { onConflict: 'user_id,position' }
+  );
+  if (error) {
+    throw new Error('Ejecuta la migración 0003_profile_listening_favorites.sql en Supabase para guardar tu Top 5.');
+  }
+}
+
+export async function getMyRatingsMap(): Promise<Record<string, number>> {
+  if (!isSupabaseConfigured()) return {};
+  const { data: authData } = await supabase.auth.getUser();
+  if (!authData?.user) return {};
+
+  const { data: rows } = await supabase
+    .from('log_entries')
+    .select('rating, listened_at, album:albums(mbid)')
+    .eq('user_id', authData.user.id)
+    .not('rating', 'is', null)
+    .order('listened_at', { ascending: false })
+    .limit(500);
+
+  const map: Record<string, number> = {};
+  for (const r of rows || []) {
+    const mbid = (r as any).album?.mbid;
+    if (mbid && map[mbid] === undefined) {
+      map[mbid] = Number(r.rating);
+    }
+  }
+  return map;
+}
+
 export async function getUserProfile(username: string): Promise<{ user: User; stats: UserStats }> {
   if (isSupabaseConfigured()) {
     const { data: profile, error } = await supabase
@@ -431,12 +570,11 @@ export async function getUserProfile(username: string): Promise<{ user: User; st
 
     if (error || !profile) throw new Error('Usuario no encontrado');
 
-    const { data: entries } = await supabase
-      .from('log_entries')
-      .select('rating, listened_at')
-      .eq('user_id', profile.id);
-
-    const { data: wl } = await supabase.from('watchlist').select('albums(*)').eq('user_id', profile.id);
+    const [{ data: entries }, { data: wl }, extras] = await Promise.all([
+      supabase.from('log_entries').select('rating, listened_at').eq('user_id', profile.id),
+      supabase.from('watchlist').select('albums(*)').eq('user_id', profile.id),
+      loadProfileExtras(profile),
+    ]);
 
     const total = entries?.length || 0;
     const rated = (entries || []).filter((e) => e.rating != null);
@@ -466,6 +604,7 @@ export async function getUserProfile(username: string): Promise<{ user: User; st
         bio: profile.bio,
         profilePicture: profile.profile_picture,
         spotify: { connected: profile.spotify_connected, displayName: profile.spotify_display_name },
+        ...extras,
         wantToListen: (wl || []).map((w: any) => formatAlbum(w.albums)),
       },
       stats: { total, avgRating, distribution, byYear },
@@ -1072,6 +1211,8 @@ export const getSpotifyStatus = () =>
 export const spotifyLoginUrl = () => `${API_URL}/spotify/login?token=${encodeURIComponent(getToken() || '')}`;
 export const disconnectSpotify = () => http.delete<{ ok: true }>('/spotify').then((r) => r.data);
 export const getNowPlaying = () => http.get<NowPlaying>('/spotify/now-playing').then((r) => r.data);
+export const getPublicSpotifyLive = (username: string) =>
+  http.get<NowPlaying>('/spotify/live', { params: { username } }).then((r) => r.data);
 export const getSpotifyRecent = () =>
   http.get<{ albums: SpotifyAlbum[] }>('/spotify/recent').then((r) => r.data.albums);
 export const getSpotifyTopAlbums = (range: SpotifyRange) =>

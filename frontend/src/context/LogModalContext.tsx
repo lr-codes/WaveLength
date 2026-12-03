@@ -1,9 +1,13 @@
-import { createContext, useCallback, useContext, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import LogModal from '../components/music/LogModal';
-import type { LogEntry, LogTarget } from '../types';
+import AlbumPickerModal from '../components/music/AlbumPickerModal';
+import * as api from '../services/api';
+import { useAuth } from './AuthContext';
+import type { Album, LogEntry, LogTarget } from '../types';
 
 interface LogModalCtx {
   openLog: (target: LogTarget, onSaved?: (e: LogEntry) => void) => void;
+  openListeningPicker: (onUpdated?: (a: Album | null) => void) => void;
   /** Incremented after every successful save so pages can refetch. */
   version: number;
 }
@@ -11,24 +15,72 @@ interface LogModalCtx {
 const Ctx = createContext<LogModalCtx | null>(null);
 
 export function LogModalProvider({ children }: { children: ReactNode }) {
+  const { user, refreshUser } = useAuth();
   const [target, setTarget] = useState<LogTarget | null>(null);
   const [cb, setCb] = useState<((e: LogEntry) => void) | undefined>();
+  const [listeningOpen, setListeningOpen] = useState(false);
+  const [listeningCb, setListeningCb] = useState<((a: Album | null) => void) | undefined>();
+  const [toast, setToast] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = window.setTimeout(() => setToast(null), 3500);
+    return () => window.clearTimeout(t);
+  }, [toast]);
 
   const openLog = useCallback((t: LogTarget, onSaved?: (e: LogEntry) => void) => {
     setTarget(t);
     setCb(() => onSaved);
   }, []);
 
+  const openListeningPicker = useCallback((onUpdated?: (a: Album | null) => void) => {
+    setListeningCb(() => onUpdated);
+    setListeningOpen(true);
+  }, []);
+
   return (
-    <Ctx.Provider value={{ openLog, version }}>
+    <Ctx.Provider value={{ openLog, openListeningPicker, version }}>
       {children}
       {target && (
         <LogModal
           target={target}
           onClose={() => setTarget(null)}
-          onSaved={(e) => { setVersion((v) => v + 1); cb?.(e); setTarget(null); }}
+          onSaved={(e) => {
+            setVersion((v) => v + 1);
+            cb?.(e);
+            setTarget(null);
+          }}
         />
+      )}
+      {listeningOpen && (
+        <AlbumPickerModal
+          eyebrow="ESCUCHANDO AHORA"
+          title="¿Qué álbum estás escuchando?"
+          subtitle="Aparecerá fijado en tu perfil para que la gente vea qué estás escuchando ahora mismo."
+          canClear={Boolean(user?.currentlyListening)}
+          clearLabel="Quitar de mi perfil"
+          onSelect={async (m) => {
+            const album = await api.setCurrentlyListening(m.mbid);
+            await refreshUser().catch(() => undefined);
+            setVersion((v) => v + 1);
+            listeningCb?.(album);
+            setToast(`Ahora escuchando: «${m.title}»`);
+          }}
+          onClear={async () => {
+            await api.setCurrentlyListening(null);
+            await refreshUser().catch(() => undefined);
+            setVersion((v) => v + 1);
+            listeningCb?.(null);
+            setToast('Álbum actual quitado de tu perfil');
+          }}
+          onClose={() => setListeningOpen(false)}
+        />
+      )}
+      {toast && (
+        <div className="sp-toast glass" role="status">
+          🎧 {toast}
+        </div>
       )}
     </Ctx.Provider>
   );

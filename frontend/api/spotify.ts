@@ -557,6 +557,50 @@ export default route(async (req: VercelRequest, res: VercelResponse) => {
     });
   }
 
+  // 4b. Reproducción pública en directo de cualquier usuario (si tiene show_live_spotify = true)
+  // GET /api/spotify/live?username=...
+  if (path === 'live') {
+    const username = qs(req.query.username).trim();
+    if (!username) return res.status(200).json({ playing: false });
+
+    const supabase = db();
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('id, spotify_connected, show_live_spotify')
+      .ilike('username', username)
+      .maybeSingle();
+
+    // Si show_live_spotify es explícitamente false o no tiene Spotify conectado, no exponer nada
+    if (!profile || !profile.spotify_connected || profile.show_live_spotify === false) {
+      return res.status(200).json({ playing: false });
+    }
+
+    let token: string;
+    try {
+      token = await getAccessToken(profile.id, redirectUri);
+    } catch {
+      return res.status(200).json({ playing: false });
+    }
+
+    const data = await spotifyFetch(token, '/me/player/currently-playing').catch(() => null);
+    const item = data?.item;
+    if (!item || data.currently_playing_type !== 'track' || !item.album) {
+      return res.status(200).json({ playing: false });
+    }
+
+    const [album] = await mapSpotifyAlbums([item.album], 1);
+    return res.status(200).json({
+      playing: true,
+      isPaused: !data.is_playing,
+      track: item.name,
+      trackNumber: item.track_number ?? 1,
+      artist: (item.artists || []).map((a: any) => a.name).join(', '),
+      album,
+      progressMs: data.progress_ms ?? 0,
+      durationMs: item.duration_ms ?? 0,
+    });
+  }
+
   // 5. Escuchas recientes (GET /api/spotify/recent)
   if (path === 'recent') {
     const userId = await requireUser(req);
