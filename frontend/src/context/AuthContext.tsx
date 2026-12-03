@@ -1,14 +1,14 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import * as api from '../services/api';
 import { supabase, isSupabaseConfigured } from '../services/supabase';
-import type { User } from '../types';
+import type { AuthResponse, User } from '../types';
 
 interface AuthCtx {
   user: User | null;
   loading: boolean;
-  login: (email: string, password: string) => Promise<void>;
-  register: (username: string, email: string, password: string) => Promise<void>;
-  logout: () => void;
+  login: (email: string, password: string) => Promise<User>;
+  register: (username: string, email: string, password: string) => Promise<AuthResponse>;
+  logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
   setUser: (u: User | null) => void;
 }
@@ -49,7 +49,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const {
         data: { subscription },
       } = supabase.auth.onAuthStateChange(async (event, session) => {
-        if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
+        if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'PASSWORD_RECOVERY') {
           if (session) {
             localStorage.setItem(api.TOKEN_KEY, session.access_token);
             await refreshUser();
@@ -66,14 +66,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [refreshUser]);
 
-  const login = async (email: string, password: string) => {
+  const login = async (email: string, password: string): Promise<User> => {
     const res = await api.login(email, password);
+    if (!res.user) throw new Error('No se pudo cargar el perfil de usuario.');
     setUser(res.user);
+    return res.user;
   };
 
-  const register = async (username: string, email: string, password: string) => {
+  const register = async (username: string, email: string, password: string): Promise<AuthResponse> => {
     const res = await api.register(username, email, password);
-    setUser(res.user);
+    if (res.user) setUser(res.user);
+    return res;
   };
 
   const logout = async () => {

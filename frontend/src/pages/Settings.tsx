@@ -1,58 +1,136 @@
-import { useEffect, useRef, useState, type DragEvent, type FormEvent } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useEffect, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import * as api from '../services/api';
 import { useAuth } from '../context/AuthContext';
+import { compressAvatarFile } from '../utils/helpers';
 import Button from '../components/common/Button';
 import Input from '../components/common/Input';
 import type { CsvImportResult } from '../types';
 
 export default function Settings() {
-  const { user, setUser, refreshUser } = useAuth();
+  const { user, setUser, refreshUser, logout } = useAuth();
+  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
+
+  const [username, setUsername] = useState(user?.username || '');
   const [bio, setBio] = useState(user?.bio || '');
   const [avatar, setAvatar] = useState(user?.profilePicture || '');
   const [savingProfile, setSavingProfile] = useState(false);
+
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [savingPassword, setSavingPassword] = useState(false);
+
   const [toast, setToast] = useState<{ type: 'ok' | 'err'; msg: string } | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [drag, setDrag] = useState(false);
   const [preview, setPreview] = useState<CsvImportResult | null>(null);
   const [result, setResult] = useState<CsvImportResult | null>(null);
   const [busy, setBusy] = useState<'' | 'dry' | 'import' | 'export' | 'unlink'>('');
-  const fileRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => { document.title = 'Ajustes · Wavelength'; }, []);
-  useEffect(() => { setBio(user?.bio || ''); setAvatar(user?.profilePicture || ''); }, [user]);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const avatarFileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    document.title = 'Ajustes · Wavelength';
+  }, []);
+
+  useEffect(() => {
+    setUsername(user?.username || '');
+    setBio(user?.bio || '');
+    setAvatar(user?.profilePicture || '');
+  }, [user]);
+
+  useEffect(() => {
+    if (params.get('recovery') === '1') {
+      setToast({ type: 'ok', msg: 'Enlace verificado. Ya puedes establecer tu nueva contraseña abajo.' });
+      params.delete('recovery');
+      setParams(params, { replace: true });
+    }
     const s = params.get('spotify');
     if (!s) return;
-    if (s === 'connected') { setToast({ type: 'ok', msg: '¡Spotify conectado correctamente!' }); refreshUser(); }
-    else setToast({ type: 'err', msg: 'No se pudo conectar con Spotify.' });
+    if (s === 'connected') {
+      setToast({ type: 'ok', msg: '¡Spotify conectado correctamente!' });
+      refreshUser();
+    } else {
+      setToast({ type: 'err', msg: 'No se pudo conectar con Spotify.' });
+    }
     params.delete('spotify');
     setParams(params, { replace: true });
   }, [params, setParams, refreshUser]);
 
   useEffect(() => {
     if (!toast) return;
-    const t = window.setTimeout(() => setToast(null), 4500);
+    const t = window.setTimeout(() => setToast(null), 5000);
     return () => window.clearTimeout(t);
   }, [toast]);
+
+  const handleAvatarUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    try {
+      const dataUrl = await compressAvatarFile(f);
+      setAvatar(dataUrl);
+      setToast({ type: 'ok', msg: 'Foto cargada. Pulsa «Guardar cambios» para aplicarla.' });
+    } catch (err) {
+      setToast({ type: 'err', msg: api.errorMessage(err) });
+    } finally {
+      e.target.value = '';
+    }
+  };
 
   const saveProfile = async (e: FormEvent) => {
     e.preventDefault();
     setSavingProfile(true);
     try {
-      setUser(await api.updateMe({ bio, profilePicture: avatar }));
-      setToast({ type: 'ok', msg: 'Perfil actualizado' });
-    } catch (err) { setToast({ type: 'err', msg: api.errorMessage(err) }); }
-    finally { setSavingProfile(false); }
+      const updated = await api.updateMe({
+        username: username.trim(),
+        bio: bio.trim(),
+        profilePicture: avatar.trim(),
+      });
+      setUser(updated);
+      setToast({ type: 'ok', msg: 'Perfil actualizado correctamente.' });
+    } catch (err) {
+      setToast({ type: 'err', msg: api.errorMessage(err) });
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
+  const savePassword = async (e: FormEvent) => {
+    e.preventDefault();
+    if (newPassword.length < 6) {
+      setToast({ type: 'err', msg: 'La nueva contraseña debe tener al menos 6 caracteres.' });
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setToast({ type: 'err', msg: 'Las contraseñas no coinciden.' });
+      return;
+    }
+    setSavingPassword(true);
+    try {
+      await api.updatePassword(newPassword);
+      setNewPassword('');
+      setConfirmPassword('');
+      setToast({ type: 'ok', msg: 'Contraseña actualizada correctamente.' });
+    } catch (err) {
+      setToast({ type: 'err', msg: api.errorMessage(err) });
+    } finally {
+      setSavingPassword(false);
+    }
   };
 
   const unlink = async () => {
     setBusy('unlink');
-    try { await api.disconnectSpotify(); await refreshUser(); setToast({ type: 'ok', msg: 'Spotify desconectado' }); }
-    catch (err) { setToast({ type: 'err', msg: api.errorMessage(err) }); }
-    finally { setBusy(''); }
+    try {
+      await api.disconnectSpotify();
+      await refreshUser();
+      setToast({ type: 'ok', msg: 'Spotify desconectado' });
+    } catch (err) {
+      setToast({ type: 'err', msg: api.errorMessage(err) });
+    } finally {
+      setBusy('');
+    }
   };
 
   const doExport = async () => {
@@ -65,43 +143,157 @@ export default function Settings() {
       a.download = `wavelength-${user?.username}-${new Date().toISOString().slice(0, 10)}.csv`;
       a.click();
       URL.revokeObjectURL(url);
-    } catch (err) { setToast({ type: 'err', msg: api.errorMessage(err) }); }
-    finally { setBusy(''); }
+    } catch (err) {
+      setToast({ type: 'err', msg: api.errorMessage(err) });
+    } finally {
+      setBusy('');
+    }
   };
 
   const pick = (f: File | undefined) => {
     if (!f) return;
-    setFile(f); setPreview(null); setResult(null); setBusy('dry');
-    api.importCsv(f, true).then(setPreview).catch((err) => setToast({ type: 'err', msg: api.errorMessage(err) })).finally(() => setBusy(''));
+    setFile(f);
+    setPreview(null);
+    setResult(null);
+    setBusy('dry');
+    api
+      .importCsv(f, true)
+      .then(setPreview)
+      .catch((err) => setToast({ type: 'err', msg: api.errorMessage(err) }))
+      .finally(() => setBusy(''));
   };
 
-  const onDrop = (e: DragEvent) => { e.preventDefault(); setDrag(false); pick(e.dataTransfer.files?.[0]); };
+  const onDrop = (e: DragEvent) => {
+    e.preventDefault();
+    setDrag(false);
+    pick(e.dataTransfer.files?.[0]);
+  };
 
   const confirmImport = async () => {
     if (!file) return;
     setBusy('import');
-    try { setResult(await api.importCsv(file, false)); setPreview(null); setFile(null); }
-    catch (err) { setToast({ type: 'err', msg: api.errorMessage(err) }); }
-    finally { setBusy(''); }
+    try {
+      setResult(await api.importCsv(file, false));
+      setPreview(null);
+      setFile(null);
+    } catch (err) {
+      setToast({ type: 'err', msg: api.errorMessage(err) });
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const handleLogout = async () => {
+    await logout();
+    navigate('/login');
   };
 
   return (
     <div className="container page settings">
       <h1 className="page-title">Ajustes</h1>
-      {toast && <div className={`toast toast--${toast.type}`} role="status">{toast.msg}</div>}
+      {toast && (
+        <div className={`toast toast--${toast.type}`} role="status">
+          {toast.msg}
+        </div>
+      )}
 
       <section className="card glass">
-        <h2>Perfil</h2>
+        <h2>Perfil público</h2>
         <form className="stack" onSubmit={saveProfile}>
-          <div className="settings__avatar-row">
-            {avatar ? <img src={avatar} alt="" className="avatar avatar--lg" /> : <span className="avatar avatar--lg avatar--letter">{user?.username[0]?.toUpperCase()}</span>}
-            <Input id="settings-avatar" label="URL de la imagen de perfil" className="grow" value={avatar} onChange={(e) => setAvatar(e.target.value)} placeholder="https://…" />
+          <div className="avatar-upload">
+            {avatar ? (
+              <img src={avatar} alt="" className="avatar avatar--lg" />
+            ) : (
+              <span className="avatar avatar--lg avatar--letter">{(username || user?.username || 'U')[0]?.toUpperCase()}</span>
+            )}
+            <div className="avatar-upload__controls">
+              <input ref={avatarFileRef} type="file" accept="image/*" hidden onChange={handleAvatarUpload} />
+              <div className="avatar-upload__btns">
+                <Button type="button" size="sm" variant="subtle" onClick={() => avatarFileRef.current?.click()}>
+                  📷 Subir foto desde galería / PC
+                </Button>
+                {avatar && (
+                  <Button type="button" size="sm" variant="ghost" onClick={() => setAvatar('')}>
+                    Quitar foto
+                  </Button>
+                )}
+              </div>
+              <span className="muted small">También puedes pegar un enlace directo de imagen abajo.</span>
+            </div>
           </div>
+
+          <Input
+            id="settings-username"
+            label="Nombre de usuario"
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            required
+            minLength={3}
+            maxLength={30}
+          />
+
+          <Input
+            id="settings-avatar"
+            label="URL de la imagen de perfil (opcional)"
+            value={avatar.startsWith('data:') ? '' : avatar}
+            onChange={(e) => setAvatar(e.target.value)}
+            placeholder="https://…"
+          />
+
           <label className="field" htmlFor="settings-bio">
-            <span className="field__label">Bio</span>
-            <textarea id="settings-bio" className="input" rows={3} maxLength={300} value={bio} onChange={(e) => setBio(e.target.value)} placeholder="Cuéntanos qué escuchas…" />
+            <span className="field__label">Bio ({bio.length}/300)</span>
+            <textarea
+              id="settings-bio"
+              className="input"
+              rows={3}
+              maxLength={300}
+              value={bio}
+              onChange={(e) => setBio(e.target.value)}
+              placeholder="Cuéntanos qué escuchas…"
+            />
           </label>
-          <div><Button id="settings-save-profile" type="submit" loading={savingProfile}>Guardar cambios</Button></div>
+          <div>
+            <Button id="settings-save-profile" type="submit" loading={savingProfile}>
+              Guardar cambios
+            </Button>
+          </div>
+        </form>
+      </section>
+
+      <section className="card glass">
+        <h2>Cuenta y seguridad</h2>
+        <p className="muted small mb-md">
+          Sesión iniciada como <strong>{user?.email || `@${user?.username}`}</strong>
+        </p>
+        <form className="stack" onSubmit={savePassword}>
+          <Input
+            id="settings-new-password"
+            label="Nueva contraseña"
+            type="password"
+            minLength={6}
+            value={newPassword}
+            onChange={(e) => setNewPassword(e.target.value)}
+            placeholder="Mínimo 6 caracteres"
+            autoComplete="new-password"
+          />
+          <Input
+            id="settings-confirm-password"
+            label="Confirmar nueva contraseña"
+            type="password"
+            minLength={6}
+            value={confirmPassword}
+            onChange={(e) => setConfirmPassword(e.target.value)}
+            placeholder="Repite la nueva contraseña"
+            autoComplete="new-password"
+          />
+          <div className="profile-actions">
+            <Button type="submit" variant="subtle" loading={savingPassword} disabled={!newPassword}>
+              Actualizar contraseña
+            </Button>
+            <Button type="button" variant="danger" onClick={handleLogout}>
+              Cerrar sesión
+            </Button>
+          </div>
         </form>
       </section>
 
@@ -109,7 +301,16 @@ export default function Settings() {
         <h2>Conexiones</h2>
         <div className="connection">
           <div className="connection__logo" aria-hidden>
-            <svg viewBox="0 0 24 24" width="28" height="28"><circle cx="12" cy="12" r="12" fill="#1DB954" /><path d="M6.5 9.5c3.8-1.1 8-.8 11.2 1M7 12.6c3.2-.9 6.6-.6 9.4.9M7.6 15.5c2.6-.7 5.2-.5 7.4.7" stroke="#0b0b12" strokeWidth="1.6" fill="none" strokeLinecap="round" /></svg>
+            <svg viewBox="0 0 24 24" width="28" height="28">
+              <circle cx="12" cy="12" r="12" fill="#1DB954" />
+              <path
+                d="M6.5 9.5c3.8-1.1 8-.8 11.2 1M7 12.6c3.2-.9 6.6-.6 9.4.9M7.6 15.5c2.6-.7 5.2-.5 7.4.7"
+                stroke="#0b0b12"
+                strokeWidth="1.6"
+                fill="none"
+                strokeLinecap="round"
+              />
+            </svg>
           </div>
           <div className="grow">
             <strong>Spotify</strong>
@@ -120,9 +321,18 @@ export default function Settings() {
             </p>
           </div>
           {user?.spotify?.connected ? (
-            <Button id="settings-spotify-unlink" variant="danger" loading={busy === 'unlink'} onClick={unlink}>Desconectar</Button>
+            <Button id="settings-spotify-unlink" variant="danger" loading={busy === 'unlink'} onClick={unlink}>
+              Desconectar
+            </Button>
           ) : (
-            <Button id="settings-spotify-link" onClick={() => { window.location.href = api.spotifyLoginUrl(); }}>Conectar Spotify</Button>
+            <Button
+              id="settings-spotify-link"
+              onClick={() => {
+                window.location.href = api.spotifyLoginUrl();
+              }}
+            >
+              Conectar Spotify
+            </Button>
           )}
         </div>
       </section>
@@ -131,21 +341,43 @@ export default function Settings() {
         <h2>Importar / Exportar</h2>
         <p className="muted small">Exporta tu diario en CSV o importa desde Wavelength o Rate Your Music (RYM).</p>
         <div className="settings__export">
-          <Button id="settings-export" variant="ghost" loading={busy === 'export'} onClick={doExport}>⬇ Exportar CSV</Button>
+          <Button id="settings-export" variant="ghost" loading={busy === 'export'} onClick={doExport}>
+            ⬇ Exportar CSV
+          </Button>
         </div>
 
         <div
           id="settings-dropzone"
           className={`dropzone ${drag ? 'dropzone--over' : ''}`}
-          onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDrag(true);
+          }}
           onDragLeave={() => setDrag(false)}
           onDrop={onDrop}
           onClick={() => fileRef.current?.click()}
           role="button"
           tabIndex={0}
         >
-          <input ref={fileRef} id="settings-file-input" type="file" accept=".csv,text/csv" hidden onChange={(e) => pick(e.target.files?.[0])} />
-          {busy === 'dry' ? <><span className="spinner" /> Analizando {file?.name}…</> : file ? <>📄 {file.name}</> : <>Arrastra aquí tu archivo CSV o <u>haz clic para elegirlo</u></>}
+          <input
+            ref={fileRef}
+            id="settings-file-input"
+            type="file"
+            accept=".csv,text/csv"
+            hidden
+            onChange={(e) => pick(e.target.files?.[0])}
+          />
+          {busy === 'dry' ? (
+            <>
+              <span className="spinner" /> Analizando {file?.name}…
+            </>
+          ) : file ? (
+            <>📄 {file.name}</>
+          ) : (
+            <>
+              Arrastra aquí tu archivo CSV o <u>haz clic para elegirlo</u>
+            </>
+          )}
         </div>
 
         {preview && (
@@ -159,12 +391,27 @@ export default function Settings() {
             </div>
             <div className="table-wrap">
               <table className="table">
-                <thead><tr><th>Artista</th><th>Título</th><th>Nota</th><th>Estado</th></tr></thead>
+                <thead>
+                  <tr>
+                    <th>Artista</th>
+                    <th>Título</th>
+                    <th>Nota</th>
+                    <th>Estado</th>
+                  </tr>
+                </thead>
                 <tbody>
                   {preview.preview.map((p, i) => (
                     <tr key={i}>
-                      <td>{p.artist}</td><td>{p.title}</td><td>{p.rating ?? '–'}</td>
-                      <td>{p.mbid ? <span className="ok">✓ Encontrado</span> : <span className="warn">✗ Sin coincidencia</span>}</td>
+                      <td>{p.artist}</td>
+                      <td>{p.title}</td>
+                      <td>{p.rating ?? '–'}</td>
+                      <td>
+                        {p.mbid ? (
+                          <span className="ok">✓ Encontrado</span>
+                        ) : (
+                          <span className="warn">✗ Sin coincidencia</span>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -173,19 +420,37 @@ export default function Settings() {
             {preview.unmatched.length > 0 && (
               <details className="unmatched">
                 <summary id="settings-unmatched-toggle">Ver filas sin coincidencia ({preview.unmatched.length})</summary>
-                <ul>{preview.unmatched.map((u) => <li key={u.row}>Fila {u.row}: {u.artist} — {u.title}</li>)}</ul>
+                <ul>
+                  {preview.unmatched.map((u) => (
+                    <li key={u.row}>
+                      Fila {u.row}: {u.artist} — {u.title}
+                    </li>
+                  ))}
+                </ul>
               </details>
             )}
             <div className="modal__actions">
-              <Button id="settings-import-cancel" variant="ghost" onClick={() => { setPreview(null); setFile(null); }}>Cancelar</Button>
-              <Button id="settings-import-confirm" loading={busy === 'import'} onClick={confirmImport}>Confirmar importación</Button>
+              <Button
+                id="settings-import-cancel"
+                variant="ghost"
+                onClick={() => {
+                  setPreview(null);
+                  setFile(null);
+                }}
+              >
+                Cancelar
+              </Button>
+              <Button id="settings-import-confirm" loading={busy === 'import'} onClick={confirmImport}>
+                Confirmar importación
+              </Button>
             </div>
           </div>
         )}
 
         {result && (
           <div className="toast toast--ok toast--inline">
-            Importación completada: <strong>{result.imported}</strong> importadas, {result.duplicates} duplicadas, {result.skipped} omitidas, {result.unmatched.length} sin coincidencia.
+            Importación completada: <strong>{result.imported}</strong> importadas, {result.duplicates} duplicadas,{' '}
+            {result.skipped} omitidas, {result.unmatched.length} sin coincidencia.
           </div>
         )}
       </section>

@@ -218,14 +218,17 @@ alter table public.spotify_oauth_states enable row level security;
 alter table public.spotify_album_map    enable row level security;
 alter table public.listen_suggestions   enable row level security;
 
--- profiles: lectura pública, edición propia (sin tocar campos de Spotify)
+-- profiles: lectura pública, creación y edición propia (sin tocar campos de Spotify)
 drop policy if exists "profiles_read" on public.profiles;
 create policy "profiles_read" on public.profiles for select using (true);
+drop policy if exists "profiles_insert_own" on public.profiles;
+create policy "profiles_insert_own" on public.profiles for insert
+  with check (auth.uid() = id);
 drop policy if exists "profiles_update_own" on public.profiles;
 create policy "profiles_update_own" on public.profiles for update
   using (auth.uid() = id) with check (auth.uid() = id);
 revoke update on public.profiles from anon, authenticated;
-grant update (bio, profile_picture) on public.profiles to authenticated;
+grant update (username, bio, profile_picture) on public.profiles to authenticated;
 
 -- albums: lectura pública; creación permitida para cachear álbumes descubiertos
 drop policy if exists "albums_read" on public.albums;

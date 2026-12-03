@@ -1643,3 +1643,157 @@ button, input, textarea, select {
 .list-album-item__remove:hover {
   transform: scale(1.15);
 }
+
+
+/* ==========================================================================
+   AUTH TABS, HINTS, PROFILE ACTIONS & AVATAR UPLOAD
+   ========================================================================== */
+.auth__tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.35rem;
+  padding: 0.25rem;
+  background-color: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  margin-bottom: 0.5rem;
+}
+
+.auth__tab {
+  text-align: center;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-decoration: none;
+  border-radius: var(--radius-sm);
+  transition: all 0.15s ease;
+}
+
+.auth__tab:hover {
+  color: var(--text-white);
+}
+
+.auth__tab--active {
+  background-color: var(--rym-blue);
+  color: var(--text-white);
+}
+
+.auth__pass-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.auth__link-btn {
+  background: none;
+  border: none;
+  color: var(--rym-cyan);
+  font-size: 0.8rem;
+  cursor: pointer;
+  padding: 0;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.auth__link-btn:hover {
+  color: var(--text-white);
+}
+
+.auth__notice {
+  padding: 0.75rem 0.9rem;
+  border-radius: var(--radius-md);
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+.auth__notice--ok {
+  background-color: rgba(34, 197, 94, 0.12);
+  border: 1px solid rgba(34, 197, 94, 0.35);
+  color: #86efac;
+}
+
+.auth__notice--warn {
+  background-color: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  color: #fcd34d;
+}
+
+.field__hint {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  margin-top: 0.3rem;
+}
+
+.field__hint--ok {
+  color: #4ade80;
+}
+
+.field__hint--err {
+  color: #fb7185;
+}
+
+.profile-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-top: 0.85rem;
+  flex-wrap: wrap;
+}
+
+.avatar-upload {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.avatar-upload__controls {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  flex: 1;
+  min-width: 180px;
+}
+
+.avatar-upload__btns {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.watchlist-item {
+  display: flex;
+  flex-direction: column;
+}
+
+@media (max-width: 860px) {
+  .profile-hero {
+    flex-direction: column;
+    text-align: center;
+    gap: 1.15rem;
+  }
+
+  .profile-actions {
+    justify-content: center;
+  }
+
+  .profile-stats {
+    gap: 1.25rem;
+    justify-content: center;
+    width: 100%;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--border-subtle);
+  }
+
+  .auth {
+    padding: 1.25rem 1rem;
+  }
+
+  .auth__card {
+    padding: 1.75rem 1.35rem;
+  }
+}

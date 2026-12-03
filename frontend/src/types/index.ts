@@ -75,7 +75,12 @@ export interface UserStats {
   byYear: Record<string, number>;
 }
 
-export interface AuthResponse { token: string; user: User }
+export interface AuthResponse {
+  token: string;
+  user: User | null;
+  needsEmailConfirmation?: boolean;
+  email?: string;
+}
 
 export interface AlbumMe { rating: number | null; entries: LogEntry[]; wantToListen: boolean }
 

@@ -177,27 +177,128 @@ async function directItunesLookup(mbid: string): Promise<Album> {
 }
 
 // =====================================================================
+// Traducción de errores de Supabase Auth al español
+// =====================================================================
+function translateAuthError(message: string): string {
+  const m = message.toLowerCase();
+  if (m.includes('invalid login credentials')) return 'Correo electrónico o contraseña incorrectos.';
+  if (m.includes('email not confirmed')) return 'Tu cuenta aún no está activada. Revisa tu correo electrónico y pulsa el enlace de confirmación.';
+  if (m.includes('user already registered') || m.includes('already been registered')) return 'Ya existe una cuenta registrada con este correo. Prueba a iniciar sesión.';
+  if (m.includes('password should be at least')) return 'La contraseña debe tener al menos 6 caracteres.';
+  if (m.includes('unable to validate email') || m.includes('invalid email')) return 'Introduce un correo electrónico válido.';
+  if (m.includes('rate limit') || m.includes('too many requests') || m.includes('for security purposes')) {
+    return 'Demasiados intentos seguidos. Espera un minuto y vuelve a intentarlo.';
+  }
+  if (m.includes('database error saving new user')) {
+    return 'Ese nombre de usuario no está disponible o contiene caracteres no válidos (usa solo letras, números, puntos o guiones, sin espacios).';
+  }
+  if (m.includes('same_password') || m.includes('different from the old password')) {
+    return 'La nueva contraseña debe ser diferente a la actual.';
+  }
+  return message;
+}
+
+const USERNAME_RE = /^[A-Za-z0-9_.-]{3,30}$/;
+
+export async function checkUsernameAvailable(username: string): Promise<boolean> {
+  const clean = username.trim();
+  if (!USERNAME_RE.test(clean)) return false;
+  if (!isSupabaseConfigured()) return true;
+  const { data, error } = await supabase.rpc('username_available', { p_username: clean });
+  if (error) {
+    // Fallback si el RPC no existiera
+    const { data: existing } = await supabase
+      .from('profiles')
+      .select('id')
+      .ilike('username', clean)
+      .maybeSingle();
+    return !existing;
+  }
+  return Boolean(data);
+}
+
+async function ensureOwnProfile(authUser: { id: string; email?: string; user_metadata?: Record<string, any> }) {
+  const { data: existing } = await supabase
+    .from('profiles')
+    .select('*')
+    .eq('id', authUser.id)
+    .maybeSingle();
+  if (existing) return existing;
+
+  // Si por algún motivo falta la fila en profiles, intentamos crearla automáticamente
+  const rawName =
+    String(authUser.user_metadata?.username || authUser.email?.split('@')[0] || '')
+      .replace(/[^A-Za-z0-9_.-]/g, '')
+      .slice(0, 24);
+  const candidate = rawName.length >= 3 ? rawName : `user_${authUser.id.slice(0, 8)}`;
+
+  const { data: created } = await supabase
+    .from('profiles')
+    .upsert({ id: authUser.id, username: candidate }, { onConflict: 'id' })
+    .select('*')
+    .maybeSingle();
+
+  if (created) return created;
+
+  // Último intento con sufijo único si hubo colisión de username
+  const fallbackName = `${candidate.slice(0, 20)}_${authUser.id.slice(0, 5)}`;
+  const { data: created2 } = await supabase
+    .from('profiles')
+    .upsert({ id: authUser.id, username: fallbackName }, { onConflict: 'id' })
+    .select('*')
+    .maybeSingle();
+  return created2 || { id: authUser.id, username: candidate };
+}
+
+// =====================================================================
 // Auth & Perfiles
 // =====================================================================
 export async function register(username: string, email: string, password: string): Promise<AuthResponse> {
+  const cleanUsername = username.trim();
+  const cleanEmail = email.trim().toLowerCase();
+
+  if (!USERNAME_RE.test(cleanUsername)) {
+    throw new Error('El nombre de usuario debe tener entre 3 y 30 caracteres (solo letras, números, . _ - y sin espacios).');
+  }
+
   if (isSupabaseConfigured()) {
-    const { data, error } = await supabase.auth.signUp({
-      email,
-      password,
-      options: { data: { username } },
-    });
-    if (error) throw new Error(error.message);
-    if (!data.session) {
-      throw new Error('Registro recibido. Si tienes confirmación de correo activa, revisa tu buzón.');
+    const available = await checkUsernameAvailable(cleanUsername);
+    if (!available) {
+      throw new Error(`El nombre de usuario «@${cleanUsername}» ya está ocupado. Prueba con otro.`);
     }
+
+    const { data, error } = await supabase.auth.signUp({
+      email: cleanEmail,
+      password,
+      options: {
+        data: { username: cleanUsername },
+        emailRedirectTo: `${window.location.origin}/login`,
+      },
+    });
+    if (error) throw new Error(translateAuthError(error.message));
+
+    // Supabase devuelve identities vacío cuando el email ya estaba registrado
+    if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+      throw new Error('Ya existe una cuenta con este correo electrónico. Prueba a iniciar sesión.');
+    }
+
+    if (!data.session) {
+      return {
+        token: '',
+        user: null,
+        needsEmailConfirmation: true,
+        email: cleanEmail,
+      };
+    }
+
     const token = data.session.access_token;
     localStorage.setItem(TOKEN_KEY, token);
 
-    const { data: profile } = await supabase.from('profiles').select('*').eq('id', data.user!.id).maybeSingle();
+    const profile = await ensureOwnProfile(data.user!);
     const user: User = {
       _id: data.user!.id,
-      username: profile?.username || username,
-      email: data.user!.email || email,
+      username: profile?.username || cleanUsername,
+      email: data.user!.email || cleanEmail,
       bio: profile?.bio,
       profilePicture: profile?.profile_picture,
       wantToListen: [],
@@ -205,41 +306,72 @@ export async function register(username: string, email: string, password: string
     return { token, user };
   }
 
-  return http.post<AuthResponse>('/users/register', { username, email, password }).then((r) => r.data);
+  return http.post<AuthResponse>('/users/register', { username: cleanUsername, email: cleanEmail, password }).then((r) => r.data);
 }
 
 export async function login(email: string, password: string): Promise<AuthResponse> {
+  const cleanEmail = email.trim().toLowerCase();
   if (isSupabaseConfigured()) {
-    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error) throw new Error(error.message);
-    if (!data.session) throw new Error('No se pudo iniciar sesión');
+    const { data, error } = await supabase.auth.signInWithPassword({ email: cleanEmail, password });
+    if (error) throw new Error(translateAuthError(error.message));
+    if (!data.session) throw new Error('No se pudo iniciar sesión.');
 
     const token = data.session.access_token;
     localStorage.setItem(TOKEN_KEY, token);
 
-    const { data: profile } = await supabase.from('profiles').select('*').eq('id', data.user.id).maybeSingle();
+    const profile = await ensureOwnProfile(data.user);
+    const { data: wl } = await supabase.from('watchlist').select('albums(*)').eq('user_id', data.user.id);
     const user: User = {
       _id: data.user.id,
       username: profile?.username || 'usuario',
-      email: data.user.email || email,
+      email: data.user.email || cleanEmail,
       bio: profile?.bio,
       profilePicture: profile?.profile_picture,
-      spotify: { connected: profile?.spotify_connected, displayName: profile?.spotify_display_name },
-      wantToListen: [],
+      spotify: { connected: Boolean(profile?.spotify_connected), displayName: profile?.spotify_display_name },
+      wantToListen: (wl || []).map((w: any) => formatAlbum(w.albums)),
     };
     return { token, user };
   }
 
-  return http.post<AuthResponse>('/users/login', { email, password }).then((r) => r.data);
+  return http.post<AuthResponse>('/users/login', { email: cleanEmail, password }).then((r) => r.data);
+}
+
+export async function resendConfirmationEmail(email: string): Promise<void> {
+  if (!isSupabaseConfigured()) return;
+  const { error } = await supabase.auth.resend({
+    type: 'signup',
+    email: email.trim().toLowerCase(),
+    options: { emailRedirectTo: `${window.location.origin}/login` },
+  });
+  if (error) throw new Error(translateAuthError(error.message));
+}
+
+export async function requestPasswordReset(email: string): Promise<void> {
+  if (!isSupabaseConfigured()) throw new Error('Recuperación de contraseña solo disponible con Supabase.');
+  const { error } = await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), {
+    redirectTo: `${window.location.origin}/settings?recovery=1`,
+  });
+  if (error) throw new Error(translateAuthError(error.message));
+}
+
+export async function updatePassword(newPassword: string): Promise<void> {
+  if (!isSupabaseConfigured()) throw new Error('Cambio de contraseña solo disponible con Supabase.');
+  if (newPassword.length < 6) throw new Error('La contraseña debe tener al menos 6 caracteres.');
+  const { error } = await supabase.auth.updateUser({ password: newPassword });
+  if (error) throw new Error(translateAuthError(error.message));
 }
 
 export async function getMe(): Promise<User> {
   if (isSupabaseConfigured()) {
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (!sessionData.session) throw new Error('No autenticado');
+    localStorage.setItem(TOKEN_KEY, sessionData.session.access_token);
+
     const { data: authData } = await supabase.auth.getUser();
     const authUser = authData?.user;
     if (!authUser) throw new Error('No autenticado');
 
-    const { data: profile } = await supabase.from('profiles').select('*').eq('id', authUser.id).maybeSingle();
+    const profile = await ensureOwnProfile(authUser);
     const { data: wl } = await supabase.from('watchlist').select('albums(*)').eq('user_id', authUser.id);
 
     return {
@@ -259,17 +391,29 @@ export async function getMe(): Promise<User> {
   return http.get<User>('/users/me').then((r) => r.data);
 }
 
-export async function updateMe(data: { bio?: string; profilePicture?: string }): Promise<User> {
+export async function updateMe(data: { username?: string; bio?: string; profilePicture?: string }): Promise<User> {
   if (isSupabaseConfigured()) {
     const { data: authData } = await supabase.auth.getUser();
     if (!authData?.user) throw new Error('No autenticado');
 
     const updatePayload: any = {};
+    if (data.username !== undefined) {
+      const clean = data.username.trim();
+      if (!USERNAME_RE.test(clean)) {
+        throw new Error('El nombre de usuario debe tener 3-30 caracteres (letras, números, . _ - y sin espacios).');
+      }
+      updatePayload.username = clean;
+    }
     if (data.bio !== undefined) updatePayload.bio = data.bio;
     if (data.profilePicture !== undefined) updatePayload.profile_picture = data.profilePicture;
 
     const { error } = await supabase.from('profiles').update(updatePayload).eq('id', authData.user.id);
-    if (error) throw new Error(error.message);
+    if (error) {
+      if (error.message.toLowerCase().includes('unique') || error.code === '23505') {
+        throw new Error('Ese nombre de usuario ya está en uso.');
+      }
+      throw new Error(error.message);
+    }
     return getMe();
   }
 
@@ -654,6 +798,29 @@ export async function getCustomLists(): Promise<CustomList[]> {
   }
 
   return http.get<CustomList[]>('/lists').then((r) => r.data);
+}
+
+export async function getUserLists(username: string): Promise<CustomList[]> {
+  if (isSupabaseConfigured()) {
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('id')
+      .ilike('username', username)
+      .maybeSingle();
+    if (!profile) return [];
+
+    const { data: lists, error } = await supabase
+      .from('lists')
+      .select('*, user:profiles(id, username, profile_picture), list_items(*, album:albums(*))')
+      .eq('user_id', profile.id)
+      .order('updated_at', { ascending: false });
+
+    if (error) return [];
+    return (lists || []).map(formatCustomList);
+  }
+
+  const all = await http.get<CustomList[]>('/lists').then((r) => r.data);
+  return all.filter((l) => typeof l.user !== 'string' && l.user.username.toLowerCase() === username.toLowerCase());
 }
 
 export async function getMyLists(): Promise<CustomList[]> {
