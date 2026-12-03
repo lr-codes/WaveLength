@@ -613,6 +613,71 @@ export async function getAlbumMe(mbid: string): Promise<AlbumMe> {
   return http.get<AlbumMe>(`/albums/mb/${mbid}/me`).then((r) => r.data);
 }
 
+async function attachReviewLikes(entries: LogEntry[]): Promise<LogEntry[]> {
+  if (!isSupabaseConfigured() || entries.length === 0) return entries;
+  try {
+    const ids = entries.map((e) => e._id).filter((id) => UUID_RE.test(id));
+    if (ids.length === 0) return entries;
+
+    const [{ data: likes, error }, { data: authData }] = await Promise.all([
+      supabase.from('review_likes').select('entry_id, user_id').in('entry_id', ids),
+      supabase.auth.getUser(),
+    ]);
+    if (error || !likes) return entries;
+
+    const myId = authData?.user?.id || '';
+    const counts = new Map<string, number>();
+    const mine = new Set<string>();
+    for (const row of likes) {
+      counts.set(row.entry_id, (counts.get(row.entry_id) || 0) + 1);
+      if (myId && row.user_id === myId) mine.add(row.entry_id);
+    }
+
+    return entries.map((e) => ({
+      ...e,
+      likesCount: counts.get(e._id) || 0,
+      likedByMe: mine.has(e._id),
+    }));
+  } catch {
+    return entries;
+  }
+}
+
+export async function toggleReviewLike(entryId: string): Promise<{ liked: boolean; count: number }> {
+  if (!isSupabaseConfigured()) throw new Error('Inicia sesión para dar me gusta a una reseña');
+  const { data: authData } = await supabase.auth.getUser();
+  if (!authData?.user) throw new Error('Inicia sesión para dar me gusta a una reseña');
+
+  const userId = authData.user.id;
+  const { data: existing, error: checkErr } = await supabase
+    .from('review_likes')
+    .select('entry_id')
+    .eq('entry_id', entryId)
+    .eq('user_id', userId)
+    .maybeSingle();
+
+  if (checkErr) {
+    throw new Error('Ejecuta la migración 0002_review_likes.sql en Supabase para activar los likes en reseñas.');
+  }
+
+  let liked = false;
+  if (existing) {
+    await supabase.from('review_likes').delete().eq('entry_id', entryId).eq('user_id', userId);
+    liked = false;
+  } else {
+    const { error: insErr } = await supabase.from('review_likes').insert({ entry_id: entryId, user_id: userId });
+    if (insErr) throw new Error(insErr.message);
+    liked = true;
+  }
+
+  const { count } = await supabase
+    .from('review_likes')
+    .select('entry_id', { count: 'exact', head: true })
+    .eq('entry_id', entryId);
+
+  return { liked, count: count || 0 };
+}
+
 export async function getAlbumReviews(mbid: string): Promise<LogEntry[]> {
   if (isSupabaseConfigured()) {
     const { data: album } = await supabase.from('albums').select('id').eq('mbid', mbid).maybeSingle();
@@ -627,7 +692,7 @@ export async function getAlbumReviews(mbid: string): Promise<LogEntry[]> {
       .order('created_at', { ascending: false })
       .limit(100);
 
-    return (entries || []).map(formatLogEntry);
+    return attachReviewLikes((entries || []).map(formatLogEntry));
   }
 
   return http.get<LogEntry[]>(`/albums/mb/${mbid}/reviews`).then((r) => r.data);
@@ -744,7 +809,7 @@ export async function getRecentActivity(): Promise<LogEntry[]> {
       .limit(30);
 
     if (error) return [];
-    return (entries || []).map(formatLogEntry);
+    return attachReviewLikes((entries || []).map(formatLogEntry));
   }
 
   return http.get<LogEntry[]>('/diary/recent').then((r) => r.data);

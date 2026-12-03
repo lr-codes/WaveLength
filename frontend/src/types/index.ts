@@ -39,6 +39,8 @@ export interface LogEntry {
   liked: boolean;
   tags: string[];
   createdAt: string;
+  likesCount?: number;
+  likedByMe?: boolean;
 }
 
 export interface CustomListItem {
@@ -142,4 +144,6 @@ export interface LogTarget {
   artist: string;
   coverImage?: string;
   suggestionId?: string;
+  editEntry?: LogEntry;
+  focusReview?: boolean;
 }

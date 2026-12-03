@@ -295,7 +295,23 @@ export default function Profile() {
         ) : (
           <div className="stack">
             {entries.map((e) => (
-              <EntryRow key={e._id} entry={e} onDelete={isOwn ? del : undefined} />
+              <EntryRow
+                key={e._id}
+                entry={e}
+                onEdit={
+                  isOwn
+                    ? (entry) =>
+                        openLog({
+                          mbid: entry.album.mbid,
+                          title: entry.album.title,
+                          artist: entry.album.artist,
+                          coverImage: entry.album.coverImage,
+                          editEntry: entry,
+                        })
+                    : undefined
+                }
+                onDelete={isOwn ? del : undefined}
+              />
             ))}
             {entries.length < total && (
               <Button id="profile-load-more" variant="ghost" onClick={loadMore}>

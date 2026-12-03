@@ -1,4 +1,4 @@
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { LogModalProvider } from './context/LogModalContext';
 import { SpotifySuggestionsProvider } from './context/SpotifySuggestionsContext';
@@ -20,6 +20,26 @@ function ProfileRedirect() {
   return user ? <Navigate to={`/u/${user.username}`} replace /> : <Navigate to="/login" replace />;
 }
 
+function AnimatedRoutes() {
+  const location = useLocation();
+  return (
+    <div key={location.pathname} className="page-transition">
+      <Routes location={location}>
+        <Route path="/" element={<Home />} />
+        <Route path="/search" element={<Search />} />
+        <Route path="/lists" element={<Lists />} />
+        <Route path="/album/:mbid" element={<AlbumDetail />} />
+        <Route path="/u/:username" element={<Profile />} />
+        <Route path="/profile" element={<ProfileRedirect />} />
+        <Route path="/settings" element={<ProtectedRoute><Settings /></ProtectedRoute>} />
+        <Route path="/login" element={<AuthPage mode="login" />} />
+        <Route path="/register" element={<AuthPage mode="register" />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </div>
+  );
+}
+
 export default function App() {
   return (
     <BrowserRouter>
@@ -29,18 +49,7 @@ export default function App() {
             <div className="app">
               <Header />
               <main className="main">
-                <Routes>
-                  <Route path="/" element={<Home />} />
-                  <Route path="/search" element={<Search />} />
-                  <Route path="/lists" element={<Lists />} />
-                  <Route path="/album/:mbid" element={<AlbumDetail />} />
-                  <Route path="/u/:username" element={<Profile />} />
-                  <Route path="/profile" element={<ProfileRedirect />} />
-                  <Route path="/settings" element={<ProtectedRoute><Settings /></ProtectedRoute>} />
-                  <Route path="/login" element={<AuthPage mode="login" />} />
-                  <Route path="/register" element={<AuthPage mode="register" />} />
-                  <Route path="*" element={<Navigate to="/" replace />} />
-                </Routes>
+                <AnimatedRoutes />
               </main>
               <Footer />
               <BottomNav />

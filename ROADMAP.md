@@ -74,43 +74,43 @@ Documento vivo con el estado actual del proyecto, las funcionalidades ya complet
 
 ---
 
-### 5. 🟡 Reviews (reseñas) en los álbumes
-- **Progreso actual:** Ya se puede escribir una reseña al registrar una escucha y las reseñas aparecen listadas en la página del álbum.
-- **Qué falta:**
-  - [ ] Poder **editar** una reseña/valoración ya publicada sin tener que borrarla y volverla a crear.
-  - [ ] Botón directo de **«Escribir reseña»** en la sección de reseñas del álbum.
-  - [ ] Sistema de **«Me gusta» / votos útiles** en reseñas de otros usuarios (nueva tabla en Supabase con RLS).
-  - [ ] Ordenar reseñas (*Más recientes*, *Mejor valoradas*, *Más útiles*) y filtrar por nota.
-  - [ ] Soporte para reseñas largas con botón *«Leer más»* y opción de **marcar spoilers / notas de primera escucha**.
+### 5. ✅ Reviews (reseñas) en los álbumes
+- **Progreso actual:** Completado ([`AlbumDetail.tsx`](frontend/src/pages/AlbumDetail.tsx), [`EntryRow.tsx`](frontend/src/components/music/EntryRow.tsx), [`LogModal.tsx`](frontend/src/components/music/LogModal.tsx), [`0002_review_likes.sql`](supabase/migrations/0002_review_likes.sql)).
+- **Hecho:**
+  - [x] **Editar** cualquier reseña/valoración ya publicada (desde la ficha del álbum y desde tu diario en el Perfil).
+  - [x] Botón directo de **«✍️ Escribir reseña»** en la sección de reseñas del álbum.
+  - [x] Sistema de **«Me gusta / Útil»** en reseñas con contador y animación (`public.review_likes` en Supabase con RLS).
+  - [x] Ordenar reseñas (*Más recientes*, *Más útiles*, *Nota más alta*, *Nota más baja*) y filtrar por nota (*Todas*, *4★+*, *3★*, *≤2.5★*).
+  - [x] Reseñas largas plegables (*«Leer reseña completa»*) y opción de **marcar spoilers** con desbloqueo al pulsar.
 
 ---
 
-### 6. 🟡 Estrellas interactivas al evaluar (deslizar y más reactivo)
-- **Progreso actual:** [`StarRating.tsx`](frontend/src/components/common/StarRating.tsx) soporta medias estrellas por clic y hover en escritorio.
-- **Qué falta:**
-  - [ ] Soporte completo de **deslizamiento fluido con el dedo y ratón** (`Pointer Events` con `setPointerCapture` y `touch-action: none`) para deslizar de `0.5★` a `5.0★` sin saltos ni scroll accidental en móvil.
-  - [ ] **Animación elástica/pop** reactiva en cada estrella al pasar por encima y al soltar.
-  - [ ] Indicador numérico dinámico en vivo (ej. `4.5 ★` con etiqueta descriptiva) mientras deslizas.
-  - [ ] Vibración háptica sutil (`navigator.vibrate`) en dispositivos compatibles al cambiar cada media estrella.
+### 6. ✅ Estrellas interactivas al evaluar (deslizar y más reactivo)
+- **Progreso actual:** Completado ([`StarRating.tsx`](frontend/src/components/common/StarRating.tsx) + [`index.css`](frontend/src/index.css)).
+- **Hecho:**
+  - [x] **Deslizamiento táctil y con ratón continuo** (`Pointer Events` + `setPointerCapture` + `touch-action: none`) sin scroll accidental en móvil.
+  - [x] **Animación elástica/pop** reactiva y brillo dorado en la estrella activa y al soltar.
+  - [x] **Lectura dinámica en vivo** con nota numérica y etiqueta descriptiva (*Horrible* → *Obra maestra*) mientras deslizas.
+  - [x] **Vibración háptica sutil** (`navigator.vibrate`) al pasar cada media estrella en móviles compatibles + soporte de teclado.
 
 ---
 
-### 7. ⬜ Mejora general de animaciones y micro-interacciones
-- **Progreso actual:** Transiciones CSS básicas en hover de tarjetas y botones.
-- **Qué falta:**
-  - [ ] Transiciones suaves al cambiar de pestaña y navegar entre vistas.
-  - [ ] Animaciones de entrada y salida para modales (valorar álbum, editar perfil, crear lista) con efecto *bottom-sheet* natural en móvil.
-  - [ ] Micro-interacciones pulidas en la barra inferior móvil, botón central flotante (`＋`), corazones de *like*, chips de género y pestañas con indicador deslizante.
-  - [ ] Entrada escalonada (*stagger*) en cuadrículas de álbumes y aparición suave de portadas al terminar de cargar (`fade-in`).
-  - [ ] Respetar automáticamente la preferencia de accesibilidad `prefers-reduced-motion`.
+### 7. ✅ Mejora general de animaciones y micro-interacciones
+- **Progreso actual:** Completado ([`App.tsx`](frontend/src/App.tsx) + [`index.css`](frontend/src/index.css)).
+- **Hecho:**
+  - [x] Transiciones suaves al navegar entre páginas.
+  - [x] Animaciones *spring* en modales de escritorio y efecto **bottom-sheet** deslizante en móvil.
+  - [x] Micro-interacciones táctiles en botones, chips, tarjetas, portadas, likes y barra inferior móvil.
+  - [x] Entrada escalonada (*stagger*) en cuadrículas y filas de álbumes.
+  - [x] Soporte automático de accesibilidad `prefers-reduced-motion`.
 
 ---
 
 ## 🗂️ Orden sugerido de implementación
 
-1. **Estrellas deslizables + mejora general de animaciones** *(impacto inmediato en la sensación táctil de la app en móvil y PC)*.
-2. **Reviews completas en los álbumes** *(edición, likes, filtros y mejor lectura)*.
-3. **Perfiles de artistas** *(discografía completa, Top 3 y géneros)*.
-4. **Estadísticas mensuales por género** *(enriquecer la pestaña de Estadísticas del perfil)*.
-5. **Página de recomendaciones** *(aprovechando los géneros, artistas y valoraciones ya registrados)*.
-6. **Conectividad completa con Spotify** *(cuando quieras crear la app en Spotify Developer Dashboard)*.
+1. ✅ **Conectividad completa con Spotify + Pop-up 70% (±5%)** *(solo falta añadir credenciales en Vercel)*.
+2. ✅ **Estrellas deslizables + mejora general de animaciones**.
+3. ✅ **Reviews completas en los álbumes** *(edición, likes, orden, filtros y spoilers)*.
+4. ⬜ **Perfiles de artistas** *(discografía completa, Top 3 y géneros)* ← **Siguiente**.
+5. ⬜ **Estadísticas mensuales por género** *(enriquecer la pestaña de Estadísticas del perfil)*.
+6. ⬜ **Página de recomendaciones** *(detección de géneros/artistas que más escuchas + sugerencias personalizadas)*.
