@@ -26,6 +26,14 @@ export interface SearchResult {
   coverImage: string;
 }
 
+export interface ArtistSearchResult {
+  id: string;
+  name: string;
+  image: string;
+  fans?: number;
+  genre?: string;
+}
+
 export interface PublicUserRef { _id: string; username: string; profilePicture?: string }
 
 export interface LogEntry {

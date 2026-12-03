@@ -9,6 +9,14 @@ export interface MusicSearchResult {
   coverImage: string;
 }
 
+export interface ArtistSearchResult {
+  id: string;
+  name: string;
+  image: string;
+  fans?: number;
+  genre?: string;
+}
+
 export interface AlbumRecordInput {
   mbid: string;
   title: string;
@@ -72,7 +80,7 @@ export function dedupeResults(items: MusicSearchResult[]): MusicSearchResult[] {
 export async function searchItunes(q: string, limit = 25): Promise<MusicSearchResult[]> {
   try {
     const data = await fetchJson(
-      `https://itunes.apple.com/search?term=${encodeURIComponent(q)}&entity=album&limit=${limit}`
+      `https://itunes.apple.com/search?term=${encodeURIComponent(q)}&entity=album&country=es&limit=${limit}`
     );
     return (data.results || [])
       .filter((item: any) => item.collectionId && item.collectionName && item.artistName)
@@ -87,6 +95,78 @@ export async function searchItunes(q: string, limit = 25): Promise<MusicSearchRe
   } catch {
     return [];
   }
+}
+
+export async function searchDeezerArtists(q: string, limit = 10): Promise<ArtistSearchResult[]> {
+  try {
+    const data = await fetchJson(
+      `https://api.deezer.com/search/artist?q=${encodeURIComponent(q)}&limit=${limit}`
+    );
+    const cleanQ = norm(q);
+    const list: ArtistSearchResult[] = (data.data || [])
+      .filter((a: any) => a.id && a.name)
+      .map((a: any) => ({
+        id: `deezer-artist-${a.id}`,
+        name: a.name,
+        image: a.picture_big || a.picture_medium || a.picture || '',
+        fans: typeof a.nb_fan === 'number' ? a.nb_fan : undefined,
+      }));
+
+    // Priorizar coincidencia exacta con el nombre buscado y ordenar por popularidad (fans)
+    list.sort((a, b) => {
+      const aExact = norm(a.name) === cleanQ ? 1 : 0;
+      const bExact = norm(b.name) === cleanQ ? 1 : 0;
+      if (aExact !== bExact) return bExact - aExact;
+      return (b.fans || 0) - (a.fans || 0);
+    });
+
+    // Deduplicar artistas homónimos con poquísimos fans si ya hay uno principal
+    const out: ArtistSearchResult[] = [];
+    const seenExact = new Set<string>();
+    for (const art of list) {
+      const k = norm(art.name);
+      if (seenExact.has(k) && (art.fans || 0) < 500) continue;
+      seenExact.add(k);
+      out.push(art);
+    }
+    return out.slice(0, 8);
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchArtistAlbums(artistId: string, artistName = ''): Promise<MusicSearchResult[]> {
+  if (artistId.startsWith('deezer-artist-')) {
+    const id = artistId.replace(/^deezer-artist-/, '');
+    try {
+      const [artInfo, data] = await Promise.all([
+        artistName ? Promise.resolve({ name: artistName }) : fetchJson(`https://api.deezer.com/artist/${encodeURIComponent(id)}`).catch(() => ({ name: '' })),
+        fetchJson(`https://api.deezer.com/artist/${encodeURIComponent(id)}/albums?limit=40`),
+      ]);
+      const resolvedName = artistName || artInfo?.name || 'Artista';
+      const typeRank = (t?: string) => (t === 'album' ? 0 : t === 'ep' ? 1 : 2);
+      const raw = (data.data || []).filter((a: any) => a.id && a.title);
+      raw.sort((a: any, b: any) => {
+        const tr = typeRank(a.record_type) - typeRank(b.record_type);
+        if (tr !== 0) return tr;
+        return String(b.release_date || '').localeCompare(String(a.release_date || ''));
+      });
+      return dedupeResults(
+        raw.map((item: any) => ({
+          mbid: `deezer-${item.id}`,
+          title: item.title,
+          artist: resolvedName,
+          releaseDate: item.release_date || undefined,
+          primaryType:
+            item.record_type === 'ep' ? 'EP' : item.record_type === 'single' ? 'Single' : 'Album',
+          coverImage: item.cover_xl || item.cover_big || item.cover_medium || '',
+        }))
+      );
+    } catch {
+      return [];
+    }
+  }
+  return [];
 }
 
 export async function searchDeezer(q: string, limit = 20): Promise<MusicSearchResult[]> {
@@ -135,19 +215,44 @@ export async function searchMusicBrainz(
   }
 }
 
-export async function searchAllProviders(q: string, page = 1): Promise<MusicSearchResult[]> {
+export async function searchCatalog(
+  q: string,
+  page = 1
+): Promise<{ artists: ArtistSearchResult[]; results: MusicSearchResult[] }> {
   const limit = 25;
   const offset = (Math.max(1, page) - 1) * limit;
 
-  // Para la página 1 priorizamos iTunes + Deezer (portadas en alta calidad) + MusicBrainz.
-  // Para páginas posteriores, paginamos en MusicBrainz y complementamos.
-  const [itunesResults, deezerResults, mbResults] = await Promise.all([
+  const [artists, itunesResults, deezerResults, mbResults] = await Promise.all([
+    page === 1 ? searchDeezerArtists(q, 10) : Promise.resolve([]),
     page === 1 ? searchItunes(q, 25) : Promise.resolve([]),
     page === 1 ? searchDeezer(q, 20) : Promise.resolve([]),
     searchMusicBrainz(q, offset, 20),
   ]);
 
-  return dedupeResults([...itunesResults, ...deezerResults, ...mbResults]);
+  // Si el término coincide exactamente (o muy cerca) con el nombre de un artista principal (ej. "walls"),
+  // traemos también sus álbumes/EPs reales para mostrarlos arriba junto a los discos con ese título.
+  let artistBoostAlbums: MusicSearchResult[] = [];
+  const cleanQ = norm(q);
+  const topArtist = artists[0];
+  if (
+    page === 1 &&
+    topArtist &&
+    (norm(topArtist.name) === cleanQ || norm(topArtist.name).startsWith(cleanQ))
+  ) {
+    const discog = await fetchArtistAlbums(topArtist.id, topArtist.name);
+    artistBoostAlbums = discog.filter((a) => a.primaryType !== 'Single').slice(0, 10);
+    if (artistBoostAlbums.length === 0) artistBoostAlbums = discog.slice(0, 6);
+  }
+
+  return {
+    artists,
+    results: dedupeResults([...artistBoostAlbums, ...itunesResults, ...deezerResults, ...mbResults]),
+  };
+}
+
+export async function searchAllProviders(q: string, page = 1): Promise<MusicSearchResult[]> {
+  const { results } = await searchCatalog(q, page);
+  return results;
 }
 
 // =====================================================================

@@ -3,6 +3,7 @@ import { supabase, isSupabaseConfigured } from './supabase';
 import type {
   Album,
   AlbumMe,
+  ArtistSearchResult,
   AuthResponse,
   CsvImportResult,
   CustomList,
@@ -477,16 +478,36 @@ export async function getUserProfile(username: string): Promise<{ user: User; st
 // =====================================================================
 // Búsqueda y Álbumes (100% APIs públicas en vivo: Apple/iTunes, Deezer, MusicBrainz)
 // =====================================================================
-export async function searchAlbums(q: string, page = 1): Promise<SearchResult[]> {
+export async function searchCatalog(
+  q: string,
+  page = 1
+): Promise<{ artists: ArtistSearchResult[]; results: SearchResult[] }> {
   try {
-    const res = await http.get<{ results: SearchResult[] }>('/search', { params: { q, page } });
+    const res = await http.get<{ artists?: ArtistSearchResult[]; results: SearchResult[] }>('/search', {
+      params: { q, page },
+    });
     if (Array.isArray(res.data?.results)) {
-      return res.data.results;
+      return {
+        artists: Array.isArray(res.data.artists) ? res.data.artists : [],
+        results: res.data.results,
+      };
     }
   } catch {
     // Fallback a iTunes directo si no hay proxy /api en desarrollo local
   }
-  return directItunesSearch(q);
+  return { artists: [], results: await directItunesSearch(q) };
+}
+
+export async function getArtistDiscography(artistId: string, artistName = ''): Promise<SearchResult[]> {
+  const res = await http.get<{ results: SearchResult[] }>('/search', {
+    params: { artistId, artistName },
+  });
+  return Array.isArray(res.data?.results) ? res.data.results : [];
+}
+
+export async function searchAlbums(q: string, page = 1): Promise<SearchResult[]> {
+  const { results } = await searchCatalog(q, page);
+  return results;
 }
 
 export async function getFeaturedAlbums(): Promise<{

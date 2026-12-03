@@ -1973,27 +1973,27 @@ button, input, textarea, select {
   position: relative;
   display: inline-block;
   flex-shrink: 0;
-  transition: transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1), filter 0.18s ease;
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
   will-change: transform;
 }
 
 .stars--interactive .star--lit {
-  filter: drop-shadow(0 0 6px rgba(245, 158, 11, 0.42));
+  filter: none;
 }
 
 .stars--interactive .star--active {
-  transform: scale(1.26) translateY(-2px) rotate(-4deg);
-  filter: drop-shadow(0 0 12px rgba(251, 191, 36, 0.75));
+  transform: scale(1.14) translateY(-1px);
+  filter: none;
   z-index: 2;
 }
 
 .stars--interactive .star--pop {
-  animation: starPop 0.26s cubic-bezier(0.34, 1.56, 0.64, 1);
+  animation: starPop 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @keyframes starPop {
   0% { transform: scale(1); }
-  45% { transform: scale(1.38) rotate(-6deg); }
+  50% { transform: scale(1.18); }
   100% { transform: scale(1); }
 }
 
@@ -2901,4 +2901,126 @@ button, input, textarea, select {
     width: 168px;
     height: 168px;
   }
+}
+
+
+/* ==========================================================================
+   SEGMENTED CONTROL (SPOTIFY TOP ALBUMS RANGE EN PERFIL)
+   ========================================================================== */
+.segmented {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-medium);
+  border-radius: var(--radius-md);
+}
+
+.segmented button {
+  appearance: none;
+  background: transparent;
+  border: none;
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding: 0.4rem 0.78rem;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease, transform 0.12s ease;
+}
+
+.segmented button:hover {
+  color: var(--text-white);
+  background-color: var(--bg-surface-hover);
+}
+
+.segmented button.is-active {
+  background-color: var(--rym-blue);
+  color: var(--text-white);
+}
+
+.segmented button:active {
+  transform: scale(0.96);
+}
+
+/* ==========================================================================
+   SEARCH ARTISTS ROW & ARTIST DISCOGRAPHY HEADER
+   ========================================================================== */
+.search-tabs {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-bottom: 1.25rem;
+  flex-wrap: wrap;
+}
+
+.artists-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+
+.artist-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 0.45rem;
+  padding: 0.9rem 0.65rem;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  color: var(--text-main);
+  cursor: pointer;
+  transition: transform 0.18s ease, border-color 0.18s ease, background-color 0.18s ease;
+}
+
+.artist-card:hover {
+  transform: translateY(-3px);
+  border-color: var(--rym-cyan);
+  background-color: var(--bg-surface-elevated);
+}
+
+.artist-card:active {
+  transform: scale(0.97);
+}
+
+.artist-card__img {
+  width: 84px;
+  height: 84px;
+  border-radius: var(--radius-full);
+  object-fit: cover;
+  border: 2px solid var(--border-medium);
+  box-shadow: var(--shadow-poster);
+}
+
+.artist-card__name {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--text-white);
+  width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.artist-card__meta {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+.artist-selected-head {
+  display: flex;
+  align-items: center;
+  gap: 0.95rem;
+}
+
+.artist-selected-head__img {
+  width: 56px;
+  height: 56px;
+  border-radius: var(--radius-full);
+  object-fit: cover;
+  border: 2px solid var(--rym-cyan);
 }
