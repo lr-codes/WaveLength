@@ -183,3 +183,26 @@ export interface LogTarget {
   editEntry?: LogEntry;
   focusReview?: boolean;
 }
+
+export interface UserSummary {
+  _id: string;
+  username: string;
+  bio?: string;
+  profilePicture?: string;
+  currentlyListening?: Album | null;
+  spotifyConnected?: boolean;
+  showLiveSpotify?: boolean;
+  isFollowing?: boolean;
+}
+
+export interface FollowSummary {
+  followersCount: number;
+  followingCount: number;
+  isFollowing: boolean;
+}
+
+export interface FollowingLiveItem {
+  user: UserSummary;
+  pinnedAlbum?: Album | null;
+  liveSpotify?: Extract<NowPlaying, { playing: true }> | null;
+}

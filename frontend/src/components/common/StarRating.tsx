@@ -8,7 +8,22 @@ interface StarRatingProps {
   showLabel?: boolean;
 }
 
-const STAR_PATH = 'M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3 6.1 20.6l1.3-6.6L2.5 9.4l6.6-.8z';
+// Geometría exacta de estrella regular de 5 puntas centrada en (12, 12), R=10, r=4.2
+const FULL_STAR_PATH =
+  'M12 2 L14.47 8.60 L21.51 8.91 L15.99 13.30 L17.88 20.09 L12 16.20 L6.12 20.09 L8.01 13.30 L2.49 8.91 L9.53 8.60 Z';
+
+// Cada una de las 5 puntas como sector simétrico exacto desde el centro (12, 12) en sentido horario
+const POINT_PATHS = [
+  'M12 12 L9.53 8.60 L12 2 L14.47 8.60 Z',      // Punta 1 (superior)
+  'M12 12 L14.47 8.60 L21.51 8.91 L15.99 13.30 Z', // Punta 2 (derecha)
+  'M12 12 L15.99 13.30 L17.88 20.09 L12 16.20 Z',  // Punta 3 (inferior derecha)
+  'M12 12 L12 16.20 L6.12 20.09 L8.01 13.30 Z',    // Punta 4 (inferior izquierda)
+  'M12 12 L8.01 13.30 L2.49 8.91 L9.53 8.60 Z',    // Punta 5 (izquierda)
+];
+
+// Media estrella exacta (50% simétrico por el eje vertical central) para pasos de 0.5★
+const HALF_STAR_PATH =
+  'M12 2 L12 16.20 L6.12 20.09 L8.01 13.30 L2.49 8.91 L9.53 8.60 Z';
 
 const RATING_LABELS: Record<string, string> = {
   '0.5': 'Horrible',
@@ -24,8 +39,8 @@ const RATING_LABELS: Record<string, string> = {
 };
 
 /**
- * Valoración por medias estrellas (0.5–5.0).
- * Soporta clic, hover y deslizamiento táctil/ratón continuo con respuesta instantánea.
+ * Valoración por estrellas (0.5–5.0 interactivo y promedios decimales por puntas).
+ * Cada punta es una quinta parte simétrica respecto al centro (ej. 4.1 = 4 estrellas + 1 punta).
  */
 export default function StarRating({ value, onChange, size = 22, id, showLabel = true }: StarRatingProps) {
   const trackRef = useRef<HTMLDivElement>(null);
@@ -54,7 +69,6 @@ export default function StarRating({ value, onChange, size = 22, id, showLabel =
     if (!el) return null;
     const rect = el.getBoundingClientRect();
     const x = clientX - rect.left;
-    // Arrastrar a la izquierda fuera de la primera estrella borra la nota
     if (x < -10) return null;
     const ratio = Math.max(0, Math.min(1, x / rect.width));
     const stepped = Math.ceil(ratio * 10) / 2;
@@ -104,7 +118,6 @@ export default function StarRating({ value, onChange, size = 22, id, showLabel =
     setDragging(false);
     setPreview(null);
 
-    // Si fue un toque simple sobre la misma nota ya guardada, la desmarca
     if (!movedRef.current && finalVal === startValRef.current) {
       onChange!(null);
     } else {
@@ -141,6 +154,22 @@ export default function StarRating({ value, onChange, size = 22, id, showLabel =
   const activeStarIdx = shown > 0 ? Math.ceil(shown) : 0;
   const labelText = shown > 0 ? RATING_LABELS[String(shown)] : '';
 
+  const renderFillPaths = (fill: number) => {
+    if (fill <= 0.001) return null;
+    if (fill >= 0.99) return <path d={FULL_STAR_PATH} className="star__fill-path" />;
+    if (Math.abs(fill - 0.5) < 0.05) return <path d={HALF_STAR_PATH} className="star__fill-path" />;
+
+    // Relleno radial por puntas simétricas respecto al centro (1 a 4 puntas)
+    const pointsCount = Math.max(1, Math.min(4, Math.round(fill * 5)));
+    return (
+      <>
+        {POINT_PATHS.slice(0, pointsCount).map((d, idx) => (
+          <path key={idx} d={d} className="star__fill-path" />
+        ))}
+      </>
+    );
+  };
+
   return (
     <div
       id={id}
@@ -174,14 +203,10 @@ export default function StarRating({ value, onChange, size = 22, id, showLabel =
               className={`star ${fill > 0 ? 'star--lit' : ''} ${isLead ? 'star--active' : ''} ${isPopped ? 'star--pop' : ''}`}
               style={{ width: size, height: size }}
             >
-              <svg viewBox="0 0 24 24" width={size} height={size} className="star__bg">
-                <path d={STAR_PATH} />
+              <svg viewBox="0 0 24 24" width={size} height={size} className="star__svg">
+                <path d={FULL_STAR_PATH} className="star__bg-path" />
+                {renderFillPaths(fill)}
               </svg>
-              <span className="star__fill" style={{ width: `${fill * 100}%` }}>
-                <svg viewBox="0 0 24 24" width={size} height={size}>
-                  <path d={STAR_PATH} />
-                </svg>
-              </span>
             </span>
           );
         })}

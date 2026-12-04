@@ -4906,3 +4906,222 @@ button, input, textarea, select {
   flex-wrap: wrap;
   gap: 0.4rem;
 }
+
+
+/* ==========================================================================
+   RADIAL POINT-BY-POINT STARS + SOCIAL (USERS, FOLLOWS, FRIENDS LISTENING)
+   ========================================================================== */
+.star__svg {
+  display: block;
+}
+
+.star__bg-path {
+  fill: rgba(255, 255, 255, 0.16);
+}
+
+.star__fill-path {
+  fill: var(--rym-gold);
+}
+
+.users-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.user-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.65rem 0.85rem;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.user-row:hover {
+  background-color: var(--bg-surface-elevated);
+  border-color: var(--border-medium);
+}
+
+.user-row__link {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex: 1;
+  min-width: 0;
+  text-decoration: none;
+}
+
+.user-row__avatar {
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+}
+
+.user-row__info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.user-row__name {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--text-white);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.user-row__bio,
+.user-row__listening {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.user-row__listening {
+  color: var(--rym-cyan);
+}
+
+.profile-follow-bar {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-top: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.profile-follow-stat {
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: var(--text-secondary);
+  font-size: 0.86rem;
+  cursor: pointer;
+}
+
+.profile-follow-stat strong {
+  color: var(--text-white);
+  font-weight: 700;
+}
+
+.profile-follow-stat:hover {
+  color: var(--text-white);
+}
+
+.friends-live-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 0.85rem;
+}
+
+.friend-live-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding: 0.8rem 0.9rem;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.friend-live-card__user {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  text-decoration: none;
+}
+
+.friend-live-card__avatar {
+  width: 24px;
+  height: 24px;
+  font-size: 0.7rem;
+  flex-shrink: 0;
+}
+
+.friend-live-card__handle {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text-white);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.friend-live-card__status {
+  margin-left: auto;
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.friend-live-card__status.is-spotify {
+  color: var(--spotify-green);
+}
+
+.friend-live-card__body {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  min-width: 0;
+  text-decoration: none;
+}
+
+.friend-live-card__cover {
+  width: 48px;
+  height: 48px;
+  border-radius: var(--radius-sm);
+  object-fit: cover;
+  flex-shrink: 0;
+  border: 1px solid var(--border-subtle);
+}
+
+.friend-live-card__meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.friend-live-card__meta strong {
+  font-size: 0.88rem;
+  color: var(--text-white);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.friend-live-card__meta span {
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.home-empty-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 768px) {
+  .profile-follow-bar {
+    justify-content: center;
+  }
+
+  .friends-live-grid {
+    grid-template-columns: 1fr;
+  }
+}

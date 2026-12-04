@@ -7,7 +7,8 @@ import { useAlbumTransition } from '../context/AlbumTransitionContext';
 import EntryRow from '../components/music/EntryRow';
 import AlbumCard from '../components/music/AlbumCard';
 import { EmptyState, SkeletonGrid, SkeletonRows } from '../components/common/Skeleton';
-import type { LogEntry, SearchResult, SpotifyAlbum } from '../types';
+import { FALLBACK_COVER } from '../utils/helpers';
+import type { FollowingLiveItem, LogEntry, SearchResult, SpotifyAlbum } from '../types';
 
 const GENRES = [
   'Rock',
@@ -22,13 +23,21 @@ const GENRES = [
   'Soul',
 ];
 
+type FeedMode = 'following' | 'community';
+
 export default function Home() {
   const { user } = useAuth();
   const { openLog, version } = useLogModal();
   const { openAlbum } = useAlbumTransition();
   const spotlightPosterRef = useRef<HTMLAnchorElement>(null);
+
   const [featured, setFeatured] = useState<{ trending: SearchResult[]; classics: SearchResult[] } | null>(null);
   const [recent, setRecent] = useState<LogEntry[] | null>(null);
+  const [followingFeed, setFollowingFeed] = useState<LogEntry[] | null>(null);
+  const [followingCount, setFollowingCount] = useState(0);
+  const [feedMode, setFeedMode] = useState<FeedMode>(() => (user ? 'following' : 'community'));
+  const [friendsListening, setFriendsListening] = useState<FollowingLiveItem[]>([]);
+
   const [mine, setMine] = useState<LogEntry[] | null>(null);
   const [spotify, setSpotify] = useState<SpotifyAlbum[] | null>(null);
 
@@ -39,8 +48,40 @@ export default function Home() {
   }, [version]);
 
   useEffect(() => {
-    if (!user) { setMine(null); return; }
+    if (!user) {
+      setMine(null);
+      setFollowingFeed(null);
+      setFollowingCount(0);
+      setFriendsListening([]);
+      setFeedMode('community');
+      return;
+    }
+
+    setFeedMode('following');
     api.getUserDiary(user.username, 1, 8).then((r) => setMine(r.entries)).catch(() => setMine([]));
+    api
+      .getFollowingFeed(30)
+      .then((res) => {
+        setFollowingFeed(res.entries);
+        setFollowingCount(res.followingCount);
+      })
+      .catch(() => {
+        setFollowingFeed([]);
+        setFollowingCount(0);
+      });
+
+    let alive = true;
+    const loadLive = () =>
+      api
+        .getFollowingListening()
+        .then((items) => alive && setFriendsListening(items))
+        .catch(() => alive && setFriendsListening([]));
+    loadLive();
+    const timer = window.setInterval(loadLive, 45_000);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
   }, [user, version]);
 
   useEffect(() => {
@@ -49,6 +90,7 @@ export default function Home() {
   }, [user]);
 
   const spotlight = featured?.trending?.[0] || featured?.classics?.[0];
+  const activeFeed = user && feedMode === 'following' ? followingFeed : recent;
 
   return (
     <div className="home-container">
@@ -127,7 +169,214 @@ export default function Home() {
           </div>
         </section>
 
-        {/* Popular This Week (Letterboxd Style) */}
+        {/* Qué están escuchando ahora tus seguidos (Spotify público en directo o álbum fijado) */}
+        {user && friendsListening.length > 0 && (
+          <section className="section">
+            <div className="section__head">
+              <div>
+                <span className="section__label">SIGUIENDO · EN DIRECTO</span>
+                <h2>Escuchando ahora</h2>
+              </div>
+            </div>
+            <div className="friends-live-grid">
+              {friendsListening.map((item) => {
+                const live = item.liveSpotify;
+                const pinned = item.pinnedAlbum;
+                const cover = live?.album.coverImage || pinned?.coverImage || FALLBACK_COVER;
+                const title = live ? live.track : pinned?.title || '';
+                const subtitle = live
+                  ? `${live.artist} · ${live.album.title}`
+                  : pinned?.artist || '';
+                const albumMbid = live?.album.mbid || pinned?.mbid || null;
+
+                return (
+                  <article key={item.user._id} className="friend-live-card">
+                    <Link to={`/u/${item.user.username}`} className="friend-live-card__user">
+                      {item.user.profilePicture ? (
+                        <img src={item.user.profilePicture} alt="" className="avatar friend-live-card__avatar" />
+                      ) : (
+                        <span className="avatar avatar--letter friend-live-card__avatar">
+                          {item.user.username[0]?.toUpperCase()}
+                        </span>
+                      )}
+                      <span className="friend-live-card__handle">@{item.user.username}</span>
+                      <span className={`friend-live-card__status ${live ? 'is-spotify' : ''}`}>
+                        {live
+                          ? live.isPaused
+                            ? 'En pausa'
+                            : '● Spotify'
+                          : '🎧 Escuchando'}
+                      </span>
+                    </Link>
+
+                    {albumMbid ? (
+                      <Link
+                        to={`/album/${albumMbid}`}
+                        className="friend-live-card__body"
+                        onClick={(e) =>
+                          openAlbum(
+                            {
+                              mbid: albumMbid,
+                              title: live?.album.title || pinned?.title || title,
+                              artist: live?.album.artist || pinned?.artist || '',
+                              coverImage: cover,
+                              releaseDate: pinned?.releaseDate,
+                            },
+                            e.currentTarget,
+                            e
+                          )
+                        }
+                      >
+                        <img
+                          src={cover}
+                          alt={title}
+                          className="friend-live-card__cover"
+                          onError={(e) => {
+                            e.currentTarget.src = FALLBACK_COVER;
+                          }}
+                        />
+                        <div className="friend-live-card__meta">
+                          <strong>{title}</strong>
+                          <span>{subtitle}</span>
+                        </div>
+                      </Link>
+                    ) : (
+                      <Link to={`/u/${item.user.username}`} className="friend-live-card__body">
+                        <img
+                          src={cover}
+                          alt={title}
+                          className="friend-live-card__cover"
+                          onError={(e) => {
+                            e.currentTarget.src = FALLBACK_COVER;
+                          }}
+                        />
+                        <div className="friend-live-card__meta">
+                          <strong>{title}</strong>
+                          <span>{subtitle}</span>
+                        </div>
+                      </Link>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* Feed de seguidos / comunidad + Tus últimas escuchas */}
+        <div className="two-col mt-xl">
+          <section className="section" style={{ marginTop: 0 }}>
+            <div className="section__head">
+              <div>
+                <span className="section__label">
+                  {user && feedMode === 'following' ? 'TU FEED' : 'COMUNIDAD'}
+                </span>
+                <h2>
+                  {user && feedMode === 'following'
+                    ? 'Actividad de seguidos'
+                    : 'Reseñas y actividad reciente'}
+                </h2>
+              </div>
+              {user && (
+                <div className="segmented" role="tablist" aria-label="Tipo de feed">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={feedMode === 'following'}
+                    className={feedMode === 'following' ? 'is-active' : ''}
+                    onClick={() => setFeedMode('following')}
+                  >
+                    Siguiendo
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={feedMode === 'community'}
+                    className={feedMode === 'community' ? 'is-active' : ''}
+                    onClick={() => setFeedMode('community')}
+                  >
+                    Comunidad
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {activeFeed === null ? (
+              <SkeletonRows count={4} />
+            ) : activeFeed.length === 0 ? (
+              user && feedMode === 'following' ? (
+                <EmptyState>
+                  <p>
+                    {followingCount === 0
+                      ? 'Todavía no sigues a nadie.'
+                      : 'Las personas a las que sigues aún no han registrado escuchas.'}
+                  </p>
+                  <p className="small muted mt-xs">
+                    Busca usuarios en Buscar para seguirlos y ver aquí sus valoraciones, reseñas y lo que escuchan ahora mismo.
+                  </p>
+                  <div className="home-empty-actions mt-sm">
+                    <Link to="/search" className="btn btn--primary btn--sm">
+                      Buscar usuarios →
+                    </Link>
+                    <button
+                      type="button"
+                      className="btn btn--ghost btn--sm"
+                      onClick={() => setFeedMode('community')}
+                    >
+                      Ver comunidad global
+                    </button>
+                  </div>
+                </EmptyState>
+              ) : (
+                <EmptyState>
+                  <p>Aún no hay reseñas en la comunidad.</p>
+                  <p className="small muted">¡Busca cualquier álbum y sé el primero en calificarlo con tus estrellas!</p>
+                </EmptyState>
+              )
+            ) : (
+              <div className="stack">
+                {activeFeed.map((e) => (
+                  <EntryRow key={e._id} entry={e} showUser showReviewActions />
+                ))}
+              </div>
+            )}
+          </section>
+
+          {user && (
+            <aside className="section" style={{ marginTop: 0 }}>
+              <div className="section__head">
+                <div>
+                  <span className="section__label">TU DIARIO</span>
+                  <h2>Tus últimas escuchas</h2>
+                </div>
+                <Link to={`/u/${user.username}`} id="home-see-diary" className="link-more">Ver todo →</Link>
+              </div>
+              {mine === null ? (
+                <SkeletonGrid count={4} />
+              ) : mine.length === 0 ? (
+                <EmptyState>
+                  <p>Tu diario está vacío.</p>
+                  <p className="small muted">Pulsa «+ Registrar escucha» en cualquier portada.</p>
+                </EmptyState>
+              ) : (
+                <div className="album-grid album-grid--sm">
+                  {mine.map((e) => (
+                    <AlbumCard
+                      key={e._id}
+                      mbid={e.album.mbid}
+                      title={e.album.title}
+                      artist={e.album.artist}
+                      coverImage={e.album.coverImage}
+                      rating={e.rating}
+                    />
+                  ))}
+                </div>
+              )}
+            </aside>
+          )}
+        </div>
+
+        {/* Popular This Week */}
         <section className="section">
           <div className="section__head">
             <div>
@@ -181,7 +430,7 @@ export default function Home() {
           </section>
         )}
 
-        {/* All-Time Classics (Letterboxd Style Top 250) */}
+        {/* All-Time Classics */}
         <section className="section">
           <div className="section__head">
             <div>
@@ -208,65 +457,6 @@ export default function Home() {
             <SkeletonGrid count={6} />
           )}
         </section>
-
-        {/* Community Activity & Reviews */}
-        <div className="two-col mt-xl">
-          <section className="section">
-            <div className="section__head">
-              <div>
-                <span className="section__label">COMUNIDAD</span>
-                <h2>Reseñas y actividad reciente</h2>
-              </div>
-            </div>
-            {recent === null ? (
-              <SkeletonRows count={4} />
-            ) : recent.length === 0 ? (
-              <EmptyState>
-                <p>Aún no hay reseñas en la comunidad.</p>
-                <p className="small muted">¡Busca cualquier álbum y sé el primero en calificarlo con tus estrellas!</p>
-              </EmptyState>
-            ) : (
-              <div className="stack">
-                {recent.map((e) => (
-                  <EntryRow key={e._id} entry={e} showUser />
-                ))}
-              </div>
-            )}
-          </section>
-
-          {user && (
-            <aside className="section">
-              <div className="section__head">
-                <div>
-                  <span className="section__label">TU DIARIO</span>
-                  <h2>Tus últimas escuchas</h2>
-                </div>
-                <Link to={`/u/${user.username}`} id="home-see-diary" className="link-more">Ver todo →</Link>
-              </div>
-              {mine === null ? (
-                <SkeletonGrid count={4} />
-              ) : mine.length === 0 ? (
-                <EmptyState>
-                  <p>Tu diario está vacío.</p>
-                  <p className="small muted">Pulsa «+ Registrar escucha» en cualquier portada.</p>
-                </EmptyState>
-              ) : (
-                <div className="album-grid album-grid--sm">
-                  {mine.map((e) => (
-                    <AlbumCard
-                      key={e._id}
-                      mbid={e.album.mbid}
-                      title={e.album.title}
-                      artist={e.album.artist}
-                      coverImage={e.album.coverImage}
-                      rating={e.rating}
-                    />
-                  ))}
-                </div>
-              )}
-            </aside>
-          )}
-        </div>
       </div>
     </div>
   );

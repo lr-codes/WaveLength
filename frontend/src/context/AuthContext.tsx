@@ -80,11 +80,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const logout = async () => {
-    if (isSupabaseConfigured()) {
-      await supabase.auth.signOut().catch(() => undefined);
-    }
+    // Limpiar el estado local primero de forma síncrona para que /login no redirija de vuelta al perfil
     localStorage.removeItem(api.TOKEN_KEY);
     setUser(null);
+    if (isSupabaseConfigured()) {
+      await supabase.auth.signOut({ scope: 'local' }).catch(() => undefined);
+    }
   };
 
   return (

@@ -2,12 +2,13 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import * as api from '../services/api';
 import AlbumCard from '../components/music/AlbumCard';
+import UserRow from '../components/social/UserRow';
 import { EmptyState, SkeletonGrid } from '../components/common/Skeleton';
 import { FALLBACK_COVER } from '../utils/helpers';
 import { findFamilyForGenre, GENRE_FAMILIES, type GenreFamily } from '../utils/genres';
-import type { ArtistSearchResult, SearchResult } from '../types';
+import type { ArtistSearchResult, SearchResult, UserSummary } from '../types';
 
-type SearchTab = 'all' | 'artists' | 'albums';
+type SearchTab = 'all' | 'artists' | 'albums' | 'users';
 
 function formatFans(n?: number): string {
   if (!n) return '';
@@ -32,6 +33,7 @@ export default function Search() {
 
   const [activeGenre, setActiveGenre] = useState<{ label: string } | null>(null);
   const [artists, setArtists] = useState<ArtistSearchResult[]>([]);
+  const [users, setUsers] = useState<UserSummary[]>([]);
   const [results, setResults] = useState<SearchResult[] | null>(null);
 
   const [trending, setTrending] = useState<SearchResult[] | null>(null);
@@ -65,6 +67,7 @@ export default function Search() {
     if (term.length < 2) {
       setResults(null);
       setArtists([]);
+      setUsers([]);
       setActiveGenre(null);
       setError('');
       return;
@@ -79,12 +82,15 @@ export default function Search() {
       } else if (term !== initialQ) {
         setParams({ q: term }, { replace: true });
       }
-      api
-        .searchCatalog(term, 1, forceGenre)
-        .then((res) => {
+      Promise.all([
+        api.searchCatalog(term, 1, forceGenre),
+        forceGenre ? Promise.resolve([] as UserSummary[]) : api.searchUsers(term).catch(() => []),
+      ])
+        .then(([res, foundUsers]) => {
           if (!alive) return;
           setArtists(res.artists);
           setResults(res.results);
+          setUsers(foundUsers);
           setActiveGenre(res.genre || null);
         })
         .catch((err) => alive && setError(api.errorMessage(err)))
@@ -133,7 +139,7 @@ export default function Search() {
           id="search-page-input"
           className="input input--xl"
           autoFocus
-          placeholder="Busca artistas, álbumes o subgéneros (ej: Shoegaze, Deep House, Blackgaze)…"
+          placeholder="Busca artistas, álbumes, subgéneros o @usuarios…"
           value={q}
           onChange={(e) => {
             setForceGenre(false);
@@ -224,6 +230,7 @@ export default function Search() {
                 ['all', 'Todo'],
                 ['artists', `Artistas${artists.length ? ` (${artists.length})` : ''}`],
                 ['albums', `Álbumes${results?.length ? ` (${results.length})` : ''}`],
+                ['users', `Usuarios${users.length ? ` (${users.length})` : ''}`],
               ] as [SearchTab, string][]
             ).map(([k, label]) => (
               <button
@@ -239,10 +246,48 @@ export default function Search() {
             ))}
           </div>
 
-          {loading && !results && artists.length === 0 ? (
+          {loading && !results && artists.length === 0 && users.length === 0 ? (
             <SkeletonGrid />
           ) : (
             <>
+              {(tab === 'all' || tab === 'users') && users.length > 0 && (
+                <section className="section">
+                  <div className="section__head">
+                    <div>
+                      <span className="section__label">COMUNIDAD</span>
+                      <h2>
+                        Usuarios <span className="muted small">({users.length})</span>
+                      </h2>
+                    </div>
+                    {tab === 'all' && users.length > 5 && (
+                      <button
+                        type="button"
+                        className="link-more link-more--btn"
+                        onClick={() => setTab('users')}
+                      >
+                        Ver todos ({users.length}) →
+                      </button>
+                    )}
+                  </div>
+                  <div className="users-list">
+                    {(tab === 'users' ? users : users.slice(0, 5)).map((u) => (
+                      <UserRow
+                        key={u._id}
+                        person={u}
+                        onFollowChange={(uid, isF) =>
+                          setUsers((prev) =>
+                            prev.map((x) => (x._id === uid ? { ...x, isFollowing: isF } : x))
+                          )
+                        }
+                      />
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {tab === 'users' && !loading && users.length === 0 && (
+                <EmptyState>No se encontraron usuarios para «{q}».</EmptyState>
+              )}
               {(tab === 'all' || tab === 'artists') && artists.length > 0 && (
                 <section className="section">
                   <div className="section__head">

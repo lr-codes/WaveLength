@@ -9,6 +9,7 @@ import AlbumPickerModal from '../components/music/AlbumPickerModal';
 import AlbumCollectionView from '../components/music/AlbumCollectionView';
 import DiaryView from '../components/music/DiaryView';
 import ProfileStats from '../components/music/ProfileStats';
+import UserRow from '../components/social/UserRow';
 import Button from '../components/common/Button';
 import Input from '../components/common/Input';
 import { EmptyState, SkeletonGrid, SkeletonRows } from '../components/common/Skeleton';
@@ -23,12 +24,14 @@ import {
 import type {
   Album,
   CustomList,
+  FollowSummary,
   LogEntry,
   NowPlaying,
   SpotifyAlbum,
   SpotifyRange,
   User,
   UserStats,
+  UserSummary,
   WatchlistAlbum,
   WatchlistPriority,
 } from '../types';
@@ -76,6 +79,16 @@ export default function Profile() {
 
   // Spotify en directo público del perfil visitado
   const [liveSpotify, setLiveSpotify] = useState<NowPlaying | null>(null);
+
+  // Seguimientos (seguidores / siguiendo)
+  const [followInfo, setFollowInfo] = useState<FollowSummary>({
+    followersCount: 0,
+    followingCount: 0,
+    isFollowing: false,
+  });
+  const [followBusy, setFollowBusy] = useState(false);
+  const [followModal, setFollowModal] = useState<'followers' | 'following' | null>(null);
+  const [followList, setFollowList] = useState<UserSummary[] | null>(null);
 
   // Favoritos: Top 5 vs Por género + selector de hueco Top 5
   const [favMode, setFavMode] = useState<FavMode>('top5');
@@ -346,9 +359,65 @@ export default function Profile() {
     }
   };
 
+  const profileUserId = profile?.user?._id || (isOwn ? me?._id : undefined);
+
+  useEffect(() => {
+    if (!profileUserId) {
+      setFollowInfo({ followersCount: 0, followingCount: 0, isFollowing: false });
+      return;
+    }
+    api
+      .getFollowSummary(profileUserId)
+      .then(setFollowInfo)
+      .catch(() => setFollowInfo({ followersCount: 0, followingCount: 0, isFollowing: false }));
+  }, [profileUserId, me?._id, version]);
+
+  const handleToggleFollow = async () => {
+    if (!me) {
+      navigate('/login');
+      return;
+    }
+    if (!profileUserId || isOwn || followBusy) return;
+    const prev = followInfo;
+    const nextFollowing = !prev.isFollowing;
+    setFollowInfo({
+      ...prev,
+      isFollowing: nextFollowing,
+      followersCount: Math.max(0, prev.followersCount + (nextFollowing ? 1 : -1)),
+    });
+    setFollowBusy(true);
+    try {
+      if (nextFollowing) {
+        await api.followUser(profileUserId);
+      } else {
+        await api.unfollowUser(profileUserId);
+      }
+    } catch (err) {
+      setFollowInfo(prev);
+      alert(api.errorMessage(err));
+    } finally {
+      setFollowBusy(false);
+    }
+  };
+
+  const openFollowList = async (kind: 'followers' | 'following') => {
+    if (!profileUserId) return;
+    setFollowModal(kind);
+    setFollowList(null);
+    try {
+      const data =
+        kind === 'followers'
+          ? await api.getFollowers(profileUserId)
+          : await api.getFollowing(profileUserId);
+      setFollowList(data);
+    } catch {
+      setFollowList([]);
+    }
+  };
+
   const handleLogout = async () => {
     await logout();
-    navigate('/login');
+    navigate('/login', { replace: true });
   };
 
   const loadMore = async () => {
@@ -493,7 +562,24 @@ export default function Profile() {
               ● Spotify{u.spotify.displayName ? ` · ${u.spotify.displayName}` : ''}
             </span>
           )}
-          {isOwn && (
+          <div className="profile-follow-bar">
+            <button
+              type="button"
+              className="profile-follow-stat"
+              onClick={() => openFollowList('followers')}
+            >
+              <strong>{followInfo.followersCount}</strong>{' '}
+              <span>{followInfo.followersCount === 1 ? 'seguidor' : 'seguidores'}</span>
+            </button>
+            <button
+              type="button"
+              className="profile-follow-stat"
+              onClick={() => openFollowList('following')}
+            >
+              <strong>{followInfo.followingCount}</strong> <span>siguiendo</span>
+            </button>
+          </div>
+          {isOwn ? (
             <div className="profile-actions">
               <Button
                 id="profile-listening-btn"
@@ -518,6 +604,20 @@ export default function Profile() {
                 Salir
               </Button>
             </div>
+          ) : (
+            profileUserId && (
+              <div className="profile-actions">
+                <Button
+                  id="profile-follow-btn"
+                  size="sm"
+                  variant={followInfo.isFollowing ? 'subtle' : 'primary'}
+                  loading={followBusy}
+                  onClick={handleToggleFollow}
+                >
+                  {followInfo.isFollowing ? '✓ Siguiendo' : '+ Seguir'}
+                </Button>
+              </div>
+            )
           )}
         </div>
         <div className="profile-stats">
@@ -1314,6 +1414,56 @@ export default function Profile() {
           }}
           onClose={() => setEditingFavSlot(null)}
         />
+      )}
+
+      {/* Modal de seguidores / siguiendo */}
+      {followModal && (
+        <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setFollowModal(null)}>
+          <div className="modal stack" role="dialog" aria-modal="true">
+            <button
+              type="button"
+              className="modal__close"
+              onClick={() => setFollowModal(null)}
+              aria-label="Cerrar"
+            >
+              ×
+            </button>
+            <div>
+              <span className="eyebrow">@{displayUsername}</span>
+              <h2>{followModal === 'followers' ? 'Seguidores' : 'Siguiendo'}</h2>
+            </div>
+            {followList === null ? (
+              <SkeletonRows count={3} />
+            ) : followList.length === 0 ? (
+              <p className="muted small">
+                {followModal === 'followers'
+                  ? 'Todavía no tiene seguidores.'
+                  : 'Todavía no sigue a ningún usuario.'}
+              </p>
+            ) : (
+              <div className="users-list">
+                {followList.map((person) => (
+                  <UserRow
+                    key={person._id}
+                    person={person}
+                    onNavigate={() => setFollowModal(null)}
+                    onFollowChange={(uid, isF) => {
+                      setFollowList((prev) =>
+                        prev ? prev.map((x) => (x._id === uid ? { ...x, isFollowing: isF } : x)) : prev
+                      );
+                      if (isOwn) {
+                        setFollowInfo((prev) => ({
+                          ...prev,
+                          followingCount: Math.max(0, prev.followingCount + (isF ? 1 : -1)),
+                        }));
+                      }
+                    }}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
       )}
 
       {/* Modal de edición rápida del perfil */}

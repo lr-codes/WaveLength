@@ -8,6 +8,8 @@ import type {
   CsvImportResult,
   CustomList,
   DiaryPayload,
+  FollowingLiveItem,
+  FollowSummary,
   LogEntry,
   NowPlaying,
   SearchResult,
@@ -16,6 +18,7 @@ import type {
   Suggestion,
   User,
   UserStats,
+  UserSummary,
   WatchlistAlbum,
   WatchlistPriority,
 } from '../types';
@@ -1468,5 +1471,290 @@ export const addSuggestionToWatchlist = (id: string) =>
   http.post<{ ok: true; wantToListen: boolean; mbid: string }>(`/spotify/suggestions/${id}/watchlist`).then((r) => r.data);
 export const acceptSuggestion = (id: string, data: { rating?: number | null; review?: string }) =>
   http.post<LogEntry>(`/spotify/suggestions/${id}/accept`, data).then((r) => r.data);
+
+// =====================================================================
+// Sistema Social: Buscar usuarios, Seguir/Seguidores y Feed de seguidos
+// =====================================================================
+
+async function hydrateUserSummaries(rows: any[], myId: string | null): Promise<UserSummary[]> {
+  if (!rows.length) return [];
+
+  const albumIds = Array.from(
+    new Set(rows.map((r) => r.currently_listening_album_id).filter(Boolean))
+  );
+  const profileIds = rows.map((r) => r.id).filter(Boolean);
+
+  const [albumsRes, followsRes] = await Promise.all([
+    albumIds.length > 0
+      ? supabase.from('albums').select('*').in('id', albumIds)
+      : Promise.resolve({ data: [] as any[] }),
+    myId && profileIds.length > 0
+      ? supabase
+          .from('follows')
+          .select('following_id')
+          .eq('follower_id', myId)
+          .in('following_id', profileIds)
+      : Promise.resolve({ data: [] as any[], error: null }),
+  ]);
+
+  const albumsById = new Map<string, Album>();
+  for (const a of albumsRes.data || []) {
+    albumsById.set(a.id, formatAlbum(a));
+  }
+
+  const followingSet = new Set<string>(
+    ((followsRes as any)?.data || []).map((f: any) => String(f.following_id))
+  );
+
+  return rows.map((r) => ({
+    _id: r.id,
+    username: r.username,
+    bio: r.bio || '',
+    profilePicture: r.profile_picture || '',
+    currentlyListening: r.currently_listening_album_id
+      ? albumsById.get(r.currently_listening_album_id) || null
+      : null,
+    spotifyConnected: Boolean(r.spotify_connected),
+    showLiveSpotify: r.show_live_spotify !== false,
+    isFollowing: followingSet.has(r.id),
+  }));
+}
+
+export async function searchUsers(q: string, limit = 24): Promise<UserSummary[]> {
+  if (!isSupabaseConfigured()) return [];
+  const clean = q.trim().replace(/^@+/, '');
+  if (clean.length < 2) return [];
+
+  const { data: authData } = await supabase.auth.getUser();
+  const myId = authData?.user?.id || null;
+
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('*')
+    .or(`username.ilike.%${clean}%,bio.ilike.%${clean}%`)
+    .order('username', { ascending: true })
+    .limit(limit);
+
+  if (error || !data) return [];
+  const summaries = await hydrateUserSummaries(data, myId);
+  // Priorizar coincidencia exacta o prefijo en username
+  const lower = clean.toLowerCase();
+  return summaries.sort((a, b) => {
+    const aExact = a.username.toLowerCase() === lower ? 2 : a.username.toLowerCase().startsWith(lower) ? 1 : 0;
+    const bExact = b.username.toLowerCase() === lower ? 2 : b.username.toLowerCase().startsWith(lower) ? 1 : 0;
+    if (aExact !== bExact) return bExact - aExact;
+    return a.username.localeCompare(b.username, 'es');
+  });
+}
+
+export async function getFollowSummary(targetUserId: string): Promise<FollowSummary> {
+  if (!isSupabaseConfigured() || !targetUserId) {
+    return { followersCount: 0, followingCount: 0, isFollowing: false };
+  }
+  const { data: authData } = await supabase.auth.getUser();
+  const myId = authData?.user?.id || null;
+
+  const [followersRes, followingRes, mineRes] = await Promise.all([
+    supabase
+      .from('follows')
+      .select('follower_id', { count: 'exact', head: true })
+      .eq('following_id', targetUserId),
+    supabase
+      .from('follows')
+      .select('following_id', { count: 'exact', head: true })
+      .eq('follower_id', targetUserId),
+    myId && myId !== targetUserId
+      ? supabase
+          .from('follows')
+          .select('following_id')
+          .eq('follower_id', myId)
+          .eq('following_id', targetUserId)
+          .maybeSingle()
+      : Promise.resolve({ data: null, error: null }),
+  ]);
+
+  if (followersRes.error || followingRes.error) {
+    return { followersCount: 0, followingCount: 0, isFollowing: false };
+  }
+
+  return {
+    followersCount: followersRes.count || 0,
+    followingCount: followingRes.count || 0,
+    isFollowing: Boolean(mineRes.data),
+  };
+}
+
+export async function followUser(targetUserId: string): Promise<{ following: boolean }> {
+  if (!isSupabaseConfigured()) throw new Error('Supabase no está configurado');
+  const { data: authData } = await supabase.auth.getUser();
+  if (!authData?.user) throw new Error('Inicia sesión para seguir a otros usuarios');
+  if (authData.user.id === targetUserId) throw new Error('No puedes seguirte a ti mismo');
+
+  const { error } = await supabase
+    .from('follows')
+    .upsert({ follower_id: authData.user.id, following_id: targetUserId }, { onConflict: 'follower_id,following_id' });
+
+  if (error) {
+    if (error.message?.toLowerCase().includes('follows') || error.code === '42P01') {
+      throw new Error('Ejecuta la migración 0006_follows.sql en Supabase para activar los seguimientos.');
+    }
+    throw new Error(error.message);
+  }
+  return { following: true };
+}
+
+export async function unfollowUser(targetUserId: string): Promise<{ following: boolean }> {
+  if (!isSupabaseConfigured()) throw new Error('Supabase no está configurado');
+  const { data: authData } = await supabase.auth.getUser();
+  if (!authData?.user) throw new Error('Inicia sesión para gestionar seguimientos');
+
+  const { error } = await supabase
+    .from('follows')
+    .delete()
+    .eq('follower_id', authData.user.id)
+    .eq('following_id', targetUserId);
+
+  if (error) throw new Error(error.message);
+  return { following: false };
+}
+
+export async function getFollowers(userId: string): Promise<UserSummary[]> {
+  if (!isSupabaseConfigured() || !userId) return [];
+  const { data: authData } = await supabase.auth.getUser();
+  const myId = authData?.user?.id || null;
+
+  const { data: rows, error } = await supabase
+    .from('follows')
+    .select('follower_id')
+    .eq('following_id', userId)
+    .order('created_at', { ascending: false })
+    .limit(100);
+
+  if (error || !rows?.length) return [];
+  const ids = rows.map((r: any) => r.follower_id);
+  const { data: profiles } = await supabase.from('profiles').select('*').in('id', ids);
+  return hydrateUserSummaries(profiles || [], myId);
+}
+
+export async function getFollowing(userId: string): Promise<UserSummary[]> {
+  if (!isSupabaseConfigured() || !userId) return [];
+  const { data: authData } = await supabase.auth.getUser();
+  const myId = authData?.user?.id || null;
+
+  const { data: rows, error } = await supabase
+    .from('follows')
+    .select('following_id')
+    .eq('follower_id', userId)
+    .order('created_at', { ascending: false })
+    .limit(100);
+
+  if (error || !rows?.length) return [];
+  const ids = rows.map((r: any) => r.following_id);
+  const { data: profiles } = await supabase.from('profiles').select('*').in('id', ids);
+  return hydrateUserSummaries(profiles || [], myId);
+}
+
+export async function getFollowingFeed(
+  limit = 30
+): Promise<{ entries: LogEntry[]; followingCount: number }> {
+  if (!isSupabaseConfigured()) return { entries: [], followingCount: 0 };
+  const { data: authData } = await supabase.auth.getUser();
+  if (!authData?.user) return { entries: [], followingCount: 0 };
+
+  const { data: followRows, error: fErr } = await supabase
+    .from('follows')
+    .select('following_id')
+    .eq('follower_id', authData.user.id);
+
+  if (fErr || !followRows?.length) return { entries: [], followingCount: 0 };
+  const followingIds = followRows.map((r: any) => r.following_id);
+
+  const { data, error } = await supabase
+    .from('log_entries')
+    .select('*, user:profiles!log_entries_user_id_fkey(id, username, profile_picture), album:albums!log_entries_album_id_fkey(*)')
+    .in('user_id', followingIds)
+    .order('created_at', { ascending: false })
+    .limit(limit);
+
+  if (error || !data) return { entries: [], followingCount: followingIds.length };
+
+  const entries = data.map(formatLogEntry);
+  // Enriquecer con likes de reseñas
+  try {
+    const ids = entries.map((e) => e._id);
+    if (ids.length > 0) {
+      const { data: likeRows } = await supabase
+        .from('review_likes')
+        .select('entry_id, user_id')
+        .in('entry_id', ids);
+      const countMap = new Map<string, number>();
+      const myLikes = new Set<string>();
+      for (const l of likeRows || []) {
+        countMap.set(l.entry_id, (countMap.get(l.entry_id) || 0) + 1);
+        if (l.user_id === authData.user.id) myLikes.add(l.entry_id);
+      }
+      for (const e of entries) {
+        e.likesCount = countMap.get(e._id) || 0;
+        e.likedByMe = myLikes.has(e._id);
+      }
+    }
+  } catch {
+    // ignore if review_likes not yet applied
+  }
+
+  return { entries, followingCount: followingIds.length };
+}
+
+export async function getFollowingListening(): Promise<FollowingLiveItem[]> {
+  if (!isSupabaseConfigured()) return [];
+  const { data: authData } = await supabase.auth.getUser();
+  if (!authData?.user) return [];
+
+  const { data: followRows, error: fErr } = await supabase
+    .from('follows')
+    .select('following_id')
+    .eq('follower_id', authData.user.id);
+
+  if (fErr || !followRows?.length) return [];
+  const followingIds = followRows.map((r: any) => r.following_id);
+
+  const { data: profiles } = await supabase
+    .from('profiles')
+    .select('*')
+    .in('id', followingIds)
+    .order('currently_listening_updated_at', { ascending: false, nullsFirst: false })
+    .limit(30);
+
+  if (!profiles?.length) return [];
+  const summaries = await hydrateUserSummaries(profiles, authData.user.id);
+
+  // Consultar Spotify en directo para hasta 6 seguidos que tengan Spotify conectado y público
+  const spotifyCandidates = summaries
+    .filter((u) => u.spotifyConnected && u.showLiveSpotify !== false)
+    .slice(0, 6);
+
+  const liveMap = new Map<string, Extract<NowPlaying, { playing: true }>>();
+  await Promise.all(
+    spotifyCandidates.map(async (u) => {
+      try {
+        const np = await getPublicSpotifyLive(u.username);
+        if (np.playing) liveMap.set(u._id, np);
+      } catch {
+        // silencioso
+      }
+    })
+  );
+
+  const out: FollowingLiveItem[] = [];
+  for (const u of summaries) {
+    const liveSpotify = liveMap.get(u._id) || null;
+    const pinnedAlbum = u.currentlyListening || null;
+    if (!liveSpotify && !pinnedAlbum) continue;
+    out.push({ user: u, pinnedAlbum, liveSpotify });
+  }
+
+  // Priorizar los que están sonando en directo en Spotify ahora mismo
+  return out.sort((a, b) => (b.liveSpotify ? 1 : 0) - (a.liveSpotify ? 1 : 0));
+}
 
 export default http;
