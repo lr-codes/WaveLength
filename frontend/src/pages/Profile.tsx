@@ -8,7 +8,7 @@ import EntryRow from '../components/music/EntryRow';
 import AlbumCard from '../components/music/AlbumCard';
 import AlbumPickerModal from '../components/music/AlbumPickerModal';
 import AlbumCollectionView from '../components/music/AlbumCollectionView';
-import RatingDistribution, { BarChart } from '../components/music/RatingDistribution';
+import ProfileStats from '../components/music/ProfileStats';
 import Button from '../components/common/Button';
 import Input from '../components/common/Input';
 import { EmptyState, SkeletonGrid, SkeletonRows } from '../components/common/Skeleton';
@@ -1112,21 +1112,7 @@ export default function Profile() {
         ))}
 
       {tab === 'stats' && stats && (
-        <div className="stats-grid">
-          <div className="card glass">
-            <p className="eyebrow">Valoración media</p>
-            <p className="big-number gradient-text">{stats.avgRating != null ? stats.avgRating.toFixed(2) : '–'}</p>
-            <p className="muted small">{stats.total} escuchas registradas</p>
-          </div>
-          <div className="card glass">
-            <p className="eyebrow">Distribución de notas</p>
-            <RatingDistribution distribution={stats.distribution || {}} height={130} />
-          </div>
-          <div className="card glass span-2">
-            <p className="eyebrow">Escuchas por año</p>
-            <BarChart data={stats.byYear || {}} />
-          </div>
-        </div>
+        <ProfileStats entries={entries || []} stats={stats} />
       )}
 
       {tab === 'spotify' && spotifyOn && (

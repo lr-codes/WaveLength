@@ -14,7 +14,8 @@ export default function RatingDistribution({ distribution, height = 90 }: Props)
     <div className="histogram" style={{ height }}>
       {RATING_STEPS.map((s, i) => (
         <div key={s} className="histogram__col" title={`${s}★ · ${counts[i]}`}>
-          <div className="histogram__bar" style={{ height: `${(counts[i] / max) * 100}%` }} />
+          {counts[i] > 0 && <span className="histogram__count">{counts[i]}</span>}
+          <div className="histogram__bar" style={{ height: `${counts[i] > 0 ? Math.max(8, (counts[i] / max) * 100) : 3}%` }} />
           <span className="histogram__label">{Number.isInteger(s) ? `${s}★` : ''}</span>
         </div>
       ))}

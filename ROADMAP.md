@@ -50,13 +50,13 @@ Documento vivo con el estado actual del proyecto, las funcionalidades ya complet
 
 ---
 
-### 2. ⬜ Estadísticas del perfil por mes y por género
-- **Progreso actual:** El perfil ya muestra totales globales, nota media, distribución de estrellas y gráfico de barras por año.
-- **Qué falta:**
-  - [ ] Selector de año y vista **mes a mes** (enero–diciembre) de escuchas y nota media.
-  - [ ] Desglose de **géneros escuchados en cada mes** (gráfico apilado o tarjetas interactivas al pulsar un mes concreto).
-  - [ ] Ranking de géneros favoritos del usuario (por volumen de escuchas y por nota media más alta).
-  - [ ] Normalización/agrupación de géneros para evitar duplicados menores (ej. `Hip Hop` / `Hip-Hop`).
+### 2. ✅ Estadísticas del perfil por mes, género, año y artista
+- **Progreso actual:** Completado ([`ProfileStats.tsx`](frontend/src/components/music/ProfileStats.tsx), [`RatingDistribution.tsx`](frontend/src/components/music/RatingDistribution.tsx), [`index.css`](frontend/src/index.css)).
+- **Hecho:**
+  - [x] Rediseño completo en paleta azul medianoche / azul cobalto / cian (sin naranja en gráficos).
+  - [x] Selector de año y vista interactiva **mes a mes (Ene–Dic)** con desglose de **géneros escuchados cada mes**, nota media mensual y portadas de los discos de ese mes.
+  - [x] Ranking de **Top géneros** (normalizados) y **Artistas más escuchados** ordenables por volumen o por mejor nota media.
+  - [x] Distribución de notas (`0.5★–5★`) y línea temporal **Por año de escucha** y **Por década de lanzamiento**.
 
 ---
 
