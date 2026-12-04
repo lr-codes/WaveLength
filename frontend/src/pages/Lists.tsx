@@ -92,7 +92,7 @@ export default function Lists() {
     const q = albumSearchQuery.trim();
     const t = window.setTimeout(() => {
       api.searchAlbums(q)
-        .then((r) => setAlbumMatches(r.slice(0, 8)))
+        .then((r) => setAlbumMatches(r.slice(0, 16)))
         .catch(() => setAlbumMatches([]));
     }, q ? 300 : 0);
     return () => window.clearTimeout(t);

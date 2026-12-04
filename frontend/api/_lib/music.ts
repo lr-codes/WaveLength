@@ -97,14 +97,26 @@ export async function searchItunes(q: string, limit = 25): Promise<MusicSearchRe
     );
     return (data.results || [])
       .filter((item: any) => item.collectionId && item.collectionName && item.artistName)
-      .map((item: any) => ({
-        mbid: `itunes-${item.collectionId}`,
-        title: item.collectionName,
-        artist: item.artistName,
-        releaseDate: item.releaseDate ? String(item.releaseDate).slice(0, 10) : undefined,
-        primaryType: item.collectionType === 'Album' ? 'Album' : 'EP',
-        coverImage: upgradeItunesCover(item.artworkUrl100),
-      }));
+      .map((item: any) => {
+        const title = String(item.collectionName);
+        const trackCount = Number(item.trackCount || 0);
+        const primaryType =
+          /\s-\s*single$/i.test(title) || (trackCount > 0 && trackCount <= 2)
+            ? 'Single'
+            : /\s-\s*ep$/i.test(title) || (trackCount >= 3 && trackCount <= 6)
+              ? 'EP'
+              : item.collectionType === 'Album'
+                ? 'Album'
+                : 'EP';
+        return {
+          mbid: `itunes-${item.collectionId}`,
+          title,
+          artist: item.artistName,
+          releaseDate: item.releaseDate ? String(item.releaseDate).slice(0, 10) : undefined,
+          primaryType,
+          coverImage: upgradeItunesCover(item.artworkUrl100),
+        };
+      });
   } catch {
     return [];
   }
@@ -968,6 +980,88 @@ export async function searchByGenre(
   return { artists, results, genre: { label: spec.label } };
 }
 
+function rankSearchResults(
+  q: string,
+  buckets: { items: MusicSearchResult[]; weight: number }[]
+): MusicSearchResult[] {
+  const cleanQ = norm(q);
+  const words = q
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length >= 2);
+  const wantsSingle = words.includes('single');
+
+  const scored: { item: MusicSearchResult; score: number }[] = [];
+
+  for (const { items, weight } of buckets) {
+    items.forEach((item, idx) => {
+      const nTitle = norm(item.title);
+      const nArtist = norm(item.artist);
+      const combined = `${item.title} ${item.artist}`
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+
+      let score = weight + Math.max(0, 22 - idx) * 2;
+
+      // Coincidencia exacta con el título del álbum (ej. "Blonde")
+      if (cleanQ && nTitle === cleanQ) {
+        score += 110;
+      } else if (cleanQ && (nTitle.startsWith(cleanQ) || nTitle.includes(cleanQ))) {
+        score += 45;
+      }
+
+      // Coincidencia con el artista
+      if (cleanQ && nArtist === cleanQ) {
+        score += 60;
+      } else if (cleanQ && (nArtist.startsWith(cleanQ) || nArtist.includes(cleanQ))) {
+        score += 25;
+      }
+
+      // Coincidencia combinada título + artista (ej. "blonde frank ocean" → Frank Ocean - Blonde)
+      if (words.length >= 2) {
+        const titleHits = words.filter((w) =>
+          item.title
+            .toLowerCase()
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .includes(w)
+        ).length;
+        const artistHits = words.filter((w) =>
+          item.artist
+            .toLowerCase()
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .includes(w)
+        ).length;
+        const allHits = words.filter((w) => combined.includes(w)).length;
+
+        if (titleHits > 0 && artistHits > 0) {
+          score += 140 + (allHits === words.length ? 40 : 0);
+        } else if (allHits === words.length) {
+          score += 65;
+        }
+      }
+
+      // Priorizar álbumes de estudio reales frente a singles sueltos o recopilatorios genéricos
+      const pType = String(item.primaryType || 'Album').toLowerCase();
+      if (pType === 'album') score += 28;
+      else if (pType === 'ep') score += 8;
+      else if (pType === 'single' && !wantsSingle) score -= 32;
+
+      if (isGenericCompilationArtist(item.artist)) score -= 45;
+      if (item.coverImage) score += 6;
+
+      scored.push({ item, score });
+    });
+  }
+
+  scored.sort((a, b) => b.score - a.score);
+  return dedupeResults(scored.map((s) => s.item));
+}
+
 export async function searchCatalog(
   q: string,
   page = 1,
@@ -983,31 +1077,38 @@ export async function searchCatalog(
   const limit = 25;
   const offset = (Math.max(1, page) - 1) * limit;
 
-  const [artists, itunesResults, deezerResults, mbResults] = await Promise.all([
+  const [artists, deezerResults, itunesResults, mbResults] = await Promise.all([
     page === 1 ? searchDeezerArtists(q, 16) : Promise.resolve([]),
+    page === 1 ? searchDeezer(q, 25) : Promise.resolve([]),
     page === 1 ? searchItunes(q, 25) : Promise.resolve([]),
-    page === 1 ? searchDeezer(q, 20) : Promise.resolve([]),
     searchMusicBrainz(q, offset, 20),
   ]);
 
-  // Si el término coincide exactamente (o muy cerca) con el nombre de un artista principal (ej. "walls"),
-  // traemos también sus álbumes/EPs reales para mostrarlos arriba junto a los discos con ese título.
+  // Si el término coincide claramente con un artista principal popular (ej. "frank ocean", "walls", "radiohead"),
+  // añadimos sus 4 álbumes de estudio más populares para complementar los resultados por título.
   let artistBoostAlbums: MusicSearchResult[] = [];
   const cleanQ = norm(q);
   const topArtist = artists[0];
   if (
     page === 1 &&
     topArtist &&
+    (topArtist.fans || 0) >= 3000 &&
     (norm(topArtist.name) === cleanQ || norm(topArtist.name).startsWith(cleanQ))
   ) {
-    const discog = await fetchArtistAlbums(topArtist.id, topArtist.name);
-    artistBoostAlbums = discog.filter((a) => a.primaryType !== 'Single').slice(0, 10);
-    if (artistBoostAlbums.length === 0) artistBoostAlbums = discog.slice(0, 6);
+    artistBoostAlbums = await fetchDeezerTopAlbumsForArtist(topArtist.id, topArtist.name, 4);
   }
+
+  // Intercalar y puntuar por relevancia real (título exacto, título + artista, álbum de estudio) sin sepultar Deezer debajo de iTunes
+  const ranked = rankSearchResults(q, [
+    { items: deezerResults, weight: 24 },
+    { items: itunesResults, weight: 20 },
+    { items: artistBoostAlbums, weight: 18 },
+    { items: mbResults, weight: 12 },
+  ]);
 
   return {
     artists,
-    results: dedupeResults([...artistBoostAlbums, ...itunesResults, ...deezerResults, ...mbResults]),
+    results: ranked,
   };
 }
 

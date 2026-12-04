@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import * as api from '../../services/api';
 import Button from '../common/Button';
 import { FALLBACK_COVER } from '../../utils/helpers';
@@ -10,10 +10,18 @@ interface Props {
   subtitle?: string;
   canClear?: boolean;
   clearLabel?: string;
+  /** Álbumes ya escuchados/valorados por el usuario para sugerir primero y filtrar al instante. */
+  localAlbums?: SearchResult[];
   onSelect: (result: SearchResult) => Promise<void>;
   onClear?: () => Promise<void>;
   onClose: () => void;
 }
+
+const normTxt = (s: string) =>
+  s
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
 
 /** Modal reutilizable de búsqueda rápida de álbum para «Escuchando ahora» y «Top 5 favoritos». */
 export default function AlbumPickerModal({
@@ -22,6 +30,7 @@ export default function AlbumPickerModal({
   subtitle,
   canClear,
   clearLabel = 'Quitar actual',
+  localAlbums = [],
   onSelect,
   onClear,
   onClose,
@@ -48,15 +57,47 @@ export default function AlbumPickerModal({
       setSearching(true);
       api
         .searchAlbums(q)
-        .then((r) => alive && setMatches(r.slice(0, 12)))
+        .then((r) => alive && setMatches(r.slice(0, 24)))
         .catch(() => alive && setMatches([]))
         .finally(() => alive && setSearching(false));
-    }, q ? 300 : 0);
+    }, q ? 280 : 0);
     return () => {
       alive = false;
       window.clearTimeout(t);
     };
   }, [query]);
+
+  // Coincidencias instantáneas en los propios álbumes del usuario (por título, artista o ambos)
+  const localMatches = useMemo(() => {
+    if (!localAlbums.length) return [];
+    const q = query.trim();
+    if (!q) return localAlbums.slice(0, 8);
+    const words = normTxt(q)
+      .split(/\s+/)
+      .filter((w) => w.length >= 2);
+    if (!words.length) return [];
+    return localAlbums
+      .filter((a) => {
+        const hay = normTxt(`${a.title} ${a.artist}`);
+        return words.every((w) => hay.includes(w));
+      })
+      .slice(0, 8);
+  }, [localAlbums, query]);
+
+  // Fusionar coincidencias del diario primero + resultados del catálogo global sin duplicados
+  const combinedMatches = useMemo(() => {
+    const out: SearchResult[] = [];
+    const seen = new Set<string>();
+    const add = (m: SearchResult) => {
+      const k = `${normTxt(m.artist).replace(/[^a-z0-9]/g, '')}|${normTxt(m.title).replace(/[^a-z0-9]/g, '')}`;
+      if (!m.mbid || seen.has(k)) return;
+      seen.add(k);
+      out.push(m);
+    };
+    for (const m of localMatches) add(m);
+    for (const m of matches || []) add(m);
+    return out;
+  }, [localMatches, matches]);
 
   const pick = async (m: SearchResult) => {
     if (busyMbid || clearing) return;
@@ -101,18 +142,18 @@ export default function AlbumPickerModal({
           type="search"
           className="input"
           autoFocus
-          placeholder="Busca un álbum o artista (ej: Walls, Radiohead, Rosalía…)"
+          placeholder="Busca por nombre de álbum o artista (ej: Blonde, Frank Ocean, OK Computer…)"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
 
         {error && <p className="error">{error}</p>}
 
-        {searching && !matches ? (
+        {searching && combinedMatches.length === 0 ? (
           <div className="skeleton skeleton--row" />
-        ) : matches && matches.length > 0 ? (
-          <div className="match-list">
-            {matches.map((m) => (
+        ) : combinedMatches.length > 0 ? (
+          <div className={`match-list ${searching ? 'is-loading' : ''}`}>
+            {combinedMatches.map((m) => (
               <button
                 key={m.mbid}
                 type="button"

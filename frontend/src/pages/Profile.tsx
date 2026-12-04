@@ -1287,7 +1287,17 @@ export default function Profile() {
         <AlbumPickerModal
           eyebrow="TOP 5 FAVORITOS"
           title={`Elegir álbum favorito #${editingFavSlot}`}
-          subtitle="Selecciona uno de tus 5 discos favoritos de todos los tiempos para mostrarlo en tu perfil."
+          subtitle="Busca por nombre del álbum o artista, o elige directamente entre tus discos escuchados."
+          localAlbums={[...uniqueAlbums]
+            .sort((a, b) => (b.rating ?? -1) - (a.rating ?? -1))
+            .map((e) => ({
+              mbid: e.album.mbid,
+              title: e.album.title,
+              artist: e.album.artist,
+              releaseDate: e.album.releaseDate,
+              primaryType: e.album.primaryType,
+              coverImage: e.album.coverImage || '',
+            }))}
           canClear={manualFavorites.some((f) => f.position === editingFavSlot)}
           clearLabel="Vaciar este puesto"
           onSelect={async (m) => {

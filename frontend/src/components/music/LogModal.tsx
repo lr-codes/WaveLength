@@ -102,7 +102,7 @@ export default function LogModal({ target: initialTarget, onClose, onSaved }: Pr
       setSearching(true);
       api
         .searchAlbums(q)
-        .then((r) => setMatches(r.slice(0, 8)))
+        .then((r) => setMatches(r.slice(0, 16)))
         .catch(() => setMatches([]))
         .finally(() => setSearching(false));
     }, q ? 300 : 0);
