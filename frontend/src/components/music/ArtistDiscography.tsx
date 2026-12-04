@@ -26,8 +26,9 @@ interface GroupDef {
 interface Props {
   artist: ArtistSearchResult;
   albums: SearchResult[] | null;
-  backLabel: string;
-  onBack: () => void;
+  backLabel?: string;
+  onBack?: () => void;
+  hideHeader?: boolean;
 }
 
 function formatFans(n?: number): string {
@@ -129,7 +130,13 @@ function sortReleases(items: SearchResult[], sortBy: DiscographySort): SearchRes
   return list.sort((a, b) => a.title.localeCompare(b.title, 'es'));
 }
 
-export default function ArtistDiscography({ artist, albums, backLabel, onBack }: Props) {
+export default function ArtistDiscography({
+  artist,
+  albums,
+  backLabel = 'Volver',
+  onBack,
+  hideHeader = false,
+}: Props) {
   const { user } = useAuth();
   const [sorts, setSorts] = useState<Record<GroupKey, DiscographySort>>({
     albums: 'date_asc',
@@ -163,26 +170,30 @@ export default function ArtistDiscography({ artist, albums, backLabel, onBack }:
 
   return (
     <section className="section artist-discog">
-      <div className="section__head">
-        <div className="artist-selected-head">
-          <img
-            src={artist.image || FALLBACK_COVER}
-            alt={artist.name}
-            className="artist-selected-head__img"
-            onError={(e) => {
-              e.currentTarget.src = FALLBACK_COVER;
-            }}
-          />
-          <div>
-            <span className="section__label">DISCOGRAFÍA DEL ARTISTA</span>
-            <h2>{artist.name}</h2>
-            {artist.fans ? <p className="muted small">{formatFans(artist.fans)}</p> : null}
+      {!hideHeader && (
+        <div className="section__head">
+          <div className="artist-selected-head">
+            <img
+              src={artist.image || FALLBACK_COVER}
+              alt={artist.name}
+              className="artist-selected-head__img"
+              onError={(e) => {
+                e.currentTarget.src = FALLBACK_COVER;
+              }}
+            />
+            <div>
+              <span className="section__label">DISCOGRAFÍA DEL ARTISTA</span>
+              <h2>{artist.name}</h2>
+              {artist.fans ? <p className="muted small">{formatFans(artist.fans)}</p> : null}
+            </div>
           </div>
+          {onBack && (
+            <button type="button" className="btn btn--ghost btn--sm" onClick={onBack}>
+              ← {backLabel}
+            </button>
+          )}
         </div>
-        <button type="button" className="btn btn--ghost btn--sm" onClick={onBack}>
-          ← {backLabel}
-        </button>
-      </div>
+      )}
 
       {albums === null ? (
         <SkeletonGrid />

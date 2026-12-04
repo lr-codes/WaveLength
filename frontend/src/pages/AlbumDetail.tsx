@@ -235,7 +235,14 @@ export default function AlbumDetail() {
               {album.secondaryTypes?.length ? ` · ${album.secondaryTypes.join(', ')}` : ''}
             </p>
             <h1>{album.title}</h1>
-            <p className="album-hero__artist">{album.artist}</p>
+            <p className="album-hero__artist">
+              <Link
+                to={`/artist/name/${encodeURIComponent(album.artist)}`}
+                className="album-hero__artist-link"
+              >
+                {album.artist}
+              </Link>
+            </p>
             <p className="muted">
               {album.releaseDate && formatDate(album.releaseDate)}
               {album.tracks?.length ? ` · ${album.tracks.length} pistas` : ''}
@@ -309,11 +316,9 @@ export default function AlbumDetail() {
               <RatingDistribution distribution={distribution} height={70} />
             )}
 
-            {album.externalRating != null && (album.externalRatingCount || 0) > 0 ? (
-              <div className="rating-card__ext">
-                <p className="eyebrow">
-                  Referencia · {album.externalRatingSource || 'MusicBrainz'}
-                </p>
+            <div className="rating-card__ext">
+              <p className="eyebrow">Nota media general</p>
+              {album.externalRating != null && (album.externalRatingCount || 0) > 0 ? (
                 <div className="rating-card__ext-row">
                   <span className="rating-card__ext-num">{album.externalRating.toFixed(1)}</span>
                   <div>
@@ -324,13 +329,15 @@ export default function AlbumDetail() {
                     </small>
                   </div>
                 </div>
-              </div>
-            ) : tracksLoading ? (
-              <div className="rating-card__ext">
-                <p className="eyebrow">Referencia · MusicBrainz</p>
-                <span className="muted small">Consultando nota externa…</span>
-              </div>
-            ) : null}
+              ) : tracksLoading ? (
+                <span className="muted small">Consultando nota general…</span>
+              ) : (
+                <div className="rating-card__ext-row">
+                  <span className="rating-card__ext-num muted">–</span>
+                  <small className="muted">Sin votos generales registrados</small>
+                </div>
+              )}
+            </div>
 
             {user && me && (
               <div className="rating-card__mine">

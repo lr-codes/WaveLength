@@ -1,15 +1,15 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { qs, route } from './_lib/http.js';
-import { fetchArtistAlbums, fetchLiveFeatured, searchCatalog, searchFastAlbums } from './_lib/music.js';
+import { fetchArtistProfile, fetchLiveFeatured, searchCatalog, searchFastAlbums } from './_lib/music.js';
 
 export default route(async (req: VercelRequest, res: VercelResponse) => {
   const artistId = qs(req.query.artistId).trim();
   const artistName = qs(req.query.artistName).trim();
 
-  if (artistId) {
-    const results = await fetchArtistAlbums(artistId, artistName);
+  if (artistId || artistName) {
+    const { artist, results } = await fetchArtistProfile(artistId, artistName);
     res.setHeader('Cache-Control', 'public, s-maxage=600, stale-while-revalidate=1800');
-    return res.status(200).json({ results, artists: [] });
+    return res.status(200).json({ artist, results, artists: [] });
   }
 
   const q = qs(req.query.q).trim();

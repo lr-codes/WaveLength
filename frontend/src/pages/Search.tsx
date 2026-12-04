@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import * as api from '../services/api';
 import AlbumCard from '../components/music/AlbumCard';
-import ArtistDiscography from '../components/music/ArtistDiscography';
 import { EmptyState, SkeletonGrid } from '../components/common/Skeleton';
 import { FALLBACK_COVER } from '../utils/helpers';
 import type { ArtistSearchResult, SearchResult } from '../types';
@@ -35,6 +34,7 @@ function formatFans(n?: number): string {
 
 export default function Search() {
   const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
   const initialGenre = params.get('genre') || '';
   const initialQ = params.get('q') || initialGenre;
   const [q, setQ] = useState(initialQ);
@@ -45,8 +45,6 @@ export default function Search() {
   const [activeGenre, setActiveGenre] = useState<{ label: string } | null>(null);
   const [artists, setArtists] = useState<ArtistSearchResult[]>([]);
   const [results, setResults] = useState<SearchResult[] | null>(null);
-  const [selectedArtist, setSelectedArtist] = useState<ArtistSearchResult | null>(null);
-  const [artistAlbums, setArtistAlbums] = useState<SearchResult[] | null>(null);
 
   const [trending, setTrending] = useState<SearchResult[] | null>(null);
   const [loading, setLoading] = useState(false);
@@ -72,8 +70,6 @@ export default function Search() {
   useEffect(() => {
     document.title = q ? `«${q}» · Buscar · Wavelength` : 'Buscar · Wavelength';
     const term = q.trim();
-    setSelectedArtist(null);
-    setArtistAlbums(null);
     setShowAllArtistsInAll(false);
 
     if (term.length < 2) {
@@ -112,17 +108,10 @@ export default function Search() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q, forceGenre]);
 
-  const openArtistDiscography = async (artist: ArtistSearchResult) => {
-    setSelectedArtist(artist);
-    setArtistAlbums(null);
-    setError('');
-    try {
-      const discs = await api.getArtistDiscography(artist.id, artist.name);
-      setArtistAlbums(discs);
-    } catch (err) {
-      setError(api.errorMessage(err, 'No se pudo cargar la discografía del artista'));
-      setArtistAlbums([]);
-    }
+  const openArtistProfile = (artist: ArtistSearchResult) => {
+    navigate(`/artist/${encodeURIComponent(artist.id)}`, {
+      state: { artist },
+    });
   };
 
   const selectGenrePill = (genreName: string) => {
@@ -175,17 +164,7 @@ export default function Search() {
 
       {error && <p className="error">{error}</p>}
 
-      {selectedArtist ? (
-        <ArtistDiscography
-          artist={selectedArtist}
-          albums={artistAlbums}
-          backLabel={`Volver a «${activeGenre?.label || q}»`}
-          onBack={() => {
-            setSelectedArtist(null);
-            setArtistAlbums(null);
-          }}
-        />
-      ) : showingSearch ? (
+      {showingSearch ? (
         <>
           <div className="search-tabs" role="tablist">
             {(
@@ -242,7 +221,7 @@ export default function Search() {
                         key={a.id}
                         type="button"
                         className="artist-card"
-                        onClick={() => openArtistDiscography(a)}
+                        onClick={() => openArtistProfile(a)}
                       >
                         <img
                           src={a.image || FALLBACK_COVER}
@@ -257,7 +236,7 @@ export default function Search() {
                           {a.name}
                         </strong>
                         <span className="artist-card__meta">
-                          {formatFans(a.fans) || 'Ver discografía'}
+                          {formatFans(a.fans) || 'Ver perfil'}
                         </span>
                       </button>
                     ))}

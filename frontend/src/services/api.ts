@@ -718,29 +718,21 @@ function normAlbumKey(title: string): string {
     .replace(/[^a-z0-9]/g, '');
 }
 
-export async function getArtistDiscography(artistId: string, artistName = ''): Promise<SearchResult[]> {
-  const res = await http.get<{ results: SearchResult[] }>('/search', {
-    params: { artistId, artistName },
-  });
-  const list: SearchResult[] = Array.isArray(res.data?.results) ? res.data.results : [];
+async function enrichDiscographyWithRatings(
+  list: SearchResult[],
+  artistName: string
+): Promise<SearchResult[]> {
   if (!list.length || !isSupabaseConfigured()) return list;
 
-  // Enriquecer con nota media comunitaria y nota personal (por mbid o por título normalizado del artista)
+  // Enriquecer con nota media comunitaria, nota general cacheada y nota personal (por mbid o por título normalizado del artista)
   try {
     const resolvedArtist = artistName || list[0]?.artist || '';
     const mbids = list.map((a) => a.mbid);
 
     const [byMbidRes, byArtistRes, authRes] = await Promise.all([
-      supabase
-        .from('albums')
-        .select('*')
-        .in('mbid', mbids),
+      supabase.from('albums').select('*').in('mbid', mbids),
       resolvedArtist
-        ? supabase
-            .from('albums')
-            .select('*')
-            .ilike('artist', resolvedArtist)
-            .limit(200)
+        ? supabase.from('albums').select('*').ilike('artist', resolvedArtist).limit(200)
         : Promise.resolve({ data: [] as any[] }),
       supabase.auth.getUser(),
     ]);
@@ -807,6 +799,24 @@ export async function getArtistDiscography(artistId: string, artistName = ''): P
   } catch {
     return list;
   }
+}
+
+export async function getArtistProfile(params: {
+  artistId?: string;
+  artistName?: string;
+}): Promise<{ artist: ArtistSearchResult | null; results: SearchResult[] }> {
+  const res = await http.get<{ artist?: ArtistSearchResult | null; results: SearchResult[] }>('/search', {
+    params,
+  });
+  const artist = res.data?.artist || null;
+  const rawList: SearchResult[] = Array.isArray(res.data?.results) ? res.data.results : [];
+  const results = await enrichDiscographyWithRatings(rawList, artist?.name || params.artistName || '');
+  return { artist, results };
+}
+
+export async function getArtistDiscography(artistId: string, artistName = ''): Promise<SearchResult[]> {
+  const { results } = await getArtistProfile({ artistId, artistName });
+  return results;
 }
 
 export async function searchAlbums(q: string, page = 1): Promise<SearchResult[]> {
