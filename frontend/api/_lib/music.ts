@@ -142,7 +142,7 @@ export async function searchDeezerArtists(q: string, limit = 10): Promise<Artist
       seenExact.add(k);
       out.push(art);
     }
-    return out.slice(0, 8);
+    return out.slice(0, 14);
   } catch {
     return [];
   }
@@ -253,15 +253,413 @@ export async function searchFastAlbums(q: string): Promise<MusicSearchResult[]> 
   return dedupeResults([...itunesResults, ...deezerResults]);
 }
 
+// =====================================================================
+// Búsqueda real por GÉNERO (Deezer Genre/Chart + MusicBrainz Tags)
+// =====================================================================
+
+export interface GenreSpec {
+  label: string;
+  mbTag: string;
+  deezerId?: number;
+  /** Cuando es un subgénero más específico que el ID general de Deezer (ej. trap vs hip-hop), priorizar MB + hidratación */
+  isSubgenre?: boolean;
+}
+
+const GENRE_ENTRIES: { keys: string[]; spec: GenreSpec }[] = [
+  {
+    keys: ['hip hop', 'hip-hop', 'hiphop', 'rap', 'rap hip hop', 'hip hop rap'],
+    spec: { label: 'Hip-Hop', mbTag: 'hip hop', deezerId: 116 },
+  },
+  {
+    keys: ['trap', 'drill', 'boom bap', 'gangsta rap', 'conscious hip hop'],
+    spec: { label: 'Trap / Hip-Hop', mbTag: 'trap', deezerId: 116, isSubgenre: true },
+  },
+  {
+    keys: ['rock', 'rock and roll', 'rock n roll', 'classic rock', 'hard rock'],
+    spec: { label: 'Rock', mbTag: 'rock', deezerId: 152 },
+  },
+  {
+    keys: ['electronic', 'electronica', 'electrónica', 'electro', 'edm'],
+    spec: { label: 'Electrónica', mbTag: 'electronic', deezerId: 106 },
+  },
+  {
+    keys: ['house', 'deep house', 'tech house'],
+    spec: { label: 'House', mbTag: 'house', deezerId: 106, isSubgenre: true },
+  },
+  {
+    keys: ['techno', 'minimal techno', 'detroit techno'],
+    spec: { label: 'Techno', mbTag: 'techno', deezerId: 106, isSubgenre: true },
+  },
+  {
+    keys: ['idm', 'synthwave', 'drum and bass', 'dnb', 'dubstep', 'breakbeat'],
+    spec: { label: 'Electrónica', mbTag: 'idm', deezerId: 106, isSubgenre: true },
+  },
+  {
+    keys: ['pop', 'pop music'],
+    spec: { label: 'Pop', mbTag: 'pop', deezerId: 132 },
+  },
+  {
+    keys: ['synthpop', 'synth-pop', 'electropop', 'art pop', 'hyperpop', 'chamber pop'],
+    spec: { label: 'Pop alternativo', mbTag: 'synthpop', deezerId: 132, isSubgenre: true },
+  },
+  {
+    keys: ['indie', 'indie rock', 'indie pop', 'alternative', 'alternativo', 'alternative rock', 'rock alternativo'],
+    spec: { label: 'Indie / Alternativo', mbTag: 'indie rock', deezerId: 85 },
+  },
+  {
+    keys: ['post-punk', 'post punk', 'postpunk', 'gothic rock', 'darkwave', 'coldwave', 'new wave'],
+    spec: { label: 'Post-Punk', mbTag: 'post-punk', isSubgenre: true },
+  },
+  {
+    keys: ['shoegaze', 'dream pop', 'dreampop', 'noise pop'],
+    spec: { label: 'Shoegaze', mbTag: 'shoegaze', isSubgenre: true },
+  },
+  {
+    keys: ['punk', 'punk rock', 'pop punk', 'hardcore punk', 'hardcore', 'emo'],
+    spec: { label: 'Punk', mbTag: 'punk', isSubgenre: true },
+  },
+  {
+    keys: ['grunge'],
+    spec: { label: 'Grunge', mbTag: 'grunge', isSubgenre: true },
+  },
+  {
+    keys: ['psychedelic', 'psychedelic rock', 'psicodelico', 'psicodélico', 'psych rock'],
+    spec: { label: 'Rock Psicodélico', mbTag: 'psychedelic rock', isSubgenre: true },
+  },
+  {
+    keys: ['progressive rock', 'prog rock', 'prog', 'post-rock', 'post rock', 'math rock'],
+    spec: { label: 'Rock Progresivo / Post-Rock', mbTag: 'progressive rock', isSubgenre: true },
+  },
+  {
+    keys: ['jazz', 'bebop', 'jazz fusion', 'nu jazz', 'cool jazz', 'modal jazz'],
+    spec: { label: 'Jazz', mbTag: 'jazz', deezerId: 129 },
+  },
+  {
+    keys: ['metal', 'heavy metal', 'thrash metal', 'death metal', 'black metal', 'doom metal', 'nu metal', 'metalcore'],
+    spec: { label: 'Metal', mbTag: 'metal', deezerId: 464 },
+  },
+  {
+    keys: ['soul', 'funk', 'soul & funk', 'soul funk', 'motown', 'neo soul', 'neo-soul'],
+    spec: { label: 'Soul & Funk', mbTag: 'soul', deezerId: 169 },
+  },
+  {
+    keys: ['r&b', 'rnb', 'r and b', 'contemporary r&b', 'rhythm and blues'],
+    spec: { label: 'R&B', mbTag: 'r&b', deezerId: 165 },
+  },
+  {
+    keys: ['reggaeton', 'regueton', 'reguetón', 'latino', 'latin', 'latin music', 'urbano', 'musica latina', 'música latina'],
+    spec: { label: 'Latino / Urbano', mbTag: 'reggaeton', deezerId: 197 },
+  },
+  {
+    keys: ['reggae', 'dub', 'ska', 'dancehall'],
+    spec: { label: 'Reggae', mbTag: 'reggae', deezerId: 144 },
+  },
+  {
+    keys: ['folk', 'indie folk', 'singer-songwriter', 'cantautor', 'acustico', 'acústico'],
+    spec: { label: 'Folk', mbTag: 'folk', deezerId: 466 },
+  },
+  {
+    keys: ['blues', 'electric blues', 'delta blues'],
+    spec: { label: 'Blues', mbTag: 'blues', deezerId: 153 },
+  },
+  {
+    keys: ['country', 'americana', 'alt-country'],
+    spec: { label: 'Country', mbTag: 'country', deezerId: 84 },
+  },
+  {
+    keys: ['classical', 'clasica', 'clásica', 'musica clasica', 'música clásica', 'orchestral'],
+    spec: { label: 'Clásica', mbTag: 'classical', deezerId: 98 },
+  },
+  {
+    keys: ['dance', 'disco', 'nu-disco'],
+    spec: { label: 'Dance / Disco', mbTag: 'dance', deezerId: 113 },
+  },
+  {
+    keys: ['ambient', 'lo-fi', 'lofi', 'downtempo', 'trip-hop', 'trip hop', 'chillout'],
+    spec: { label: 'Ambient / Trip-Hop', mbTag: 'ambient', isSubgenre: true },
+  },
+  {
+    keys: ['soundtrack', 'bso', 'banda sonora', 'bandas sonoras', 'ost', 'score'],
+    spec: { label: 'Bandas Sonoras', mbTag: 'soundtrack', deezerId: 173 },
+  },
+  {
+    keys: ['k-pop', 'kpop', 'j-pop', 'jpop', 'pop asiatico', 'asian pop'],
+    spec: { label: 'K-Pop / Pop Asiático', mbTag: 'k-pop', deezerId: 16 },
+  },
+  {
+    keys: ['flamenco', 'salsa', 'bossa nova', 'afrobeat', 'afrobeats', 'cumbia', 'bachata', 'tango'],
+    spec: { label: 'Músicas del Mundo', mbTag: 'flamenco', isSubgenre: true },
+  },
+];
+
+const cleanGenreKey = (s: string) =>
+  s
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[-_/]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+export function resolveGenreQuery(q: string, forceGenre = false): GenreSpec | null {
+  const clean = cleanGenreKey(q);
+  if (!clean) return null;
+
+  for (const entry of GENRE_ENTRIES) {
+    for (const k of entry.keys) {
+      if (cleanGenreKey(k) === clean) {
+        // Si el usuario buscó un subgénero concreto dentro de una lista (ej. "dream pop", "grunge", "salsa", "trap"),
+        // conservamos el tag exacto que escribió para que MusicBrainz devuelva exactamente ese subgénero.
+        const useExactSubTag = entry.spec.isSubgenre && clean !== cleanGenreKey(entry.spec.mbTag);
+        return {
+          ...entry.spec,
+          label: useExactSubTag
+            ? q.trim().replace(/\b\w/g, (c) => c.toUpperCase())
+            : entry.spec.label,
+          mbTag: useExactSubTag ? q.trim().toLowerCase() : entry.spec.mbTag,
+        };
+      }
+    }
+  }
+
+  if (forceGenre) {
+    return {
+      label: q.trim().replace(/\b\w/g, (c) => c.toUpperCase()),
+      mbTag: q.trim().toLowerCase(),
+      isSubgenre: true,
+    };
+  }
+  return null;
+}
+
+const isGenericCompilationArtist = (artist: string) => {
+  const n = norm(artist);
+  return n === 'variousartists' || n === 'variosartistas' || n === 'various' || n === 'unknownartist';
+};
+
+async function fetchDeezerTopAlbumsForArtist(
+  artistId: string,
+  artistName: string,
+  take = 3
+): Promise<MusicSearchResult[]> {
+  const id = artistId.replace(/^deezer-artist-/, '');
+  try {
+    const data = await fetchJson(
+      `https://api.deezer.com/artist/${encodeURIComponent(id)}/albums?limit=16`,
+      {},
+      3000
+    );
+    const items = (data.data || [])
+      .filter((a: any) => a.id && a.title && String(a.record_type || '').toLowerCase() === 'album')
+      .sort((a: any, b: any) => (Number(b.fans) || 0) - (Number(a.fans) || 0))
+      .slice(0, take);
+
+    return items.map((item: any) => ({
+      mbid: `deezer-${item.id}`,
+      title: item.title,
+      artist: artistName,
+      releaseDate: item.release_date || undefined,
+      primaryType: 'Album',
+      coverImage: item.cover_xl || item.cover_big || item.cover_medium || '',
+      fans: typeof item.fans === 'number' ? item.fans : undefined,
+    }));
+  } catch {
+    return [];
+  }
+}
+
+async function fetchMusicBrainzGenreAlbums(tag: string, limit = 35): Promise<MusicSearchResult[]> {
+  try {
+    const query = `tag:"${tag.replace(/"/g, '')}" AND primarytype:Album`;
+    const data = await fetchJson(
+      `${MB_BASE}/release-group?query=${encodeURIComponent(query)}&limit=${limit}&fmt=json`,
+      { 'User-Agent': USER_AGENT },
+      5500
+    );
+    return (data['release-groups'] || [])
+      .filter((rg: any) => rg.id && rg.title)
+      .map((rg: any) => ({
+        mbid: rg.id,
+        title: rg.title,
+        artist: artistCredit(rg['artist-credit']) || 'Artista desconocido',
+        releaseDate: rg['first-release-date'] || undefined,
+        primaryType: rg['primary-type'] || 'Album',
+        coverImage: mbCoverUrl(rg.id, 250),
+      }))
+      .filter((a: MusicSearchResult) => !isGenericCompilationArtist(a.artist));
+  } catch {
+    return [];
+  }
+}
+
+async function fetchMusicBrainzGenreArtists(tag: string, limit = 26): Promise<string[]> {
+  try {
+    const query = `tag:"${tag.replace(/"/g, '')}"`;
+    const data = await fetchJson(
+      `${MB_BASE}/artist?query=${encodeURIComponent(query)}&limit=${limit}&fmt=json`,
+      { 'User-Agent': USER_AGENT },
+      5500
+    );
+    const seen = new Set<string>();
+    const names: string[] = [];
+    for (const a of data.artists || []) {
+      const name = String(a.name || '').trim();
+      const k = norm(name);
+      if (!name || !k || seen.has(k) || isGenericCompilationArtist(name)) continue;
+      seen.add(k);
+      names.push(name);
+    }
+    return names;
+  } catch {
+    return [];
+  }
+}
+
+async function hydrateArtistsOnDeezer(names: string[], maxCount = 24): Promise<ArtistSearchResult[]> {
+  const target = names.slice(0, maxCount);
+  const out: ArtistSearchResult[] = [];
+  const seen = new Set<string>();
+  const batchSize = 8;
+
+  for (let i = 0; i < target.length; i += batchSize) {
+    const slice = target.slice(i, i + batchSize);
+    const resolved = await Promise.all(
+      slice.map(async (name) => {
+        try {
+          const data = await fetchJson(
+            `https://api.deezer.com/search/artist?q=${encodeURIComponent(name)}&limit=3`,
+            {},
+            2600
+          );
+          const list: any[] = data.data || [];
+          const clean = norm(name);
+          const match = list.find((a) => norm(String(a.name || '')) === clean) || list[0];
+          if (!match?.id || !match?.name) return null;
+          return {
+            id: `deezer-artist-${match.id}`,
+            name: match.name as string,
+            image: (match.picture_big || match.picture_medium || match.picture || '') as string,
+            fans: typeof match.nb_fan === 'number' ? match.nb_fan : undefined,
+          } satisfies ArtistSearchResult;
+        } catch {
+          return null;
+        }
+      })
+    );
+
+    for (const art of resolved) {
+      if (!art) continue;
+      const k = norm(art.name);
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push(art);
+    }
+  }
+
+  return out.sort((a, b) => (b.fans || 0) - (a.fans || 0));
+}
+
+export async function searchByGenre(
+  spec: GenreSpec
+): Promise<{ artists: ArtistSearchResult[]; results: MusicSearchResult[]; genre: { label: string } }> {
+  const allowCompilations = spec.mbTag === 'soundtrack';
+
+  // Caso 1: Género principal con ID oficial en Deezer (Hip-Hop, Rock, Pop, Electronic, Indie, Jazz, Metal, Soul, R&B, Latino…)
+  if (spec.deezerId && !spec.isSubgenre) {
+    const [chartArtistsRes, genreArtistsRes, chartAlbumsRes, mbAlbums] = await Promise.all([
+      fetchJson(`https://api.deezer.com/chart/${spec.deezerId}/artists?limit=40`, {}, 4500).catch(() => ({ data: [] })),
+      fetchJson(`https://api.deezer.com/genre/${spec.deezerId}/artists?limit=40`, {}, 4500).catch(() => ({ data: [] })),
+      fetchJson(`https://api.deezer.com/chart/${spec.deezerId}/albums?limit=50`, {}, 4500).catch(() => ({ data: [] })),
+      fetchMusicBrainzGenreAlbums(spec.mbTag, 30),
+    ]);
+
+    // Combinar y deduplicar artistas del género (hasta 32 artistas reales con foto HD)
+    const artistMap = new Map<string, ArtistSearchResult>();
+    const rawArtists = [...(chartArtistsRes.data || []), ...(genreArtistsRes.data || [])];
+    for (const a of rawArtists) {
+      if (!a?.id || !a?.name || isGenericCompilationArtist(a.name)) continue;
+      const k = norm(String(a.name));
+      if (!k) continue;
+      const prev = artistMap.get(k);
+      const fans = typeof a.nb_fan === 'number' ? a.nb_fan : prev?.fans;
+      if (!prev || (fans || 0) > (prev.fans || 0)) {
+        artistMap.set(k, {
+          id: `deezer-artist-${a.id}`,
+          name: a.name,
+          image: a.picture_big || a.picture_medium || a.picture || prev?.image || '',
+          fans,
+          genre: spec.label,
+        });
+      }
+    }
+    const artists = [...artistMap.values()].slice(0, 32);
+
+    // Álbumes del chart oficial del género en Deezer
+    const deezerAlbums: MusicSearchResult[] = (chartAlbumsRes.data || [])
+      .filter((item: any) => item.id && item.title && item.artist?.name)
+      .filter((item: any) => allowCompilations || !isGenericCompilationArtist(item.artist.name))
+      .map((item: any) => ({
+        mbid: `deezer-${item.id}`,
+        title: item.title,
+        artist: item.artist.name,
+        releaseDate: item.release_date || undefined,
+        primaryType: mapDeezerRecordType(item.record_type),
+        coverImage: item.cover_xl || item.cover_big || item.cover_medium || '',
+        fans: typeof item.fans === 'number' ? item.fans : undefined,
+      }));
+
+    // Complementar con los discos de estudio más populares de los 8 principales artistas del género
+    const topArtistAlbumsNested = await Promise.all(
+      artists.slice(0, 8).map((art) => fetchDeezerTopAlbumsForArtist(art.id, art.name, 3))
+    );
+    const artistAlbums = topArtistAlbumsNested.flat();
+
+    const results = dedupeResults([...deezerAlbums, ...artistAlbums, ...mbAlbums]).slice(0, 60);
+    return { artists, results, genre: { label: spec.label } };
+  }
+
+  // Caso 2: Subgénero específico (Shoegaze, Post-Punk, Punk, Grunge, Trap, House, Techno, Ambient, Dream Pop…)
+  const [mbArtistNames, mbAlbums] = await Promise.all([
+    fetchMusicBrainzGenreArtists(spec.mbTag, 28),
+    fetchMusicBrainzGenreAlbums(spec.mbTag, 36),
+  ]);
+
+  // Extraer también artistas de los álbumes de MusicBrainz por si hay huecos
+  const albumArtistNames = mbAlbums.map((a) => a.artist);
+  const candidateNames = Array.from(new Set([...mbArtistNames, ...albumArtistNames])).slice(0, 26);
+
+  const artists = (await hydrateArtistsOnDeezer(candidateNames, 24)).map((a) => ({
+    ...a,
+    genre: spec.label,
+  }));
+
+  // Traer los mejores álbumes de estudio de los 8 artistas principales del subgénero (portadas HD de Deezer)
+  const topArtistAlbumsNested = await Promise.all(
+    artists.slice(0, 8).map((art) => fetchDeezerTopAlbumsForArtist(art.id, art.name, 3))
+  );
+  const deezerSubAlbums = topArtistAlbumsNested.flat();
+
+  const results = dedupeResults([...deezerSubAlbums, ...mbAlbums]).slice(0, 56);
+  return { artists, results, genre: { label: spec.label } };
+}
+
 export async function searchCatalog(
   q: string,
-  page = 1
-): Promise<{ artists: ArtistSearchResult[]; results: MusicSearchResult[] }> {
+  page = 1,
+  forceGenre = false
+): Promise<{ artists: ArtistSearchResult[]; results: MusicSearchResult[]; genre?: { label: string } }> {
+  // Si el usuario busca un género (ej. "hip hop", "rock", "shoegaze") o pulsa una pill de género,
+  // devolvemos artistas reales y álbumes reales de ese género.
+  const genreSpec = resolveGenreQuery(q, forceGenre);
+  if (genreSpec) {
+    return searchByGenre(genreSpec);
+  }
+
   const limit = 25;
   const offset = (Math.max(1, page) - 1) * limit;
 
   const [artists, itunesResults, deezerResults, mbResults] = await Promise.all([
-    page === 1 ? searchDeezerArtists(q, 10) : Promise.resolve([]),
+    page === 1 ? searchDeezerArtists(q, 16) : Promise.resolve([]),
     page === 1 ? searchItunes(q, 25) : Promise.resolve([]),
     page === 1 ? searchDeezer(q, 20) : Promise.resolve([]),
     searchMusicBrainz(q, offset, 20),

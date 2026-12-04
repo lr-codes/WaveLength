@@ -4425,3 +4425,15 @@ button, input, textarea, select {
   line-height: 1;
   font-variant-numeric: tabular-nums;
 }
+
+.genre-pill--active {
+  background-color: var(--rym-blue);
+  border-color: var(--rym-blue);
+  color: #ffffff;
+}
+
+.genre-pill--active:hover {
+  background-color: var(--rym-blue-hover);
+  border-color: var(--rym-blue-hover);
+  color: #ffffff;
+}

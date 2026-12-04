@@ -685,22 +685,28 @@ export async function getUserProfile(username: string): Promise<{ user: User; st
 // =====================================================================
 export async function searchCatalog(
   q: string,
-  page = 1
-): Promise<{ artists: ArtistSearchResult[]; results: SearchResult[] }> {
+  page = 1,
+  forceGenre = false
+): Promise<{ artists: ArtistSearchResult[]; results: SearchResult[]; genre?: { label: string } | null }> {
   try {
-    const res = await http.get<{ artists?: ArtistSearchResult[]; results: SearchResult[] }>('/search', {
-      params: { q, page },
+    const res = await http.get<{
+      artists?: ArtistSearchResult[];
+      results: SearchResult[];
+      genre?: { label: string } | null;
+    }>('/search', {
+      params: forceGenre ? { genre: q, page } : { q, page },
     });
     if (Array.isArray(res.data?.results)) {
       return {
         artists: Array.isArray(res.data.artists) ? res.data.artists : [],
         results: res.data.results,
+        genre: res.data.genre || null,
       };
     }
   } catch {
     // Fallback a iTunes directo si no hay proxy /api en desarrollo local
   }
-  return { artists: [], results: await directItunesSearch(q) };
+  return { artists: [], results: await directItunesSearch(q), genre: null };
 }
 
 function normAlbumKey(title: string): string {

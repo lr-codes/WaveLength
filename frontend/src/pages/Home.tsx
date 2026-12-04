@@ -120,7 +120,7 @@ export default function Home() {
           <span className="genre-nav__title">EXPLORAR GÉNEROS:</span>
           <div className="genre-nav__list">
             {GENRES.map((g) => (
-              <Link key={g} to={`/search?q=${encodeURIComponent(g)}`} className="genre-pill">
+              <Link key={g} to={`/search?genre=${encodeURIComponent(g)}`} className="genre-pill">
                 {g}
               </Link>
             ))}

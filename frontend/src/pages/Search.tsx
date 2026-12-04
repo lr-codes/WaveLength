@@ -9,6 +9,23 @@ import type { ArtistSearchResult, SearchResult } from '../types';
 
 type SearchTab = 'all' | 'artists' | 'albums';
 
+const QUICK_GENRES = [
+  'Hip Hop',
+  'Rock',
+  'Pop',
+  'Electronic',
+  'Indie',
+  'R&B',
+  'Soul',
+  'Jazz',
+  'Metal',
+  'Post-Punk',
+  'Shoegaze',
+  'Punk',
+  'Latino',
+  'Folk',
+];
+
 function formatFans(n?: number): string {
   if (!n) return '';
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M fans`;
@@ -18,10 +35,14 @@ function formatFans(n?: number): string {
 
 export default function Search() {
   const [params, setParams] = useSearchParams();
-  const initial = params.get('q') || '';
-  const [q, setQ] = useState(initial);
+  const initialGenre = params.get('genre') || '';
+  const initialQ = params.get('q') || initialGenre;
+  const [q, setQ] = useState(initialQ);
+  const [forceGenre, setForceGenre] = useState(Boolean(initialGenre));
   const [tab, setTab] = useState<SearchTab>('all');
+  const [showAllArtistsInAll, setShowAllArtistsInAll] = useState(false);
 
+  const [activeGenre, setActiveGenre] = useState<{ label: string } | null>(null);
   const [artists, setArtists] = useState<ArtistSearchResult[]>([]);
   const [results, setResults] = useState<SearchResult[] | null>(null);
   const [selectedArtist, setSelectedArtist] = useState<ArtistSearchResult | null>(null);
@@ -32,8 +53,9 @@ export default function Search() {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    setQ(initial);
-  }, [initial]);
+    setQ(initialQ);
+    setForceGenre(Boolean(initialGenre));
+  }, [initialQ, initialGenre]);
 
   // Cargar tendencias en vivo al abrir Buscar sin texto
   useEffect(() => {
@@ -52,10 +74,12 @@ export default function Search() {
     const term = q.trim();
     setSelectedArtist(null);
     setArtistAlbums(null);
+    setShowAllArtistsInAll(false);
 
     if (term.length < 2) {
       setResults(null);
       setArtists([]);
+      setActiveGenre(null);
       setError('');
       return;
     }
@@ -64,24 +88,29 @@ export default function Search() {
     const t = window.setTimeout(() => {
       setLoading(true);
       setError('');
-      if (term !== initial) setParams({ q: term }, { replace: true });
+      if (forceGenre) {
+        if (term !== initialGenre) setParams({ genre: term }, { replace: true });
+      } else if (term !== initialQ) {
+        setParams({ q: term }, { replace: true });
+      }
       api
-        .searchCatalog(term)
+        .searchCatalog(term, 1, forceGenre)
         .then((res) => {
           if (!alive) return;
           setArtists(res.artists);
           setResults(res.results);
+          setActiveGenre(res.genre || null);
         })
         .catch((err) => alive && setError(api.errorMessage(err)))
         .finally(() => alive && setLoading(false));
-    }, 350);
+    }, forceGenre ? 0 : 350);
 
     return () => {
       alive = false;
       window.clearTimeout(t);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q]);
+  }, [q, forceGenre]);
 
   const openArtistDiscography = async (artist: ArtistSearchResult) => {
     setSelectedArtist(artist);
@@ -96,7 +125,16 @@ export default function Search() {
     }
   };
 
+  const selectGenrePill = (genreName: string) => {
+    setForceGenre(true);
+    setQ(genreName);
+    setTab('all');
+    setParams({ genre: genreName }, { replace: true });
+  };
+
   const showingSearch = q.trim().length >= 2;
+  const visibleArtists =
+    tab === 'artists' || showAllArtistsInAll ? artists : artists.slice(0, 12);
 
   return (
     <div className="container page">
@@ -106,10 +144,33 @@ export default function Search() {
           id="search-page-input"
           className="input input--xl"
           autoFocus
-          placeholder="Busca cualquier artista o álbum (ej: Walls, Radiohead, Brat)…"
+          placeholder="Busca artistas, álbumes o géneros (ej: Hip Hop, Radiohead, Shoegaze)…"
           value={q}
-          onChange={(e) => setQ(e.target.value)}
+          onChange={(e) => {
+            setForceGenre(false);
+            setQ(e.target.value);
+          }}
         />
+      </div>
+
+      {/* Acceso rápido por géneros */}
+      <div className="genre-nav" style={{ paddingTop: '0.75rem', paddingBottom: '0.25rem' }}>
+        <span className="genre-nav__title">GÉNEROS:</span>
+        <div className="genre-nav__list">
+          {QUICK_GENRES.map((g) => {
+            const isSelected = q.trim().toLowerCase() === g.toLowerCase();
+            return (
+              <button
+                key={g}
+                type="button"
+                className={`genre-pill ${isSelected ? 'genre-pill--active' : ''}`}
+                onClick={() => selectGenrePill(g)}
+              >
+                {g}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {error && <p className="error">{error}</p>}
@@ -118,7 +179,7 @@ export default function Search() {
         <ArtistDiscography
           artist={selectedArtist}
           albums={artistAlbums}
-          backLabel={`Volver a «${q}»`}
+          backLabel={`Volver a «${activeGenre?.label || q}»`}
           onBack={() => {
             setSelectedArtist(null);
             setArtistAlbums(null);
@@ -155,12 +216,28 @@ export default function Search() {
                 <section className="section">
                   <div className="section__head">
                     <div>
-                      <span className="section__label">ARTISTAS</span>
-                      <h2>Artistas encontrados</h2>
+                      <span className="section__label">
+                        {activeGenre ? `GÉNERO · ${activeGenre.label.toUpperCase()}` : 'ARTISTAS'}
+                      </span>
+                      <h2>
+                        {activeGenre ? `Artistas de ${activeGenre.label}` : 'Artistas encontrados'}{' '}
+                        <span className="muted small">({artists.length})</span>
+                      </h2>
                     </div>
+                    {tab === 'all' && artists.length > 12 && (
+                      <button
+                        type="button"
+                        className="link-more link-more--btn"
+                        onClick={() => setShowAllArtistsInAll((prev) => !prev)}
+                      >
+                        {showAllArtistsInAll
+                          ? 'Mostrar menos'
+                          : `Ver todos (${artists.length}) →`}
+                      </button>
+                    )}
                   </div>
                   <div className={`artists-row ${loading ? 'is-loading' : ''}`}>
-                    {artists.map((a) => (
+                    {visibleArtists.map((a) => (
                       <button
                         key={a.id}
                         type="button"
@@ -194,14 +271,21 @@ export default function Search() {
 
               {(tab === 'all' || tab === 'albums') && (
                 <section className="section">
-                  {tab === 'all' && artists.length > 0 && (
+                  {(tab === 'all' && artists.length > 0) || activeGenre ? (
                     <div className="section__head">
                       <div>
-                        <span className="section__label">ÁLBUMES</span>
-                        <h2>Álbumes y lanzamientos</h2>
+                        <span className="section__label">
+                          {activeGenre ? `GÉNERO · ${activeGenre.label.toUpperCase()}` : 'ÁLBUMES'}
+                        </span>
+                        <h2>
+                          {activeGenre ? `Álbumes de ${activeGenre.label}` : 'Álbumes y lanzamientos'}{' '}
+                          {results && results.length > 0 && (
+                            <span className="muted small">({results.length})</span>
+                          )}
+                        </h2>
                       </div>
                     </div>
-                  )}
+                  ) : null}
                   {results && results.length === 0 ? (
                     <EmptyState>Sin álbumes encontrados para «{q}».</EmptyState>
                   ) : (
@@ -236,7 +320,7 @@ export default function Search() {
           {trending === null ? (
             <SkeletonGrid />
           ) : trending.length === 0 ? (
-            <EmptyState>Escribe un artista o álbum para buscar en el catálogo musical.</EmptyState>
+            <EmptyState>Escribe un artista, álbum o género para explorar el catálogo musical.</EmptyState>
           ) : (
             <div className="album-grid">
               {trending.map((r) => (
