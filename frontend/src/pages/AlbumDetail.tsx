@@ -292,18 +292,46 @@ export default function AlbumDetail() {
             </div>
           </div>
 
-          <aside className="rating-card glass">
-            <p className="eyebrow">Valoración media</p>
+          <aside className="rating-card">
+            <p className="eyebrow">Comunidad Wavelength</p>
             <div className="rating-card__avg">
               <span className="rating-card__num">{album.ratingCount ? album.averageRating.toFixed(1) : '–'}</span>
               <div>
                 <StarRating value={album.averageRating || 0} size={16} />
-                <small className="muted">{album.ratingCount} valoraciones</small>
+                <small className="muted">
+                  {album.ratingCount
+                    ? `${album.ratingCount} ${album.ratingCount === 1 ? 'valoración' : 'valoraciones'}`
+                    : 'Sin valoraciones aún'}
+                </small>
               </div>
             </div>
             {reviews && reviews.some((r) => r.rating != null) && (
               <RatingDistribution distribution={distribution} height={70} />
             )}
+
+            {album.externalRating != null && (album.externalRatingCount || 0) > 0 ? (
+              <div className="rating-card__ext">
+                <p className="eyebrow">
+                  Referencia · {album.externalRatingSource || 'MusicBrainz'}
+                </p>
+                <div className="rating-card__ext-row">
+                  <span className="rating-card__ext-num">{album.externalRating.toFixed(1)}</span>
+                  <div>
+                    <StarRating value={album.externalRating} size={14} />
+                    <small className="muted">
+                      {album.externalRatingCount}{' '}
+                      {album.externalRatingCount === 1 ? 'voto' : 'votos'}
+                    </small>
+                  </div>
+                </div>
+              </div>
+            ) : tracksLoading ? (
+              <div className="rating-card__ext">
+                <p className="eyebrow">Referencia · MusicBrainz</p>
+                <span className="muted small">Consultando nota externa…</span>
+              </div>
+            ) : null}
+
             {user && me && (
               <div className="rating-card__mine">
                 <p className="eyebrow">Tu valoración</p>

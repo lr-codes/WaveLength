@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import * as api from '../services/api';
 import AlbumCard from '../components/music/AlbumCard';
+import ArtistDiscography from '../components/music/ArtistDiscography';
 import { EmptyState, SkeletonGrid } from '../components/common/Skeleton';
 import { FALLBACK_COVER } from '../utils/helpers';
 import type { ArtistSearchResult, SearchResult } from '../types';
@@ -114,58 +115,15 @@ export default function Search() {
       {error && <p className="error">{error}</p>}
 
       {selectedArtist ? (
-        <section className="section">
-          <div className="section__head">
-            <div className="artist-selected-head">
-              <img
-                src={selectedArtist.image || FALLBACK_COVER}
-                alt={selectedArtist.name}
-                className="artist-selected-head__img"
-                onError={(e) => {
-                  e.currentTarget.src = FALLBACK_COVER;
-                }}
-              />
-              <div>
-                <span className="section__label">DISCOGRAFÍA DEL ARTISTA</span>
-                <h2>{selectedArtist.name}</h2>
-                {selectedArtist.fans ? (
-                  <p className="muted small">{formatFans(selectedArtist.fans)}</p>
-                ) : null}
-              </div>
-            </div>
-            <button
-              type="button"
-              className="btn btn--ghost btn--sm"
-              onClick={() => {
-                setSelectedArtist(null);
-                setArtistAlbums(null);
-              }}
-            >
-              ← Volver a «{q}»
-            </button>
-          </div>
-
-          {artistAlbums === null ? (
-            <SkeletonGrid />
-          ) : artistAlbums.length === 0 ? (
-            <EmptyState>No se encontraron álbumes de {selectedArtist.name}.</EmptyState>
-          ) : (
-            <div className="album-grid">
-              {artistAlbums.map((r) => (
-                <AlbumCard
-                  key={r.mbid}
-                  id={`artist-album-${r.mbid}`}
-                  mbid={r.mbid}
-                  title={r.title}
-                  artist={r.artist}
-                  coverImage={r.coverImage}
-                  releaseDate={r.releaseDate}
-                  badge={r.primaryType}
-                />
-              ))}
-            </div>
-          )}
-        </section>
+        <ArtistDiscography
+          artist={selectedArtist}
+          albums={artistAlbums}
+          backLabel={`Volver a «${q}»`}
+          onBack={() => {
+            setSelectedArtist(null);
+            setArtistAlbums(null);
+          }}
+        />
       ) : showingSearch ? (
         <>
           <div className="search-tabs" role="tablist">

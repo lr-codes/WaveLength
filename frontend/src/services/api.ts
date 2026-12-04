@@ -80,6 +80,14 @@ export function formatAlbum(row: any): Album {
     spotifyId: row.spotify_id || row.spotifyId,
     averageRating: Number(row.average_rating ?? row.averageRating ?? 0),
     ratingCount: Number(row.rating_count ?? row.ratingCount ?? 0),
+    externalRating:
+      row.external_rating != null
+        ? Number(row.external_rating)
+        : row.externalRating != null
+          ? Number(row.externalRating)
+          : undefined,
+    externalRatingCount: Number(row.external_rating_count ?? row.externalRatingCount ?? 0),
+    externalRatingSource: row.external_rating_source || row.externalRatingSource || undefined,
   };
 }
 
@@ -695,11 +703,104 @@ export async function searchCatalog(
   return { artists: [], results: await directItunesSearch(q) };
 }
 
+function normAlbumKey(title: string): string {
+  return title
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\(.*?\)|\[.*?\]/g, '')
+    .replace(/[^a-z0-9]/g, '');
+}
+
 export async function getArtistDiscography(artistId: string, artistName = ''): Promise<SearchResult[]> {
   const res = await http.get<{ results: SearchResult[] }>('/search', {
     params: { artistId, artistName },
   });
-  return Array.isArray(res.data?.results) ? res.data.results : [];
+  const list: SearchResult[] = Array.isArray(res.data?.results) ? res.data.results : [];
+  if (!list.length || !isSupabaseConfigured()) return list;
+
+  // Enriquecer con nota media comunitaria y nota personal (por mbid o por título normalizado del artista)
+  try {
+    const resolvedArtist = artistName || list[0]?.artist || '';
+    const mbids = list.map((a) => a.mbid);
+
+    const [byMbidRes, byArtistRes, authRes] = await Promise.all([
+      supabase
+        .from('albums')
+        .select('*')
+        .in('mbid', mbids),
+      resolvedArtist
+        ? supabase
+            .from('albums')
+            .select('*')
+            .ilike('artist', resolvedArtist)
+            .limit(200)
+        : Promise.resolve({ data: [] as any[] }),
+      supabase.auth.getUser(),
+    ]);
+
+    const albumRows = [...(byMbidRes.data || []), ...(byArtistRes.data || [])];
+    const statsByMbid = new Map<
+      string,
+      { id: string; avg: number; count: number; extAvg?: number; extCount?: number; extSource?: string }
+    >();
+    const statsByTitle = new Map<
+      string,
+      { id: string; avg: number; count: number; extAvg?: number; extCount?: number; extSource?: string }
+    >();
+    const albumIds: string[] = [];
+
+    for (const row of albumRows) {
+      const avg = Number(row.average_rating) || 0;
+      const count = Number(row.rating_count) || 0;
+      const extAvg = row.external_rating != null ? Number(row.external_rating) : undefined;
+      const extCount = Number(row.external_rating_count) || 0;
+      const extSource = row.external_rating_source || undefined;
+      const entry = { id: row.id, avg, count, extAvg, extCount, extSource };
+      albumIds.push(row.id);
+      if (row.mbid) statsByMbid.set(row.mbid, entry);
+      const tKey = normAlbumKey(String(row.title || ''));
+      if (tKey) {
+        const prev = statsByTitle.get(tKey);
+        if (!prev || count > prev.count || (!prev.extAvg && extAvg)) statsByTitle.set(tKey, entry);
+      }
+    }
+
+    const myByAlbumId = new Map<string, number>();
+    const userId = authRes?.data?.user?.id;
+    if (userId && albumIds.length > 0) {
+      const uniqueIds = Array.from(new Set(albumIds));
+      const { data: myLogs } = await supabase
+        .from('log_entries')
+        .select('album_id, rating')
+        .eq('user_id', userId)
+        .in('album_id', uniqueIds)
+        .not('rating', 'is', null)
+        .order('listened_at', { ascending: false });
+      for (const l of myLogs || []) {
+        if (!myByAlbumId.has(l.album_id) && l.rating != null) {
+          myByAlbumId.set(l.album_id, Number(l.rating));
+        }
+      }
+    }
+
+    return list.map((item) => {
+      const stat = statsByMbid.get(item.mbid) || statsByTitle.get(normAlbumKey(item.title));
+      if (!stat) return item;
+      const myRating = myByAlbumId.has(stat.id) ? myByAlbumId.get(stat.id)! : null;
+      return {
+        ...item,
+        averageRating: stat.avg,
+        ratingCount: stat.count,
+        externalRating: stat.extAvg,
+        externalRatingCount: stat.extCount,
+        externalRatingSource: stat.extSource,
+        myRating,
+      };
+    });
+  } catch {
+    return list;
+  }
 }
 
 export async function searchAlbums(q: string, page = 1): Promise<SearchResult[]> {
@@ -737,9 +838,16 @@ export async function getFeaturedAlbums(): Promise<{
 }
 
 export async function ensureAlbumInDb(mbid: string): Promise<Album> {
+  let cachedRow: any = null;
   if (isSupabaseConfigured()) {
     const { data: existing } = await supabase.from('albums').select('*').eq('mbid', mbid).maybeSingle();
-    if (existing && Array.isArray(existing.tracks) && existing.tracks.length > 0) {
+    cachedRow = existing;
+    if (
+      existing &&
+      Array.isArray(existing.tracks) &&
+      existing.tracks.length > 0 &&
+      existing.external_rating != null
+    ) {
       return formatAlbum(existing);
     }
   }
@@ -749,16 +857,14 @@ export async function ensureAlbumInDb(mbid: string): Promise<Album> {
     const res = await http.get<Album>('/albums', { params: { mbid } });
     if (res.data?.mbid) album = res.data;
   } catch {
+    if (cachedRow) return formatAlbum(cachedRow);
     if (mbid.startsWith('itunes-')) {
       album = await directItunesLookup(mbid);
     }
   }
 
   if (!album) {
-    if (isSupabaseConfigured()) {
-      const { data: existing } = await supabase.from('albums').select('*').eq('mbid', mbid).maybeSingle();
-      if (existing) return formatAlbum(existing);
-    }
+    if (cachedRow) return formatAlbum(cachedRow);
     throw new Error('No se pudo cargar la información del álbum');
   }
 
@@ -785,7 +891,15 @@ export async function ensureAlbumInDb(mbid: string): Promise<Album> {
       .select('*')
       .maybeSingle();
 
-    if (upserted) return formatAlbum(upserted);
+    if (upserted) {
+      const formatted = formatAlbum(upserted);
+      return {
+        ...formatted,
+        externalRating: formatted.externalRating ?? album.externalRating,
+        externalRatingCount: formatted.externalRatingCount || album.externalRatingCount || 0,
+        externalRatingSource: formatted.externalRatingSource || album.externalRatingSource,
+      };
+    }
   }
 
   return album;

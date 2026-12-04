@@ -15,6 +15,9 @@ export interface Album {
   spotifyId?: string;
   averageRating: number;
   ratingCount: number;
+  externalRating?: number;
+  externalRatingCount?: number;
+  externalRatingSource?: string;
 }
 
 export interface SearchResult {
@@ -24,6 +27,13 @@ export interface SearchResult {
   releaseDate?: string;
   primaryType?: string;
   coverImage: string;
+  fans?: number;
+  averageRating?: number;
+  ratingCount?: number;
+  externalRating?: number;
+  externalRatingCount?: number;
+  externalRatingSource?: string;
+  myRating?: number | null;
 }
 
 export interface ArtistSearchResult {

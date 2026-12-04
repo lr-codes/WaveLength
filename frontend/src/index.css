@@ -4372,3 +4372,56 @@ button, input, textarea, select {
     height: 42px;
   }
 }
+
+
+/* Artist Discography grouped sections */
+.artist-discog__nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-bottom: 1.5rem;
+}
+
+.artist-discog__sections {
+  display: flex;
+  flex-direction: column;
+  gap: 2.25rem;
+}
+
+.artist-discog__group {
+  scroll-margin-top: 84px;
+}
+
+.artist-discog__head {
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.artist-discog__head h3 {
+  font-size: 1.15rem;
+  font-weight: 800;
+  color: var(--text-white);
+}
+
+
+/* External rating block in AlbumDetail rating card */
+.rating-card__ext {
+  margin-top: 1rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.rating-card__ext-row {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  margin-top: 0.45rem;
+}
+
+.rating-card__ext-num {
+  font-size: 1.55rem;
+  font-weight: 800;
+  color: var(--text-white);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}

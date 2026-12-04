@@ -1,9 +1,28 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { assertAlbumId, HttpError, qs, route } from './_lib/http.js';
-import { fetchAlbumDetails, fetchLiveFeatured } from './_lib/music.js';
+import { fetchAlbumDetails, fetchLiveFeatured, fetchMusicBrainzRating } from './_lib/music.js';
 import { db } from './_lib/supabase.js';
 
-function formatAlbum(row: any) {
+function formatAlbum(row: any, extOverride?: { rating: number; count: number; source: string } | null) {
+  const extRating =
+    row.external_rating != null
+      ? Number(row.external_rating)
+      : extOverride
+        ? extOverride.rating
+        : undefined;
+  const extCount =
+    row.external_rating != null
+      ? Number(row.external_rating_count || 0)
+      : extOverride
+        ? extOverride.count
+        : 0;
+  const extSource =
+    row.external_rating != null
+      ? row.external_rating_source || 'MusicBrainz'
+      : extOverride
+        ? extOverride.source
+        : undefined;
+
   return {
     _id: row.id,
     mbid: row.mbid,
@@ -19,6 +38,9 @@ function formatAlbum(row: any) {
     spotifyId: row.spotify_id || undefined,
     averageRating: Number(row.average_rating || 0),
     ratingCount: Number(row.rating_count || 0),
+    externalRating: extRating,
+    externalRatingCount: extCount,
+    externalRatingSource: extSource,
   };
 }
 
@@ -56,44 +78,87 @@ export default route(async (req: VercelRequest, res: VercelResponse) => {
         ? Date.now() - new Date(existing.details_fetched_at).getTime()
         : Infinity;
       if (detailsAge < 1000 * 60 * 60 * 24 * 30 && Array.isArray(existing.tracks) && existing.tracks.length > 0) {
+        let extOverride: { rating: number; count: number; source: string } | null = null;
+        if (existing.external_rating == null) {
+          extOverride = await fetchMusicBrainzRating(existing.artist, existing.title);
+          if (extOverride) {
+            // Intentar cachear la nota externa en Supabase (sin fallar si aún no se aplicó 0005)
+            await supabase
+              .from('albums')
+              .update({
+                external_rating: extOverride.rating,
+                external_rating_count: extOverride.count,
+                external_rating_source: extOverride.source,
+              })
+              .eq('id', existing.id)
+              .then(() => undefined, () => undefined);
+          }
+        }
         res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300');
-        return res.status(200).json(formatAlbum(existing));
+        return res.status(200).json(formatAlbum(existing, extOverride));
       }
     }
   } catch {
     // Supabase no configurado o no disponible en servidor: continuar con API pública en vivo
   }
 
-  // Obtener datos reales en vivo desde iTunes / Deezer / MusicBrainz
+  // Obtener datos reales en vivo desde iTunes / Deezer / MusicBrainz (incluyendo nota externa de MusicBrainz)
   const albumData = await fetchAlbumDetails(targetMbid);
+  const extOverride =
+    albumData.external_rating != null
+      ? {
+          rating: albumData.external_rating,
+          count: albumData.external_rating_count || 0,
+          source: albumData.external_rating_source || 'MusicBrainz',
+        }
+      : null;
 
   // Guardar en Supabase para enlazar valoraciones, diario y listas
   if (supabaseAvailable) {
     try {
       const supabase = db();
-      const { data: upserted, error: upsertErr } = await supabase
+      const basePayload = {
+        mbid: albumData.mbid,
+        title: albumData.title,
+        artist: albumData.artist,
+        artist_mbid: albumData.artist_mbid,
+        release_date: albumData.release_date,
+        primary_type: albumData.primary_type,
+        secondary_types: albumData.secondary_types,
+        cover_image: albumData.cover_image,
+        genres: albumData.genres,
+        tracks: albumData.tracks,
+        details_fetched_at: albumData.details_fetched_at,
+      };
+
+      const fullPayload = extOverride
+        ? {
+            ...basePayload,
+            external_rating: extOverride.rating,
+            external_rating_count: extOverride.count,
+            external_rating_source: extOverride.source,
+          }
+        : basePayload;
+
+      let { data: upserted, error: upsertErr } = await supabase
         .from('albums')
-        .upsert(
-          {
-            mbid: albumData.mbid,
-            title: albumData.title,
-            artist: albumData.artist,
-            artist_mbid: albumData.artist_mbid,
-            release_date: albumData.release_date,
-            primary_type: albumData.primary_type,
-            secondary_types: albumData.secondary_types,
-            cover_image: albumData.cover_image,
-            genres: albumData.genres,
-            tracks: albumData.tracks,
-            details_fetched_at: albumData.details_fetched_at,
-          },
-          { onConflict: 'mbid' }
-        )
+        .upsert(fullPayload, { onConflict: 'mbid' })
         .select('*')
         .single();
 
+      // Fallback si las columnas de 0005_external_ratings.sql aún no se han añadido en Supabase
+      if (upsertErr && extOverride) {
+        const retry = await supabase
+          .from('albums')
+          .upsert(basePayload, { onConflict: 'mbid' })
+          .select('*')
+          .single();
+        upserted = retry.data;
+        upsertErr = retry.error;
+      }
+
       if (!upsertErr && upserted) {
-        return res.status(200).json(formatAlbum(upserted));
+        return res.status(200).json(formatAlbum(upserted, extOverride));
       }
     } catch {
       // Si falla el upsert en BD, devolvemos el álbum real de la API pública
@@ -114,5 +179,8 @@ export default route(async (req: VercelRequest, res: VercelResponse) => {
     tracks: albumData.tracks,
     averageRating: 0,
     ratingCount: 0,
+    externalRating: extOverride?.rating,
+    externalRatingCount: extOverride?.count || 0,
+    externalRatingSource: extOverride?.source,
   });
 });

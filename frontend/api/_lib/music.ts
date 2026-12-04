@@ -7,6 +7,7 @@ export interface MusicSearchResult {
   releaseDate?: string;
   primaryType?: string;
   coverImage: string;
+  fans?: number;
 }
 
 export interface ArtistSearchResult {
@@ -29,6 +30,9 @@ export interface AlbumRecordInput {
   cover_image: string;
   tracks: { position: number; title: string; length?: number }[];
   details_fetched_at: string;
+  external_rating?: number | null;
+  external_rating_count?: number;
+  external_rating_source?: string | null;
 }
 
 const USER_AGENT = 'Wavelength/1.0 ( https://github.com/lr-codes/WaveLength )';
@@ -61,14 +65,23 @@ async function fetchJson(url: string, headers: Record<string, string> = {}, time
 }
 
 export function dedupeResults(items: MusicSearchResult[]): MusicSearchResult[] {
-  const seen = new Set<string>();
+  const byKey = new Map<string, MusicSearchResult>();
   const out: MusicSearchResult[] = [];
   for (const item of items) {
     if (!item.mbid || !item.title || !item.artist) continue;
     const key = `${norm(item.artist)}|${norm(item.title)}`;
-    if (!key || seen.has(key)) continue;
-    seen.add(key);
-    out.push(item);
+    if (!key) continue;
+    const existing = byKey.get(key);
+    if (existing) {
+      // Conservar el mayor número de fans entre ediciones del mismo lanzamiento (ej. original vs deluxe)
+      if (typeof item.fans === 'number' && item.fans > (existing.fans || 0)) {
+        existing.fans = item.fans;
+      }
+      continue;
+    }
+    const copy = { ...item };
+    byKey.set(key, copy);
+    out.push(copy);
   }
   return out;
 }
@@ -135,21 +148,38 @@ export async function searchDeezerArtists(q: string, limit = 10): Promise<Artist
   }
 }
 
+function mapDeezerRecordType(t?: string): string {
+  const clean = String(t || '').toLowerCase();
+  if (clean === 'ep') return 'EP';
+  if (clean === 'single') return 'Single';
+  if (clean === 'compile' || clean === 'compilation') return 'Compilation';
+  return 'Album';
+}
+
 export async function fetchArtistAlbums(artistId: string, artistName = ''): Promise<MusicSearchResult[]> {
   if (artistId.startsWith('deezer-artist-')) {
     const id = artistId.replace(/^deezer-artist-/, '');
     try {
       const [artInfo, data] = await Promise.all([
         artistName ? Promise.resolve({ name: artistName }) : fetchJson(`https://api.deezer.com/artist/${encodeURIComponent(id)}`).catch(() => ({ name: '' })),
-        fetchJson(`https://api.deezer.com/artist/${encodeURIComponent(id)}/albums?limit=40`),
+        fetchJson(`https://api.deezer.com/artist/${encodeURIComponent(id)}/albums?limit=100`),
       ]);
       const resolvedName = artistName || artInfo?.name || 'Artista';
-      const typeRank = (t?: string) => (t === 'album' ? 0 : t === 'ep' ? 1 : 2);
+      const typeRank = (t?: string) => {
+        const clean = String(t || '').toLowerCase();
+        if (clean === 'album') return 0;
+        if (clean === 'ep') return 1;
+        if (clean === 'single') return 2;
+        return 3;
+      };
       const raw = (data.data || []).filter((a: any) => a.id && a.title);
+      // Orden cronológico ascendente por defecto (primeros lanzamientos primero) para conservar fecha original al deduplicar
       raw.sort((a: any, b: any) => {
         const tr = typeRank(a.record_type) - typeRank(b.record_type);
         if (tr !== 0) return tr;
-        return String(b.release_date || '').localeCompare(String(a.release_date || ''));
+        const da = a.release_date ? String(a.release_date) : '9999-99-99';
+        const db = b.release_date ? String(b.release_date) : '9999-99-99';
+        return da.localeCompare(db);
       });
       return dedupeResults(
         raw.map((item: any) => ({
@@ -157,9 +187,9 @@ export async function fetchArtistAlbums(artistId: string, artistName = ''): Prom
           title: item.title,
           artist: resolvedName,
           releaseDate: item.release_date || undefined,
-          primaryType:
-            item.record_type === 'ep' ? 'EP' : item.record_type === 'single' ? 'Single' : 'Album',
+          primaryType: mapDeezerRecordType(item.record_type),
           coverImage: item.cover_xl || item.cover_big || item.cover_medium || '',
+          fans: typeof item.fans === 'number' ? item.fans : undefined,
         }))
       );
     } catch {
@@ -418,9 +448,72 @@ function pickRelease(releases: any[]): any | null {
   })[0];
 }
 
+export async function fetchMusicBrainzRating(
+  artist: string,
+  title: string
+): Promise<{ rating: number; count: number; source: 'MusicBrainz' } | null> {
+  const cleanTitle = title.replace(/\(.*?\)|\[.*?\]/g, '').replace(/"/g, '').trim();
+  const cleanArtist = artist.replace(/"/g, '').trim();
+  if (!cleanTitle || !cleanArtist) return null;
+
+  const targetTitle = norm(cleanTitle);
+  const targetArtist = norm(cleanArtist);
+
+  try {
+    let data = await fetchJson(
+      `${MB_BASE}/release-group?query=${encodeURIComponent(`releasegroup:"${cleanTitle}" AND artist:"${cleanArtist}"`)}&limit=4&fmt=json`,
+      { 'User-Agent': USER_AGENT },
+      3500
+    );
+    let rgs: any[] = data['release-groups'] || [];
+
+    if (!rgs.length) {
+      data = await fetchJson(
+        `${MB_BASE}/release-group?query=${encodeURIComponent(`${cleanTitle} ${cleanArtist}`)}&limit=4&fmt=json`,
+        { 'User-Agent': USER_AGENT },
+        3000
+      );
+      rgs = data['release-groups'] || [];
+    }
+
+    if (!rgs.length) return null;
+
+    // Elegir la mejor coincidencia por título y artista normalizados
+    const best =
+      rgs.find((rg) => {
+        const rgTitle = norm(String(rg.title || ''));
+        const rgArtist = norm(artistCredit(rg['artist-credit']));
+        return (
+          (rgTitle === targetTitle || rgTitle.startsWith(targetTitle) || targetTitle.startsWith(rgTitle)) &&
+          (rgArtist === targetArtist || rgArtist.includes(targetArtist) || targetArtist.includes(rgArtist))
+        );
+      }) || rgs[0];
+
+    if (!best?.id) return null;
+
+    const details = await fetchJson(
+      `${MB_BASE}/release-group/${encodeURIComponent(best.id)}?inc=ratings&fmt=json`,
+      { 'User-Agent': USER_AGENT },
+      3500
+    );
+    const val = details?.rating?.value;
+    const count = Number(details?.rating?.['votes-count'] || 0);
+    if (val != null && count > 0) {
+      return {
+        rating: Math.round(Number(val) * 100) / 100,
+        count,
+        source: 'MusicBrainz',
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchMusicBrainzAlbumDetails(mbid: string): Promise<AlbumRecordInput> {
   const rg = await fetchJson(
-    `${MB_BASE}/release-group/${encodeURIComponent(mbid)}?inc=genres+tags+artist-credits+releases&fmt=json`,
+    `${MB_BASE}/release-group/${encodeURIComponent(mbid)}?inc=genres+tags+artist-credits+releases+ratings&fmt=json`,
     { 'User-Agent': USER_AGENT },
     8000
   ).catch((err) => {
@@ -460,6 +553,8 @@ export async function fetchMusicBrainzAlbumDetails(mbid: string): Promise<AlbumR
     }
   }
 
+  const extVal = rg.rating?.value;
+  const extCount = Number(rg.rating?.['votes-count'] || 0);
   const credit = rg['artist-credit'] || [];
   return {
     mbid,
@@ -473,11 +568,32 @@ export async function fetchMusicBrainzAlbumDetails(mbid: string): Promise<AlbumR
     genres,
     tracks,
     details_fetched_at: new Date().toISOString(),
+    external_rating: extVal != null && extCount > 0 ? Math.round(Number(extVal) * 100) / 100 : null,
+    external_rating_count: extVal != null && extCount > 0 ? extCount : 0,
+    external_rating_source: extVal != null && extCount > 0 ? 'MusicBrainz' : null,
   };
 }
 
 export async function fetchAlbumDetails(id: string): Promise<AlbumRecordInput> {
-  if (id.startsWith('itunes-')) return fetchItunesAlbumDetails(id);
-  if (id.startsWith('deezer-')) return fetchDeezerAlbumDetails(id);
+  if (id.startsWith('itunes-')) {
+    const album = await fetchItunesAlbumDetails(id);
+    const ext = await fetchMusicBrainzRating(album.artist, album.title);
+    if (ext) {
+      album.external_rating = ext.rating;
+      album.external_rating_count = ext.count;
+      album.external_rating_source = ext.source;
+    }
+    return album;
+  }
+  if (id.startsWith('deezer-')) {
+    const album = await fetchDeezerAlbumDetails(id);
+    const ext = await fetchMusicBrainzRating(album.artist, album.title);
+    if (ext) {
+      album.external_rating = ext.rating;
+      album.external_rating_count = ext.count;
+      album.external_rating_source = ext.source;
+    }
+    return album;
+  }
   return fetchMusicBrainzAlbumDetails(id);
 }
