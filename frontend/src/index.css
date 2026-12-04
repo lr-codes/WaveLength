@@ -59,6 +59,8 @@ html, body {
   font-size: 15px;
   line-height: 1.5;
   min-height: 100vh;
+  max-width: 100%;
+  overflow-x: clip;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -89,10 +91,14 @@ button, input, textarea, select {
   display: flex;
   flex-direction: column;
   min-height: 100vh;
+  max-width: 100%;
+  overflow-x: clip;
 }
 
 .main {
   flex: 1;
+  width: 100%;
+  max-width: 100%;
   padding-bottom: 84px; /* Space for the 5-tab Bottom Navigation Bar */
 }
 
@@ -940,6 +946,7 @@ button, input, textarea, select {
 /* Album Detail Page */
 .album-page {
   position: relative;
+  overflow-x: clip;
 }
 
 .album-backdrop {
@@ -4514,5 +4521,331 @@ button, input, textarea, select {
 
   .artist-profile-hero__info h1 {
     font-size: 1.55rem;
+  }
+}
+
+
+/* ==========================================================================
+   MOBILE ZERO-HORIZONTAL-SCROLL POLISH (<= 768px)
+   Todo visible y accesible en vertical sin deslizar hacia los lados.
+   ========================================================================== */
+@media (max-width: 768px) {
+  .container {
+    padding: 0 0.85rem;
+  }
+
+  .page {
+    padding-top: 1rem;
+    padding-bottom: 2.25rem;
+  }
+
+  .page-title {
+    font-size: 1.45rem;
+  }
+
+  /* Header compacto en móvil: la búsqueda, perfil y salir ya están en BottomNav/Perfil */
+  .header__inner {
+    gap: 0.5rem;
+    padding: 0 0.85rem;
+  }
+
+  .logo {
+    font-size: 1.15rem;
+    gap: 0.45rem;
+  }
+
+  .header .search-box,
+  #nav-logout,
+  #nav-profile {
+    display: none;
+  }
+
+  .nav {
+    gap: 0.4rem;
+    min-width: 0;
+  }
+
+  /* BottomNav: 5 botones siempre dentro del 100% sin desbordar */
+  .bottom-nav {
+    padding-left: 0.25rem;
+    padding-right: 0.25rem;
+  }
+
+  .bottom-nav__item {
+    min-width: 0;
+    flex: 1;
+    padding: 6px 2px;
+    font-size: 0.68rem;
+  }
+
+  .bottom-nav__fab-wrap {
+    flex: 0 0 60px;
+  }
+
+  /* Pestañas (Perfil, Listas): wrap en varias filas limpias sin scroll lateral */
+  .tabs {
+    flex-wrap: wrap;
+    overflow-x: visible;
+    white-space: normal;
+    gap: 0.35rem;
+    padding-bottom: 0.75rem;
+    margin-bottom: 1.25rem;
+  }
+
+  .tab {
+    flex: 0 1 auto;
+    padding: 0.42rem 0.68rem;
+    font-size: 0.74rem;
+    letter-spacing: 0.04em;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    margin-bottom: 0;
+    background-color: var(--bg-surface);
+  }
+
+  .tab--active {
+    background-color: var(--rym-blue);
+    border-color: var(--rym-blue);
+    color: #ffffff;
+  }
+
+  /* Géneros (Inicio, Buscar, Perfil): wrap limpio en filas sin scroll lateral */
+  .genre-nav {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.45rem;
+    overflow-x: visible;
+    padding: 0.9rem 0 0.35rem;
+  }
+
+  .genre-nav__list {
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    width: 100%;
+  }
+
+  .genre-pill {
+    font-size: 0.74rem;
+    padding: 0.3rem 0.68rem;
+  }
+
+  /* Cabeceras de sección: nunca se cortan ni empujan a la derecha */
+  .section {
+    margin-top: 1.6rem;
+  }
+
+  .section__head {
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.55rem;
+  }
+
+  .section__head > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .section__head h2 {
+    font-size: 1.12rem;
+  }
+
+  /* Spotlight Banner (Inicio) */
+  .spotlight-banner {
+    padding: 1.75rem 0 1.5rem;
+  }
+
+  .spotlight-banner__inner {
+    gap: 1.25rem;
+  }
+
+  .spotlight-banner__poster {
+    width: 168px;
+    height: 168px;
+  }
+
+  .spotlight-banner__title {
+    font-size: 1.75rem;
+  }
+
+  .spotlight-banner__artist {
+    font-size: 1rem;
+    margin-bottom: 1rem;
+  }
+
+  /* Grids siempre encajados al 100% del móvil */
+  .album-grid,
+  .poster-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.85rem;
+  }
+
+  .album-grid--sm {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem;
+  }
+
+  .artists-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.7rem;
+  }
+
+  .artist-card {
+    padding: 0.75rem 0.5rem;
+    min-width: 0;
+  }
+
+  .artist-card__img {
+    width: 68px;
+    height: 68px;
+  }
+
+  .lists-grid,
+  .tag-minilists-grid {
+    grid-template-columns: 1fr;
+    gap: 0.85rem;
+  }
+
+  /* Perfil: estadísticas 4 columnas simétricas + tarjetas sin desbordar */
+  .profile-stats {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.4rem;
+  }
+
+  .profile-stats strong {
+    font-size: 1.15rem;
+  }
+
+  .profile-stats span {
+    font-size: 0.62rem;
+  }
+
+  .profile-now-card,
+  .profile-live-card__inner {
+    padding: 0.85rem;
+    gap: 0.75rem;
+  }
+
+  /* Ficha de álbum */
+  .album-hero {
+    gap: 1.25rem;
+    padding-bottom: 1.5rem;
+  }
+
+  .album-hero__cover {
+    width: min(210px, 62vw);
+    height: min(210px, 62vw);
+  }
+
+  .album-hero__info {
+    width: 100%;
+  }
+
+  .album-hero__info h1 {
+    font-size: 1.6rem;
+    word-break: break-word;
+  }
+
+  .album-hero__artist {
+    font-size: 1.05rem;
+  }
+
+  .album-hero__actions {
+    justify-content: center;
+    gap: 0.55rem;
+    margin-top: 1.1rem;
+  }
+
+  .album-hero__info .tags {
+    justify-content: center;
+  }
+
+  .two-col {
+    gap: 1.5rem;
+  }
+
+  /* Filas de reseñas, diario y controles */
+  .entry {
+    padding: 0.8rem;
+    gap: 0.75rem;
+  }
+
+  .entry__cover {
+    width: 52px;
+    height: 52px;
+  }
+
+  .entry__meta {
+    flex-wrap: wrap;
+    gap: 0.45rem;
+  }
+
+  .diary-toolbar,
+  .watchlist-toolbar,
+  .review-controls {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .diary-toolbar__filters,
+  .watchlist-toolbar__pills {
+    width: 100%;
+  }
+
+  .diary-toolbar__filters select,
+  .review-sort,
+  .artist-discog__head select {
+    flex: 1;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .artist-discog__head select {
+    width: 100%;
+  }
+
+  /* Modales y formularios */
+  .modal {
+    padding: 1.25rem 1rem;
+    overflow-y: auto;
+    max-height: 92dvh;
+  }
+
+  .form-row {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  .stars {
+    flex-wrap: wrap;
+    gap: 0.35rem;
+  }
+
+  .stars__readout {
+    min-width: auto;
+  }
+
+  .input--xl {
+    font-size: 1rem;
+    padding: 0.7rem 0.9rem;
+  }
+
+  .card {
+    padding: 1rem;
+  }
+
+  .stats-card {
+    padding: 1rem;
+  }
+
+  .segmented {
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .segmented button {
+    padding: 0.35rem 0.6rem;
+    font-size: 0.75rem;
   }
 }

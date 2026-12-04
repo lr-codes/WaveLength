@@ -4,12 +4,12 @@ Documento vivo con el estado actual del proyecto, las funcionalidades ya complet
 
 ---
 
-## ⚠️ RECORDATORIO PENDIENTE EN SUPABASE (hacer en la próxima sesión)
+## ⚠️ RECORDATORIO PENDIENTE EN SUPABASE (SQL Editor)
 
-- [ ] Ejecutar en **Supabase → SQL Editor** las migraciones pendientes:
-  - [`supabase/migrations/0002_review_likes.sql`](supabase/migrations/0002_review_likes.sql) *(likes / votos útiles en reseñas)*.
-  - [`supabase/migrations/0003_profile_listening_favorites.sql`](supabase/migrations/0003_profile_listening_favorites.sql) *(estado «Escuchando ahora», privacidad de Spotify en directo y Top 5 favoritos)*.
-  - Permisos de `profiles_insert_own` y actualización de `username` (ya incluidos en `0001_init.sql` y `0003_profile_listening_favorites.sql`).
+- [x] [`supabase/migrations/0002_review_likes.sql`](supabase/migrations/0002_review_likes.sql) *(likes / votos útiles en reseñas)*.
+- [x] [`supabase/migrations/0003_profile_listening_favorites.sql`](supabase/migrations/0003_profile_listening_favorites.sql) *(estado «Escuchando ahora», privacidad de Spotify en directo y Top 5 favoritos)*.
+- [ ] [`supabase/migrations/0004_watchlist_priority.sql`](supabase/migrations/0004_watchlist_priority.sql) *(prioridades 1–4 en la lista «Por escuchar»)*.
+- [ ] [`supabase/migrations/0005_external_ratings.sql`](supabase/migrations/0005_external_ratings.sql) *(caché de «Nota media general» desde MusicBrainz)*.
 - [ ] Revisar en **Supabase → Authentication → URL Configuration** que **Site URL** apunte a `https://wave-length-five.vercel.app`.
 
 ---
@@ -45,6 +45,7 @@ Documento vivo con el estado actual del proyecto, las funcionalidades ya complet
   - [x] Resolución automática de álbumes de Spotify a IDs del catálogo público (iTunes/Deezer) con caché en `spotify_album_map`.
   - [x] **Detección del 70% (±5% de margen → desde el 65%, ej. 67%):** pop-up automático flotante en móvil y escritorio para añadir el álbum con 1 clic a **«Escuchar más tarde»** (o valorarlo al momento).
 - **Qué falta:**
+  - [ ] **Tabla ligera de escuchas de pistas en Supabase:** guardar las pistas individuales escuchadas en base de datos para ir acumulándolas y detectar el 65% de un álbum aunque se escuche repartido en varios días o con más de 50 canciones entre medias (superando el límite de `recently-played?limit=50` de Spotify).
   - [ ] Crear la app en Spotify Developer Dashboard y añadir `SPOTIFY_CLIENT_ID` y `SPOTIFY_CLIENT_SECRET` en Vercel (la Redirect URI exacta aparece lista para copiar en Ajustes).
   - [ ] Probar el flujo real con tu cuenta de Spotify en escritorio y PWA móvil.
 
@@ -60,14 +61,16 @@ Documento vivo con el estado actual del proyecto, las funcionalidades ya complet
 
 ---
 
-### 3. ⬜ Perfiles de artistas (Discografía, Top 3 y Géneros)
-- **Progreso actual:** Los nombres de artista se muestran como texto; aún no existe página dedicada de artista.
+### 3. 🟡 Perfiles de artistas (Discografía, Top 3 y Géneros)
+- **Progreso actual:** Perfil dedicado funcional ([`ArtistProfile.tsx`](frontend/src/pages/ArtistProfile.tsx), [`ArtistDiscography.tsx`](frontend/src/components/music/ArtistDiscography.tsx)) accesible desde Buscar, géneros y haciendo clic en el nombre del artista dentro de cualquier álbum.
+- **Hecho:**
+  - [x] Rutas dedicadas `/artist/:id` y `/artist/name/:name` con cabecera propia (foto HD, fans, recuento y tu nota media del artista).
+  - [x] **Discografía separada por tipo** (*Álbumes*, *EPs*, *Singles*, *Recopilatorios y otros*) en orden **cronológico por defecto (primeros primero)** y selector propio por sección (*Más populares*, *Más recientes*, *Mejor/Peor nota media*, *Mi mejor nota*, *Título A–Z*).
+  - [x] Estrellas de valoración mostradas en las portadas ya puntuadas.
 - **Qué falta:**
-  - [ ] Nueva ruta y página dedicada `/artist/:id` accesible al pulsar el nombre de cualquier artista desde portadas, buscador o ficha de álbum.
-  - [ ] **Discografía completa** organizada por tipo (*Álbumes de estudio*, *EPs*, *Directos / Recopilatorios*) obtenida en vivo vía APIs públicas (iTunes / Deezer / MusicBrainz).
-  - [ ] Sección destacada con los **3 mejores álbumes del artista** (combinando valoración media de la comunidad en Wavelength y popularidad/ranking real).
-  - [ ] Mostrar los **géneros principales del artista** en la cabecera y las **etiquetas de género individuales** de cada álbum.
-  - [ ] Indicador visual en la discografía de qué discos ya has escuchado/puntuado (con tus estrellas) y tu progreso de escucha de ese artista.
+  - [ ] Sección destacada con los **3 mejores álbumes del artista** en la parte superior del perfil.
+  - [ ] Mostrar los **géneros principales del artista** en la cabecera y etiquetas de género individuales por álbum.
+  - [ ] Barra/indicador de progreso de cuántos álbumes de ese artista has escuchado.
 
 ---
 
@@ -118,9 +121,9 @@ Documento vivo con el estado actual del proyecto, las funcionalidades ya complet
 
 ## 🗂️ Orden sugerido de implementación
 
-1. ✅ **Conectividad completa con Spotify + Pop-up 70% (±5%)** *(solo falta añadir credenciales en Vercel)*.
-2. ✅ **Estrellas deslizables + mejora general de animaciones**.
+1. ✅ **Conectividad completa con Spotify + Pop-up 70% (±5%)** *(pendiente: credenciales en Vercel + tabla ligera de escuchas de pistas en Supabase)*.
+2. ✅ **Estrellas deslizables + mejora general de animaciones + interfaz minimalista móvil**.
 3. ✅ **Reviews completas en los álbumes** *(edición, likes, orden, filtros y spoilers)*.
-4. ⬜ **Perfiles de artistas** *(discografía completa, Top 3 y géneros)* ← **Siguiente**.
-5. ⬜ **Estadísticas mensuales por género** *(enriquecer la pestaña de Estadísticas del perfil)*.
-6. ⬜ **Página de recomendaciones** *(detección de géneros/artistas que más escuchas + sugerencias personalizadas)*.
+4. ✅ **Estadísticas mensuales por género, año, década y artista**.
+5. 🟡 **Perfiles de artistas** *(página dedicada + discografía cronológica/popularidad hecha; pendiente Top 3, géneros y progreso)*.
+6. ⬜ **Página de recomendaciones** *(detección de géneros/artistas que más escuchas + sugerencias personalizadas)* ← **Siguiente**.
