@@ -1197,7 +1197,15 @@ export async function exportCsv(): Promise<Blob> {
   return http.get<Blob>('/csv/export', { responseType: 'blob' }).then((r) => r.data);
 }
 
-export async function importCsv(file: File, dryRun: boolean): Promise<CsvImportResult> {
+export async function importCsv(
+  file: File,
+  dryRun: boolean,
+  onProgress?: (done: number, total: number) => void
+): Promise<CsvImportResult> {
+  if (isSupabaseConfigured()) {
+    const { runCsvImport } = await import('../utils/csvImport');
+    return runCsvImport(file, dryRun, onProgress);
+  }
   const fd = new FormData();
   fd.append('file', file);
   return http.post<CsvImportResult>('/csv/import', fd, { params: { dryRun } }).then((r) => r.data);

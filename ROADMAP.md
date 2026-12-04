@@ -4,6 +4,16 @@ Documento vivo con el estado actual del proyecto, las funcionalidades ya complet
 
 ---
 
+## ⚠️ RECORDATORIO PENDIENTE EN SUPABASE (hacer en la próxima sesión)
+
+- [ ] Ejecutar en **Supabase → SQL Editor** las migraciones pendientes:
+  - [`supabase/migrations/0002_review_likes.sql`](supabase/migrations/0002_review_likes.sql) *(likes / votos útiles en reseñas)*.
+  - [`supabase/migrations/0003_profile_listening_favorites.sql`](supabase/migrations/0003_profile_listening_favorites.sql) *(estado «Escuchando ahora», privacidad de Spotify en directo y Top 5 favoritos)*.
+  - Permisos de `profiles_insert_own` y actualización de `username` (ya incluidos en `0001_init.sql` y `0003_profile_listening_favorites.sql`).
+- [ ] Revisar en **Supabase → Authentication → URL Configuration** que **Site URL** apunte a `https://wave-length-five.vercel.app`.
+
+---
+
 ## 📊 Resumen de Progreso
 
 | Estado | Significado |
