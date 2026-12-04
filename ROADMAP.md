@@ -119,11 +119,36 @@ Documento vivo con el estado actual del proyecto, las funcionalidades ya complet
 
 ---
 
+### 8. 🟡 Precisión de géneros y subgéneros (estilo RYM)
+- **Progreso actual:** Base completa implementada ([`genres.ts`](frontend/src/utils/genres.ts), [`music.ts`](frontend/api/_lib/music.ts), [`albums.ts`](frontend/api/albums.ts), [`Search.tsx`](frontend/src/pages/Search.tsx), [`AlbumDetail.tsx`](frontend/src/pages/AlbumDetail.tsx)).
+- **Objetivos:**
+  - [x] Enriquecer automáticamente **todos los álbumes** (incluidos los cargados desde iTunes y Deezer) con los **subgéneros oficiales de MusicBrainz** (`?inc=ratings+genres+tags`) para sustituir categorías genéricas por subgéneros precisos (*Shoegaze, Blackgaze, Deep House, Microhouse, Math Rock, Art Pop, Dub Techno, Jazz Rap, Funeral Doom…*).
+  - [x] Explorador jerárquico **Género Padre → Subgéneros** en Buscar (Rock, Metal, Pop, Electrónica, House, Hip-Hop, Jazz, R&B/Soul, Folk/Country y Otros, con más de 130 subgéneros reales).
+  - [x] Hacer clicables los subgéneros en la ficha de cada álbum para explorar más artistas y discos de ese mismo subgénero.
+  - [ ] *(Futuro)* Votación comunitaria de géneros primarios y secundarios por álbum (como en RYM).
+
+---
+
+### 9. ⬜ Catálogo profundo (nicho RYM) y nuevos lanzamientos añadidos por usuarios
+- **Progreso actual:** Pendiente de implementar.
+- **Objetivos:**
+  - [ ] **Respaldo profundo con MusicBrainz en discografías de artistas:** combinar Deezer + MusicBrainz (o botón «Cargar discografía completa») para que aparezcan discos underground, maquetas, ediciones raras y lanzamientos de Bandcamp que no están en streaming comercial.
+  - [ ] **Importación guiada por enlace:** permitir pegar una URL de MusicBrainz, Bandcamp, Discogs o Spotify para importar un lanzamiento que aún no aparece en el buscador.
+  - [ ] **Formulario «Proponer nuevo lanzamiento» con control de veracidad:**
+    - Estado `pending` hasta validación (el usuario que lo propone ya puede registrarlo en su diario, pero no entra en búsquedas globales hasta aprobarse).
+    - **Fuente verificable obligatoria** (URL de Bandcamp, sello, Discogs, SoundCloud, YouTube oficial…), detección automática de duplicados y límite diario para cuentas nuevas.
+    - Cola de moderación (admin) + futuro sistema de **votos comunitarios de verificación** por usuarios de confianza.
+  - [ ] **Optimización de almacenamiento en Supabase:** cuando la caché de álbumes crezca, guardar solo metadatos ligeros en PostgreSQL (~350 bytes/álbum) y servir los `tracklist` con caché HTTP en Vercel para multiplicar la capacidad dentro del plan gratuito.
+
+---
+
 ## 🗂️ Orden sugerido de implementación
 
 1. ✅ **Conectividad completa con Spotify + Pop-up 70% (±5%)** *(pendiente: credenciales en Vercel + tabla ligera de escuchas de pistas en Supabase)*.
 2. ✅ **Estrellas deslizables + mejora general de animaciones + interfaz minimalista móvil**.
 3. ✅ **Reviews completas en los álbumes** *(edición, likes, orden, filtros y spoilers)*.
 4. ✅ **Estadísticas mensuales por género, año, década y artista**.
-5. 🟡 **Perfiles de artistas** *(página dedicada + discografía cronológica/popularidad hecha; pendiente Top 3, géneros y progreso)*.
-6. ⬜ **Página de recomendaciones** *(detección de géneros/artistas que más escuchas + sugerencias personalizadas)* ← **Siguiente**.
+5. 🟡 **Precisión de géneros y subgéneros (estilo RYM)** ← **En curso**.
+6. 🟡 **Perfiles de artistas** *(página dedicada + discografía cronológica/popularidad hecha; pendiente Top 3, géneros, respaldo MusicBrainz y progreso)*.
+7. ⬜ **Nuevos lanzamientos añadidos por usuarios + control de veracidad**.
+8. ⬜ **Página de recomendaciones** *(detección de géneros/artistas que más escuchas + sugerencias personalizadas)*.

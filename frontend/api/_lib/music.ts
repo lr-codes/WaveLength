@@ -266,84 +266,293 @@ export interface GenreSpec {
 }
 
 const GENRE_ENTRIES: { keys: string[]; spec: GenreSpec }[] = [
+  // ---- HIP-HOP ----
   {
     keys: ['hip hop', 'hip-hop', 'hiphop', 'rap', 'rap hip hop', 'hip hop rap'],
     spec: { label: 'Hip-Hop', mbTag: 'hip hop', appleGenreId: 18 },
   },
   {
-    keys: ['trap', 'drill', 'boom bap', 'gangsta rap', 'conscious hip hop'],
-    spec: { label: 'Trap / Hip-Hop', mbTag: 'trap', isSubgenre: true },
+    keys: [
+      'boom bap',
+      'conscious hip hop',
+      'conscious hip-hop',
+      'experimental hip hop',
+      'experimental hip-hop',
+      'abstract hip hop',
+      'abstract hip-hop',
+      'jazz rap',
+      'cloud rap',
+      'trap',
+      'east coast hip hop',
+      'east coast hip-hop',
+      'west coast hip hop',
+      'west coast hip-hop',
+      'southern hip hop',
+      'southern hip-hop',
+      'grime',
+      'uk drill',
+      'drill',
+      'industrial hip hop',
+      'industrial hip-hop',
+      'gangsta rap',
+      'hardcore hip hop',
+      'plugg',
+    ],
+    spec: { label: 'Hip-Hop', mbTag: 'hip hop', isSubgenre: true },
   },
+  // ---- ROCK ----
   {
     keys: ['rock', 'rock and roll', 'rock n roll', 'classic rock', 'hard rock'],
     spec: { label: 'Rock', mbTag: 'rock', appleGenreId: 21 },
   },
   {
-    keys: ['electronic', 'electronica', 'electrónica', 'electro', 'edm'],
-    spec: { label: 'Electrónica', mbTag: 'electronic', appleGenreId: 7 },
-  },
-  {
-    keys: ['house', 'deep house', 'tech house'],
-    spec: { label: 'House', mbTag: 'house', appleGenreId: 1058 },
-  },
-  {
-    keys: ['techno', 'minimal techno', 'detroit techno'],
-    spec: { label: 'Techno', mbTag: 'techno', appleGenreId: 1060 },
-  },
-  {
-    keys: ['idm', 'synthwave', 'drum and bass', 'dnb', 'dubstep', 'breakbeat'],
-    spec: { label: 'Electrónica', mbTag: 'idm', isSubgenre: true },
-  },
-  {
-    keys: ['pop', 'pop music'],
-    spec: { label: 'Pop', mbTag: 'pop', appleGenreId: 14 },
-  },
-  {
-    keys: ['synthpop', 'synth-pop', 'electropop', 'art pop', 'hyperpop', 'chamber pop'],
-    spec: { label: 'Pop alternativo', mbTag: 'synthpop', isSubgenre: true },
-  },
-  {
-    keys: ['indie', 'indie rock', 'indie pop'],
-    spec: { label: 'Indie', mbTag: 'indie rock', appleGenreId: 1004 },
+    keys: ['indie', 'indie rock'],
+    spec: { label: 'Indie Rock', mbTag: 'indie rock', appleGenreId: 1004 },
   },
   {
     keys: ['alternative', 'alternativo', 'alternative rock', 'rock alternativo'],
-    spec: { label: 'Alternativo', mbTag: 'alternative rock', appleGenreId: 20 },
+    spec: { label: 'Alternative Rock', mbTag: 'alternative rock', appleGenreId: 20 },
   },
   {
-    keys: ['post-punk', 'post punk', 'postpunk', 'gothic rock', 'darkwave', 'coldwave', 'new wave'],
-    spec: { label: 'Post-Punk', mbTag: 'post-punk', isSubgenre: true },
-  },
-  {
-    keys: ['shoegaze', 'dream pop', 'dreampop', 'noise pop'],
-    spec: { label: 'Shoegaze', mbTag: 'shoegaze', isSubgenre: true },
-  },
-  {
-    keys: ['punk', 'punk rock', 'pop punk', 'hardcore punk', 'hardcore', 'emo'],
-    spec: { label: 'Punk', mbTag: 'punk', appleGenreId: 1006 },
+    keys: ['punk', 'punk rock'],
+    spec: { label: 'Punk Rock', mbTag: 'punk rock', appleGenreId: 1006 },
   },
   {
     keys: ['grunge'],
     spec: { label: 'Grunge', mbTag: 'grunge', appleGenreId: 1003 },
   },
   {
-    keys: ['psychedelic', 'psychedelic rock', 'psicodelico', 'psicodélico', 'psych rock'],
-    spec: { label: 'Rock Psicodélico', mbTag: 'psychedelic rock', isSubgenre: true },
+    keys: [
+      'post-punk',
+      'post punk',
+      'postpunk',
+      'shoegaze',
+      'post-rock',
+      'post rock',
+      'math rock',
+      'noise rock',
+      'progressive rock',
+      'prog rock',
+      'prog',
+      'psychedelic rock',
+      'psychedelic',
+      'psicodelico',
+      'psicodélico',
+      'psych rock',
+      'art rock',
+      'krautrock',
+      'garage rock',
+      'slowcore',
+      'hardcore punk',
+      'hardcore',
+      'post-hardcore',
+      'post hardcore',
+      'pop punk',
+      'emo',
+      'midwest emo',
+      'gothic rock',
+      'darkwave',
+      'coldwave',
+      'new wave',
+      'stoner rock',
+      'surf rock',
+      'britpop',
+      'space rock',
+      'noise pop',
+      'blues rock',
+      'folk rock',
+      'glam rock',
+    ],
+    spec: { label: 'Rock', mbTag: 'rock', isSubgenre: true },
   },
+  // ---- METAL ----
   {
-    keys: ['progressive rock', 'prog rock', 'prog', 'post-rock', 'post rock', 'math rock'],
-    spec: { label: 'Rock Progresivo / Post-Rock', mbTag: 'progressive rock', isSubgenre: true },
-  },
-  {
-    keys: ['jazz', 'bebop', 'jazz fusion', 'nu jazz', 'cool jazz', 'modal jazz'],
-    spec: { label: 'Jazz', mbTag: 'jazz', appleGenreId: 11 },
-  },
-  {
-    keys: ['metal', 'heavy metal', 'thrash metal', 'death metal', 'black metal', 'doom metal', 'nu metal', 'metalcore'],
+    keys: ['metal', 'heavy metal'],
     spec: { label: 'Metal', mbTag: 'metal', appleGenreId: 1153 },
   },
   {
-    keys: ['soul', 'motown', 'neo soul', 'neo-soul'],
+    keys: [
+      'thrash metal',
+      'death metal',
+      'technical death metal',
+      'melodic death metal',
+      'brutal death metal',
+      'black metal',
+      'atmospheric black metal',
+      'blackgaze',
+      'doom metal',
+      'funeral doom',
+      'funeral doom metal',
+      'sludge metal',
+      'stoner metal',
+      'progressive metal',
+      'power metal',
+      'nu metal',
+      'metalcore',
+      'deathcore',
+      'grindcore',
+      'industrial metal',
+      'symphonic metal',
+      'gothic metal',
+      'folk metal',
+      'post-metal',
+      'post metal',
+      'drone metal',
+      'groove metal',
+    ],
+    spec: { label: 'Metal', mbTag: 'metal', isSubgenre: true },
+  },
+  // ---- POP ----
+  {
+    keys: ['pop', 'pop music'],
+    spec: { label: 'Pop', mbTag: 'pop', appleGenreId: 14 },
+  },
+  {
+    keys: ['k-pop', 'kpop'],
+    spec: { label: 'K-Pop', mbTag: 'k-pop', appleGenreId: 51 },
+  },
+  {
+    keys: [
+      'synthpop',
+      'synth-pop',
+      'synth pop',
+      'art pop',
+      'dream pop',
+      'dreampop',
+      'chamber pop',
+      'indie pop',
+      'electropop',
+      'hyperpop',
+      'city pop',
+      'baroque pop',
+      'sophisti-pop',
+      'sophisti pop',
+      'dance-pop',
+      'dance pop',
+      'j-pop',
+      'jpop',
+      'shibuya-kei',
+      'twee pop',
+      'power pop',
+      'psychedelic pop',
+      'sunshine pop',
+    ],
+    spec: { label: 'Pop', mbTag: 'pop', isSubgenre: true },
+  },
+  // ---- ELECTRÓNICA ----
+  {
+    keys: ['electronic', 'electronica', 'electrónica', 'edm'],
+    spec: { label: 'Electrónica', mbTag: 'electronic', appleGenreId: 7 },
+  },
+  {
+    keys: ['ambient'],
+    spec: { label: 'Ambient', mbTag: 'ambient', appleGenreId: 1056 },
+  },
+  {
+    keys: ['techno'],
+    spec: { label: 'Techno', mbTag: 'techno', appleGenreId: 1060 },
+  },
+  {
+    keys: ['dance', 'disco'],
+    spec: { label: 'Dance / Disco', mbTag: 'dance', appleGenreId: 17 },
+  },
+  {
+    keys: [
+      'dark ambient',
+      'drone',
+      'idm',
+      'detroit techno',
+      'minimal techno',
+      'dub techno',
+      'industrial techno',
+      'acid techno',
+      'drum and bass',
+      'dnb',
+      'jungle',
+      'breakbeat',
+      'uk garage',
+      'dubstep',
+      'trip-hop',
+      'trip hop',
+      'downtempo',
+      'synthwave',
+      'vaporwave',
+      'glitch',
+      'electro',
+      'lo-fi',
+      'lofi',
+      'chillwave',
+      'footwork',
+      'witch house',
+      'industrial',
+      'ebm',
+      'trance',
+      'psytrance',
+      'big beat',
+      'folktronica',
+      'ambient techno',
+      'berlin school',
+    ],
+    spec: { label: 'Electrónica', mbTag: 'electronic', isSubgenre: true },
+  },
+  // ---- HOUSE ----
+  {
+    keys: ['house'],
+    spec: { label: 'House', mbTag: 'house', appleGenreId: 1058 },
+  },
+  {
+    keys: [
+      'deep house',
+      'tech house',
+      'french house',
+      'acid house',
+      'microhouse',
+      'lo-fi house',
+      'lofi house',
+      'outsider house',
+      'progressive house',
+      'chicago house',
+      'electro house',
+      'nu-disco',
+      'nu disco',
+      'italo disco',
+      'afro house',
+      'balearic beat',
+    ],
+    spec: { label: 'House', mbTag: 'house', isSubgenre: true },
+  },
+  // ---- JAZZ ----
+  {
+    keys: ['jazz'],
+    spec: { label: 'Jazz', mbTag: 'jazz', appleGenreId: 11 },
+  },
+  {
+    keys: [
+      'bebop',
+      'hard bop',
+      'modal jazz',
+      'cool jazz',
+      'free jazz',
+      'spiritual jazz',
+      'jazz fusion',
+      'avant-garde jazz',
+      'nu jazz',
+      'post-bop',
+      'bossa nova',
+      'acid jazz',
+      'smooth jazz',
+      'swing',
+      'big band',
+    ],
+    spec: { label: 'Jazz', mbTag: 'jazz', isSubgenre: true },
+  },
+  // ---- R&B Y SOUL ----
+  {
+    keys: ['r&b', 'rnb', 'r and b', 'rhythm and blues'],
+    spec: { label: 'R&B', mbTag: 'r&b', appleGenreId: 15 },
+  },
+  {
+    keys: ['soul'],
     spec: { label: 'Soul', mbTag: 'soul', appleGenreId: 1136 },
   },
   {
@@ -351,55 +560,92 @@ const GENRE_ENTRIES: { keys: string[]; spec: GenreSpec }[] = [
     spec: { label: 'Funk', mbTag: 'funk', appleGenreId: 1133 },
   },
   {
-    keys: ['r&b', 'rnb', 'r and b', 'contemporary r&b', 'rhythm and blues'],
-    spec: { label: 'R&B', mbTag: 'r&b', appleGenreId: 15 },
+    keys: [
+      'neo-soul',
+      'neo soul',
+      'contemporary r&b',
+      'alternative r&b',
+      'p-funk',
+      'motown',
+      'quiet storm',
+      'psychedelic soul',
+      'southern soul',
+      'boogie',
+    ],
+    spec: { label: 'R&B / Soul', mbTag: 'soul', isSubgenre: true },
   },
+  // ---- FOLK Y COUNTRY ----
+  {
+    keys: ['folk'],
+    spec: { label: 'Folk', mbTag: 'folk', appleGenreId: 1289 },
+  },
+  {
+    keys: ['country'],
+    spec: { label: 'Country', mbTag: 'country', appleGenreId: 6 },
+  },
+  {
+    keys: [
+      'indie folk',
+      'freak folk',
+      'psychedelic folk',
+      'chamber folk',
+      'contemporary folk',
+      'neofolk',
+      'singer-songwriter',
+      'cantautor',
+      'alt-country',
+      'americana',
+      'outlaw country',
+      'bluegrass',
+      'anti-folk',
+      'american primitivism',
+    ],
+    spec: { label: 'Folk / Country', mbTag: 'folk', isSubgenre: true },
+  },
+  // ---- OTROS / MUNDO ----
   {
     keys: ['reggaeton', 'regueton', 'reguetón', 'latino', 'latin', 'latin music', 'urbano', 'musica latina', 'música latina'],
     spec: { label: 'Latino / Urbano', mbTag: 'reggaeton', appleGenreId: 12 },
   },
   {
-    keys: ['reggae', 'dub', 'ska', 'dancehall'],
+    keys: ['reggae'],
     spec: { label: 'Reggae', mbTag: 'reggae', appleGenreId: 24 },
   },
   {
-    keys: ['folk', 'indie folk', 'singer-songwriter', 'cantautor', 'acustico', 'acústico'],
-    spec: { label: 'Folk', mbTag: 'folk', appleGenreId: 1289 },
-  },
-  {
-    keys: ['blues', 'electric blues', 'delta blues'],
+    keys: ['blues'],
     spec: { label: 'Blues', mbTag: 'blues', appleGenreId: 2 },
   },
   {
-    keys: ['country', 'americana', 'alt-country'],
-    spec: { label: 'Country', mbTag: 'country', appleGenreId: 6 },
-  },
-  {
-    keys: ['classical', 'clasica', 'clásica', 'musica clasica', 'música clásica', 'orchestral'],
+    keys: ['classical', 'clasica', 'clásica', 'musica clasica', 'música clásica'],
     spec: { label: 'Clásica', mbTag: 'classical', appleGenreId: 5 },
-  },
-  {
-    keys: ['dance', 'disco', 'nu-disco'],
-    spec: { label: 'Dance / Disco', mbTag: 'dance', appleGenreId: 17 },
-  },
-  {
-    keys: ['ambient', 'lo-fi', 'lofi', 'downtempo', 'chillout'],
-    spec: { label: 'Ambient', mbTag: 'ambient', appleGenreId: 1056 },
-  },
-  {
-    keys: ['trip-hop', 'trip hop'],
-    spec: { label: 'Trip-Hop', mbTag: 'trip hop', isSubgenre: true },
   },
   {
     keys: ['soundtrack', 'bso', 'banda sonora', 'bandas sonoras', 'ost', 'score'],
     spec: { label: 'Bandas Sonoras', mbTag: 'soundtrack', appleGenreId: 16 },
   },
   {
-    keys: ['k-pop', 'kpop', 'j-pop', 'jpop', 'pop asiatico', 'asian pop'],
-    spec: { label: 'K-Pop', mbTag: 'k-pop', appleGenreId: 51 },
-  },
-  {
-    keys: ['flamenco', 'salsa', 'bossa nova', 'afrobeat', 'afrobeats', 'cumbia', 'bachata', 'tango'],
+    keys: [
+      'dub',
+      'ska',
+      'dancehall',
+      'rocksteady',
+      'delta blues',
+      'electric blues',
+      'chicago blues',
+      'modern classical',
+      'contemporary classical',
+      'minimalism',
+      'baroque',
+      'flamenco',
+      'salsa',
+      'afrobeat',
+      'afrobeats',
+      'cumbia',
+      'bachata',
+      'tango',
+      'mpb',
+      'tropicalia',
+    ],
     spec: { label: 'Músicas del Mundo', mbTag: 'flamenco', isSubgenre: true },
   },
 ];
@@ -994,10 +1240,119 @@ export async function fetchArtistProfile(
   return { artist: null, results: [] };
 }
 
-export async function fetchMusicBrainzRating(
+const NON_GENRE_TAGS = new Set([
+  'seen live',
+  'favorite',
+  'favorites',
+  'favourites',
+  'album',
+  'albums',
+  'english',
+  'american',
+  'british',
+  'spanish',
+  'french',
+  'german',
+  'japanese',
+  'swedish',
+  'canadian',
+  'australian',
+  'male vocalists',
+  'female vocalists',
+  'instrumental',
+  'explicit',
+  'lp',
+  'ep',
+  'cd',
+  'vinyl',
+]);
+
+const ACRONYM_GENRE_MAP: Record<string, string> = {
+  'r&b': 'R&B',
+  'contemporary r&b': 'Contemporary R&B',
+  'alternative r&b': 'Alternative R&B',
+  'hip hop': 'Hip-Hop',
+  'hip-hop': 'Hip-Hop',
+  'idm': 'IDM',
+  'edm': 'EDM',
+  'ebm': 'EBM',
+  'dnb': 'Drum and Bass',
+  'uk garage': 'UK Garage',
+  'uk drill': 'UK Drill',
+  'lo-fi': 'Lo-Fi',
+  'lo-fi house': 'Lo-Fi House',
+  'nu-disco': 'Nu-Disco',
+  'j-pop': 'J-Pop',
+  'k-pop': 'K-Pop',
+  'p-funk': 'P-Funk',
+  'mpb': 'MPB',
+  'synthpop': 'Synth-Pop',
+  'synth-pop': 'Synth-Pop',
+  'post-punk': 'Post-Punk',
+  'post-rock': 'Post-Rock',
+  'post-hardcore': 'Post-Hardcore',
+  'post-metal': 'Post-Metal',
+  'post-bop': 'Post-Bop',
+  'trip-hop': 'Trip-Hop',
+  'neo-soul': 'Neo-Soul',
+  'alt-country': 'Alt-Country',
+};
+
+function formatGenreLabel(raw: string): string {
+  const clean = raw.trim().replace(/\s+/g, ' ');
+  const lower = clean.toLowerCase();
+  if (ACRONYM_GENRE_MAP[lower]) return ACRONYM_GENRE_MAP[lower];
+  return clean.replace(/(^|[\s-/])([a-záéíóúñ])/gi, (_, sep, ch) => `${sep}${ch.toUpperCase()}`);
+}
+
+function extractMusicBrainzGenres(rg: any, max = 6): string[] {
+  const official: any[] = Array.isArray(rg?.genres) ? rg.genres : [];
+  const tags: any[] = Array.isArray(rg?.tags) ? rg.tags : [];
+  const source = official.length > 0 ? official : tags;
+
+  const seen = new Set<string>();
+  const out: string[] = [];
+
+  for (const g of [...source].sort((a, b) => (Number(b.count) || 0) - (Number(a.count) || 0))) {
+    const rawName = String(g?.name || '').trim();
+    const lower = rawName.toLowerCase();
+    if (!rawName || lower.length < 2 || lower.length > 34) continue;
+    if (/^\d{4}s?$/.test(lower) || NON_GENRE_TAGS.has(lower)) continue;
+    const formatted = formatGenreLabel(rawName);
+    const key = cleanGenreKey(formatted);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(formatted);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+function mergeAlbumGenres(primary: string[], fallback: string[], max = 6): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const g of [...primary, ...fallback]) {
+    const formatted = formatGenreLabel(String(g || ''));
+    const key = cleanGenreKey(formatted);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(formatted);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+export interface MusicBrainzMetaResult {
+  rating: number | null;
+  count: number;
+  source: 'MusicBrainz' | null;
+  genres: string[];
+}
+
+export async function fetchMusicBrainzMetadata(
   artist: string,
   title: string
-): Promise<{ rating: number; count: number; source: 'MusicBrainz' } | null> {
+): Promise<MusicBrainzMetaResult | null> {
   const cleanTitle = title
     .replace(/[’‘]/g, "'")
     .replace(/\(.*?\)|\[.*?\]/g, '')
@@ -1033,7 +1388,7 @@ export async function fetchMusicBrainzRating(
 
     if (!rgs.length) return null;
 
-    // Puntuar candidatos dando prioridad al release-group de estudio original (donde se concentran los votos en MusicBrainz)
+    // Puntuar candidatos dando prioridad al release-group de estudio original (donde se concentran votos y subgéneros)
     const ranked = rgs
       .filter((rg) => rg?.id)
       .map((rg) => {
@@ -1054,26 +1409,49 @@ export async function fetchMusicBrainzRating(
 
     const candidates = (ranked.length ? ranked.map((x) => x.rg) : [rgs[0]]).slice(0, 2);
 
+    let bestGenres: string[] = [];
+    let bestRating: number | null = null;
+    let bestCount = 0;
+
     for (const cand of candidates) {
       const details = await fetchJson(
-        `${MB_BASE}/release-group/${encodeURIComponent(cand.id)}?inc=ratings&fmt=json`,
+        `${MB_BASE}/release-group/${encodeURIComponent(cand.id)}?inc=ratings+genres+tags&fmt=json`,
         { 'User-Agent': USER_AGENT },
         3800
       ).catch(() => null);
+      if (!details) continue;
+
+      const genres = extractMusicBrainzGenres(details, 6);
+      if (genres.length > bestGenres.length) bestGenres = genres;
+
       const val = details?.rating?.value;
       const count = Number(details?.rating?.['votes-count'] || 0);
-      if (val != null && count > 0) {
-        return {
-          rating: Math.round(Number(val) * 100) / 100,
-          count,
-          source: 'MusicBrainz',
-        };
+      if (val != null && count > bestCount) {
+        bestRating = Math.round(Number(val) * 100) / 100;
+        bestCount = count;
       }
+      if (bestRating != null && bestGenres.length >= 2) break;
     }
-    return null;
+
+    if (bestRating == null && bestGenres.length === 0) return null;
+    return {
+      rating: bestRating,
+      count: bestCount,
+      source: bestRating != null ? 'MusicBrainz' : null,
+      genres: bestGenres,
+    };
   } catch {
     return null;
   }
+}
+
+export async function fetchMusicBrainzRating(
+  artist: string,
+  title: string
+): Promise<{ rating: number; count: number; source: 'MusicBrainz' } | null> {
+  const meta = await fetchMusicBrainzMetadata(artist, title);
+  if (!meta || meta.rating == null || meta.count <= 0) return null;
+  return { rating: meta.rating, count: meta.count, source: 'MusicBrainz' };
 }
 
 export async function fetchMusicBrainzAlbumDetails(mbid: string): Promise<AlbumRecordInput> {
@@ -1088,10 +1466,7 @@ export async function fetchMusicBrainzAlbumDetails(mbid: string): Promise<AlbumR
     throw new HttpError(502, 'Error al consultar MusicBrainz');
   });
 
-  const genres: string[] = (rg.genres?.length ? rg.genres : rg.tags || [])
-    .sort((a: any, b: any) => (b.count || 0) - (a.count || 0))
-    .slice(0, 8)
-    .map((g: any) => g.name);
+  const genres = extractMusicBrainzGenres(rg, 8);
 
   let tracks: { position: number; title: string; length?: number }[] = [];
   const release = pickRelease(rg.releases || []);
@@ -1142,21 +1517,31 @@ export async function fetchMusicBrainzAlbumDetails(mbid: string): Promise<AlbumR
 export async function fetchAlbumDetails(id: string): Promise<AlbumRecordInput> {
   if (id.startsWith('itunes-')) {
     const album = await fetchItunesAlbumDetails(id);
-    const ext = await fetchMusicBrainzRating(album.artist, album.title);
-    if (ext) {
-      album.external_rating = ext.rating;
-      album.external_rating_count = ext.count;
-      album.external_rating_source = ext.source;
+    const meta = await fetchMusicBrainzMetadata(album.artist, album.title);
+    if (meta) {
+      if (meta.genres.length > 0) {
+        album.genres = mergeAlbumGenres(meta.genres, album.genres, 6);
+      }
+      if (meta.rating != null && meta.count > 0) {
+        album.external_rating = meta.rating;
+        album.external_rating_count = meta.count;
+        album.external_rating_source = 'MusicBrainz';
+      }
     }
     return album;
   }
   if (id.startsWith('deezer-')) {
     const album = await fetchDeezerAlbumDetails(id);
-    const ext = await fetchMusicBrainzRating(album.artist, album.title);
-    if (ext) {
-      album.external_rating = ext.rating;
-      album.external_rating_count = ext.count;
-      album.external_rating_source = ext.source;
+    const meta = await fetchMusicBrainzMetadata(album.artist, album.title);
+    if (meta) {
+      if (meta.genres.length > 0) {
+        album.genres = mergeAlbumGenres(meta.genres, album.genres, 6);
+      }
+      if (meta.rating != null && meta.count > 0) {
+        album.external_rating = meta.rating;
+        album.external_rating_count = meta.count;
+        album.external_rating_source = 'MusicBrainz';
+      }
     }
     return album;
   }

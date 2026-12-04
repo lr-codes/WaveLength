@@ -862,7 +862,9 @@ export async function ensureAlbumInDb(mbid: string): Promise<Album> {
       existing &&
       Array.isArray(existing.tracks) &&
       existing.tracks.length > 0 &&
-      existing.external_rating != null
+      existing.external_rating != null &&
+      Array.isArray(existing.genres) &&
+      existing.genres.length >= 2
     ) {
       return formatAlbum(existing);
     }

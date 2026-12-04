@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { assertAlbumId, HttpError, qs, route } from './_lib/http.js';
-import { fetchAlbumDetails, fetchLiveFeatured, fetchMusicBrainzRating } from './_lib/music.js';
+import { fetchAlbumDetails, fetchLiveFeatured, fetchMusicBrainzMetadata } from './_lib/music.js';
 import { db } from './_lib/supabase.js';
 
 function formatAlbum(row: any, extOverride?: { rating: number; count: number; source: string } | null) {
@@ -79,19 +79,29 @@ export default route(async (req: VercelRequest, res: VercelResponse) => {
         : Infinity;
       if (detailsAge < 1000 * 60 * 60 * 24 * 30 && Array.isArray(existing.tracks) && existing.tracks.length > 0) {
         let extOverride: { rating: number; count: number; source: string } | null = null;
-        if (existing.external_rating == null) {
-          extOverride = await fetchMusicBrainzRating(existing.artist, existing.title);
-          if (extOverride) {
-            // Intentar cachear la nota externa en Supabase (sin fallar si aún no se aplicó 0005)
-            await supabase
-              .from('albums')
-              .update({
-                external_rating: extOverride.rating,
-                external_rating_count: extOverride.count,
-                external_rating_source: extOverride.source,
-              })
-              .eq('id', existing.id)
-              .then(() => undefined, () => undefined);
+        const needsGenres = !Array.isArray(existing.genres) || existing.genres.length <= 1;
+        if (existing.external_rating == null || needsGenres) {
+          const meta = await fetchMusicBrainzMetadata(existing.artist, existing.title);
+          if (meta) {
+            const updates: Record<string, any> = {};
+            if (meta.genres.length > 0 && needsGenres) {
+              const merged = Array.from(new Set([...meta.genres, ...(existing.genres || [])])).slice(0, 6);
+              existing.genres = merged;
+              updates.genres = merged;
+            }
+            if (meta.rating != null && meta.count > 0 && existing.external_rating == null) {
+              extOverride = { rating: meta.rating, count: meta.count, source: 'MusicBrainz' };
+              updates.external_rating = meta.rating;
+              updates.external_rating_count = meta.count;
+              updates.external_rating_source = 'MusicBrainz';
+            }
+            if (Object.keys(updates).length > 0) {
+              await supabase
+                .from('albums')
+                .update(updates)
+                .eq('id', existing.id)
+                .then(() => undefined, () => undefined);
+            }
           }
         }
         res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300');

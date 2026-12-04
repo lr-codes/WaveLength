@@ -4849,3 +4849,60 @@ button, input, textarea, select {
     font-size: 0.75rem;
   }
 }
+
+
+/* Hierarchical Genre & Subgenre Explorer */
+.genre-explorer {
+  margin-top: 0.9rem;
+  margin-bottom: 1.15rem;
+}
+
+.genre-explorer__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.genre-explorer__close {
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.genre-explorer__close:hover {
+  color: var(--text-white);
+}
+
+.genre-explorer__families {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.genre-explorer__subpanel {
+  margin-top: 0.7rem;
+  padding: 0.85rem 0.95rem;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.genre-explorer__subhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.6rem;
+}
+
+.genre-explorer__sublist {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}

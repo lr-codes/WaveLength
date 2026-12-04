@@ -4,26 +4,10 @@ import * as api from '../services/api';
 import AlbumCard from '../components/music/AlbumCard';
 import { EmptyState, SkeletonGrid } from '../components/common/Skeleton';
 import { FALLBACK_COVER } from '../utils/helpers';
+import { findFamilyForGenre, GENRE_FAMILIES, type GenreFamily } from '../utils/genres';
 import type { ArtistSearchResult, SearchResult } from '../types';
 
 type SearchTab = 'all' | 'artists' | 'albums';
-
-const QUICK_GENRES = [
-  'Hip Hop',
-  'Rock',
-  'Pop',
-  'Electronic',
-  'Indie',
-  'R&B',
-  'Soul',
-  'Jazz',
-  'Metal',
-  'Post-Punk',
-  'Shoegaze',
-  'Punk',
-  'Latino',
-  'Folk',
-];
 
 function formatFans(n?: number): string {
   if (!n) return '';
@@ -39,6 +23,10 @@ export default function Search() {
   const initialQ = params.get('q') || initialGenre;
   const [q, setQ] = useState(initialQ);
   const [forceGenre, setForceGenre] = useState(Boolean(initialGenre));
+  const [openFamilyId, setOpenFamilyId] = useState<string | null>(() => {
+    const matched = findFamilyForGenre(initialGenre || initialQ);
+    return matched ? matched.id : null;
+  });
   const [tab, setTab] = useState<SearchTab>('all');
   const [showAllArtistsInAll, setShowAllArtistsInAll] = useState(false);
 
@@ -53,6 +41,8 @@ export default function Search() {
   useEffect(() => {
     setQ(initialQ);
     setForceGenre(Boolean(initialGenre));
+    const matched = findFamilyForGenre(initialGenre || initialQ);
+    if (matched) setOpenFamilyId(matched.id);
   }, [initialQ, initialGenre]);
 
   // Cargar tendencias en vivo al abrir Buscar sin texto
@@ -114,13 +104,23 @@ export default function Search() {
     });
   };
 
-  const selectGenrePill = (genreName: string) => {
+  const selectGenreQuery = (genreName: string, familyId?: string) => {
+    if (familyId) setOpenFamilyId(familyId);
     setForceGenre(true);
     setQ(genreName);
     setTab('all');
     setParams({ genre: genreName }, { replace: true });
   };
 
+  const toggleFamily = (fam: GenreFamily) => {
+    if (openFamilyId === fam.id) {
+      setOpenFamilyId(null);
+    } else {
+      setOpenFamilyId(fam.id);
+    }
+  };
+
+  const activeFamily = GENRE_FAMILIES.find((f) => f.id === openFamilyId) || null;
   const showingSearch = q.trim().length >= 2;
   const visibleArtists =
     tab === 'artists' || showAllArtistsInAll ? artists : artists.slice(0, 12);
@@ -133,7 +133,7 @@ export default function Search() {
           id="search-page-input"
           className="input input--xl"
           autoFocus
-          placeholder="Busca artistas, álbumes o géneros (ej: Hip Hop, Radiohead, Shoegaze)…"
+          placeholder="Busca artistas, álbumes o subgéneros (ej: Shoegaze, Deep House, Blackgaze)…"
           value={q}
           onChange={(e) => {
             setForceGenre(false);
@@ -142,25 +142,77 @@ export default function Search() {
         />
       </div>
 
-      {/* Acceso rápido por géneros */}
-      <div className="genre-nav" style={{ paddingTop: '0.75rem', paddingBottom: '0.25rem' }}>
-        <span className="genre-nav__title">GÉNEROS:</span>
-        <div className="genre-nav__list">
-          {QUICK_GENRES.map((g) => {
-            const isSelected = q.trim().toLowerCase() === g.toLowerCase();
+      {/* Explorador jerárquico de géneros y subgéneros */}
+      <section className="genre-explorer" aria-label="Explorar géneros y subgéneros">
+        <div className="genre-explorer__head">
+          <span className="genre-nav__title">EXPLORAR POR GÉNERO Y SUBGÉNERO</span>
+          {activeFamily && (
+            <button
+              type="button"
+              className="genre-explorer__close"
+              onClick={() => setOpenFamilyId(null)}
+            >
+              Ocultar subgéneros ×
+            </button>
+          )}
+        </div>
+
+        <div className="genre-explorer__families">
+          {GENRE_FAMILIES.map((fam) => {
+            const isOpen = openFamilyId === fam.id;
+            const isActiveQuery =
+              q.trim().toLowerCase() === fam.query.toLowerCase() ||
+              fam.subgenres.some((s) => s.toLowerCase() === q.trim().toLowerCase());
             return (
               <button
-                key={g}
+                key={fam.id}
                 type="button"
-                className={`genre-pill ${isSelected ? 'genre-pill--active' : ''}`}
-                onClick={() => selectGenrePill(g)}
+                aria-expanded={isOpen}
+                className={`genre-pill ${isOpen || isActiveQuery ? 'genre-pill--active' : ''}`}
+                onClick={() => toggleFamily(fam)}
               >
-                {g}
+                {fam.label} {isOpen ? '▴' : '▾'}
               </button>
             );
           })}
         </div>
-      </div>
+
+        {activeFamily && (
+          <div className="genre-explorer__subpanel">
+            <div className="genre-explorer__subhead">
+              <span className="muted small">
+                Subgéneros de <strong>{activeFamily.label}</strong>
+              </span>
+              {activeFamily.id !== 'other' && (
+                <button
+                  type="button"
+                  className={`chip chip--xs chip--toggle ${
+                    q.trim().toLowerCase() === activeFamily.query.toLowerCase() ? 'chip--on' : ''
+                  }`}
+                  onClick={() => selectGenreQuery(activeFamily.query, activeFamily.id)}
+                >
+                  Ver todo {activeFamily.label} →
+                </button>
+              )}
+            </div>
+            <div className="genre-explorer__sublist">
+              {activeFamily.subgenres.map((sub) => {
+                const isSelected = q.trim().toLowerCase() === sub.toLowerCase();
+                return (
+                  <button
+                    key={sub}
+                    type="button"
+                    className={`chip chip--xs chip--toggle ${isSelected ? 'chip--on' : ''}`}
+                    onClick={() => selectGenreQuery(sub, activeFamily.id)}
+                  >
+                    {sub}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </section>
 
       {error && <p className="error">{error}</p>}
 
@@ -299,7 +351,7 @@ export default function Search() {
           {trending === null ? (
             <SkeletonGrid />
           ) : trending.length === 0 ? (
-            <EmptyState>Escribe un artista, álbum o género para explorar el catálogo musical.</EmptyState>
+            <EmptyState>Escribe un artista, álbum o subgénero para explorar el catálogo musical.</EmptyState>
           ) : (
             <div className="album-grid">
               {trending.map((r) => (

@@ -251,9 +251,14 @@ export default function AlbumDetail() {
             {album.genres?.length > 0 && (
               <div className="tags">
                 {album.genres.map((g) => (
-                  <span key={g} className="chip">
+                  <Link
+                    key={g}
+                    to={`/search?genre=${encodeURIComponent(g)}`}
+                    className="chip chip--tag-link"
+                    title={`Explorar ${g}`}
+                  >
                     {g}
-                  </span>
+                  </Link>
                 ))}
               </div>
             )}
