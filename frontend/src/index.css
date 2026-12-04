@@ -5125,3 +5125,97 @@ button, input, textarea, select {
     grid-template-columns: 1fr;
   }
 }
+
+
+/* 3-Level Genre Explorer (Familia -> Rama -> Subgénero) */
+.genre-explorer__top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+  padding-bottom: 0.7rem;
+  margin-bottom: 0.75rem;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.genre-explorer__breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+  font-size: 0.8rem;
+}
+
+.genre-crumb {
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: var(--text-secondary);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.genre-crumb:hover,
+.genre-crumb--current {
+  color: var(--text-white);
+}
+
+.genre-explorer__filter {
+  min-width: 210px;
+  max-width: 100%;
+}
+
+.genre-explorer__level {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.genre-explorer__level--l3 {
+  margin-top: 0.85rem;
+  padding-top: 0.8rem;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.genre-explorer__branches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.genre-branch-btn {
+  background-color: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 0.35rem 0.68rem;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.genre-branch-btn:hover {
+  background-color: var(--bg-surface-elevated);
+  border-color: var(--border-medium);
+  color: var(--text-white);
+}
+
+.genre-branch-btn.is-active {
+  background-color: var(--bg-surface-elevated);
+  border-color: var(--rym-cyan);
+  color: var(--text-white);
+}
+
+.genre-chip-path {
+  opacity: 0.65;
+  font-weight: 500;
+}
+
+@media (max-width: 768px) {
+  .genre-explorer__filter {
+    width: 100%;
+    min-width: 0;
+  }
+}

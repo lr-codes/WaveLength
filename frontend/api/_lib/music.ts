@@ -671,6 +671,62 @@ const cleanGenreKey = (s: string) =>
     .replace(/\s+/g, ' ')
     .trim();
 
+// Subgéneros adicionales de Nivel 2 y 3 (taxonomía abierta MusicBrainz) reconocidos directamente al buscar por texto
+const EXTRA_SUBGENRE_TAGS: string[] = [
+  // Rock
+  'slacker rock', 'jangle pop', 'madchester', 'indietronica', 'no wave', 'dance-punk',
+  'post-punk revival', 'deathrock', 'synth-punk', 'screamo', 'crust punk', 'anarcho-punk',
+  'skate punk', 'd-beat', 'riot grrrl', 'canterbury scene', 'zeuhl', 'avant-prog',
+  'symphonic prog', 'neo-prog', 'acid rock', 'neo-psychedelia', 'garage punk',
+  'southern rock', 'heartland rock',
+  // Metal
+  'depressive black metal', 'melodic black metal', 'symphonic black metal', 'raw black metal',
+  'post-black metal', 'blackened death metal', 'old school death metal', 'progressive death metal',
+  'death-doom', 'slam death metal', 'dissonant death metal', 'traditional doom metal',
+  'atmospheric sludge', 'epic doom metal', 'speed metal', 'nwobhm', 'djent', 'viking metal',
+  'mathcore', 'alternative metal', 'rap metal', 'crossover thrash',
+  // Electrónica & House & Techno
+  'garage house', 'hard techno', 'melodic techno', 'leftfield techno', 'electroacoustic',
+  'musique concrete', 'new age', 'plunderphonics', 'sound collage', 'liquid drum and bass',
+  'neurofunk', '2-step', 'future garage', 'breakcore',
+  // Pop
+  'hypnagogic pop', 'bedroom pop', 'bubblegum bass', 'eurodance', 'new romantic', 'futurepop',
+  'kayokyoku', 'mandopop', 'cantopop', 'french pop', 'chanson', 'latin pop',
+  // Hip-Hop
+  'g-funk', 'memphis rap', 'dirty south', 'golden age hip-hop', 'old school hip-hop',
+  'lo-fi hip-hop', 'instrumental hip-hop', 'turntablism', 'horrorcore', 'chicago drill',
+  'pluggnb', 'rage', 'emo rap', 'phonk', 'latin trap', 'crunk', 'hyphy',
+  // R&B / Soul / Funk
+  'new jack swing', 'trap soul', 'bedroom r&b', 'doo-wop', 'northern soul', 'smooth soul',
+  'blue-eyed soul', 'chicago soul', 'gospel', 'jazz-funk', 'synth-funk', 'afro-funk',
+  'deep funk', 'go-go', 'funk rock',
+  // Jazz
+  'vocal jazz', 'dixieland', 'gypsy jazz', 'third stream', 'dark jazz', 'soul jazz',
+  'latin jazz', 'afro-cuban jazz',
+  // Folk / Country / Blues
+  'traditional folk', 'celtic folk', 'honky tonk', 'country rock', 'nashville sound',
+  'gothic country', 'progressive bluegrass', 'acoustic blues', 'texas blues', 'country blues',
+  'jump blues', 'soul blues',
+  // Latino / Caribe / Mundo / Clásica / BSO
+  'bolero', 'corridos tumbados', 'regional mexicano', 'rock en espanol', 'nueva trova',
+  'merengue', 'vallenato', 'samba', 'fado', 'rumba', 'copla', 'roots reggae', 'highlife',
+  'desert blues', 'gnawa', 'ethio-jazz', 'amapiano', 'romantic', 'impressionism',
+  'chamber music', 'opera', 'choral', 'orchestral', 'film score', 'video game music',
+  'anime soundtrack', 'musical theatre', 'library music',
+];
+
+const EXTRA_SUBGENRE_SET = new Set(
+  EXTRA_SUBGENRE_TAGS.map((s) =>
+    s
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[-_/]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+  )
+);
+
 export function resolveGenreQuery(q: string, forceGenre = false): GenreSpec | null {
   const clean = cleanGenreKey(q);
   if (!clean) return null;
@@ -682,7 +738,7 @@ export function resolveGenreQuery(q: string, forceGenre = false): GenreSpec | nu
         return {
           ...entry.spec,
           label: useExactSubTag
-            ? q.trim().replace(/\b\w/g, (c) => c.toUpperCase())
+            ? formatGenreLabel(q.trim())
             : entry.spec.label,
           mbTag: useExactSubTag ? q.trim().toLowerCase() : entry.spec.mbTag,
         };
@@ -690,9 +746,9 @@ export function resolveGenreQuery(q: string, forceGenre = false): GenreSpec | nu
     }
   }
 
-  if (forceGenre) {
+  if (EXTRA_SUBGENRE_SET.has(clean) || forceGenre) {
     return {
-      label: q.trim().replace(/\b\w/g, (c) => c.toUpperCase()),
+      label: formatGenreLabel(q.trim()),
       mbTag: q.trim().toLowerCase(),
       isSubgenre: true,
     };

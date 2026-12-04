@@ -1,11 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import * as api from '../services/api';
 import AlbumCard from '../components/music/AlbumCard';
 import UserRow from '../components/social/UserRow';
 import { EmptyState, SkeletonGrid } from '../components/common/Skeleton';
 import { FALLBACK_COVER } from '../utils/helpers';
-import { findFamilyForGenre, GENRE_FAMILIES, type GenreFamily } from '../utils/genres';
+import {
+  findGenreLocation,
+  GENRE_FAMILIES,
+  searchGenreNodes,
+  type GenreBranch,
+  type GenreFamily,
+} from '../utils/genres';
 import type { ArtistSearchResult, SearchResult, UserSummary } from '../types';
 
 type SearchTab = 'all' | 'artists' | 'albums' | 'users';
@@ -22,12 +28,15 @@ export default function Search() {
   const navigate = useNavigate();
   const initialGenre = params.get('genre') || '';
   const initialQ = params.get('q') || initialGenre;
+  const initialLoc = findGenreLocation(initialGenre || initialQ);
+
   const [q, setQ] = useState(initialQ);
   const [forceGenre, setForceGenre] = useState(Boolean(initialGenre));
-  const [openFamilyId, setOpenFamilyId] = useState<string | null>(() => {
-    const matched = findFamilyForGenre(initialGenre || initialQ);
-    return matched ? matched.id : null;
-  });
+  const [openFamilyId, setOpenFamilyId] = useState<string | null>(initialLoc?.family.id || null);
+  const [openBranchId, setOpenBranchId] = useState<string | null>(
+    initialLoc?.branch?.id || initialLoc?.family.branches[0]?.id || null
+  );
+  const [genreFilter, setGenreFilter] = useState('');
   const [tab, setTab] = useState<SearchTab>('all');
   const [showAllArtistsInAll, setShowAllArtistsInAll] = useState(false);
 
@@ -43,8 +52,11 @@ export default function Search() {
   useEffect(() => {
     setQ(initialQ);
     setForceGenre(Boolean(initialGenre));
-    const matched = findFamilyForGenre(initialGenre || initialQ);
-    if (matched) setOpenFamilyId(matched.id);
+    const loc = findGenreLocation(initialGenre || initialQ);
+    if (loc) {
+      setOpenFamilyId(loc.family.id);
+      setOpenBranchId(loc.branch?.id || loc.family.branches[0]?.id || null);
+    }
   }, [initialQ, initialGenre]);
 
   // Cargar tendencias en vivo al abrir Buscar sin texto
@@ -110,8 +122,10 @@ export default function Search() {
     });
   };
 
-  const selectGenreQuery = (genreName: string, familyId?: string) => {
+  const selectGenreQuery = (genreName: string, familyId?: string, branchId?: string | null) => {
     if (familyId) setOpenFamilyId(familyId);
+    if (branchId !== undefined) setOpenBranchId(branchId);
+    setGenreFilter('');
     setForceGenre(true);
     setQ(genreName);
     setTab('all');
@@ -121,12 +135,23 @@ export default function Search() {
   const toggleFamily = (fam: GenreFamily) => {
     if (openFamilyId === fam.id) {
       setOpenFamilyId(null);
+      setOpenBranchId(null);
     } else {
       setOpenFamilyId(fam.id);
+      setOpenBranchId(fam.branches[0]?.id || null);
     }
   };
 
+  const selectBranch = (br: GenreBranch) => {
+    setOpenBranchId(br.id);
+  };
+
   const activeFamily = GENRE_FAMILIES.find((f) => f.id === openFamilyId) || null;
+  const activeBranch =
+    activeFamily?.branches.find((b) => b.id === openBranchId) || activeFamily?.branches[0] || null;
+  const currentLoc = useMemo(() => findGenreLocation(q), [q]);
+  const quickFilterMatches = useMemo(() => searchGenreNodes(genreFilter), [genreFilter]);
+
   const showingSearch = q.trim().length >= 2;
   const visibleArtists =
     tab === 'artists' || showAllArtistsInAll ? artists : artists.slice(0, 12);
@@ -148,33 +173,36 @@ export default function Search() {
         />
       </div>
 
-      {/* Explorador jerárquico de géneros y subgéneros */}
-      <section className="genre-explorer" aria-label="Explorar géneros y subgéneros">
+      {/* Explorador jerárquico de 3 niveles (Familia → Rama → Subgénero) */}
+      <section className="genre-explorer" aria-label="Explorar géneros y subgéneros en 3 niveles">
         <div className="genre-explorer__head">
-          <span className="genre-nav__title">EXPLORAR POR GÉNERO Y SUBGÉNERO</span>
+          <span className="genre-nav__title">ÁRBOL DE GÉNEROS (3 NIVELES)</span>
           {activeFamily && (
             <button
               type="button"
               className="genre-explorer__close"
-              onClick={() => setOpenFamilyId(null)}
+              onClick={() => {
+                setOpenFamilyId(null);
+                setOpenBranchId(null);
+                setGenreFilter('');
+              }}
             >
-              Ocultar subgéneros ×
+              Cerrar árbol ×
             </button>
           )}
         </div>
 
+        {/* Nivel 1: Familias principales */}
         <div className="genre-explorer__families">
           {GENRE_FAMILIES.map((fam) => {
             const isOpen = openFamilyId === fam.id;
-            const isActiveQuery =
-              q.trim().toLowerCase() === fam.query.toLowerCase() ||
-              fam.subgenres.some((s) => s.toLowerCase() === q.trim().toLowerCase());
+            const isActiveLoc = currentLoc?.family.id === fam.id;
             return (
               <button
                 key={fam.id}
                 type="button"
                 aria-expanded={isOpen}
-                className={`genre-pill ${isOpen || isActiveQuery ? 'genre-pill--active' : ''}`}
+                className={`genre-pill ${isOpen || isActiveLoc ? 'genre-pill--active' : ''}`}
                 onClick={() => toggleFamily(fam)}
               >
                 {fam.label} {isOpen ? '▴' : '▾'}
@@ -183,39 +211,148 @@ export default function Search() {
           })}
         </div>
 
+        {/* Panel desplegado: filtro instantáneo + Nivel 2 (Ramas) + Nivel 3 (Subgéneros) */}
         {activeFamily && (
           <div className="genre-explorer__subpanel">
-            <div className="genre-explorer__subhead">
-              <span className="muted small">
-                Subgéneros de <strong>{activeFamily.label}</strong>
-              </span>
-              {activeFamily.id !== 'other' && (
+            <div className="genre-explorer__top-bar">
+              <div className="genre-explorer__breadcrumb">
                 <button
                   type="button"
-                  className={`chip chip--xs chip--toggle ${
-                    q.trim().toLowerCase() === activeFamily.query.toLowerCase() ? 'chip--on' : ''
-                  }`}
-                  onClick={() => selectGenreQuery(activeFamily.query, activeFamily.id)}
+                  className="genre-crumb"
+                  onClick={() => selectGenreQuery(activeFamily.query, activeFamily.id, activeBranch?.id || null)}
                 >
-                  Ver todo {activeFamily.label} →
+                  {activeFamily.label}
                 </button>
-              )}
+                {activeBranch && (
+                  <>
+                    <span className="muted">›</span>
+                    <button
+                      type="button"
+                      className="genre-crumb"
+                      onClick={() => selectGenreQuery(activeBranch.query, activeFamily.id, activeBranch.id)}
+                    >
+                      {activeBranch.label}
+                    </button>
+                  </>
+                )}
+                {currentLoc?.subgenre && currentLoc.branch?.id === activeBranch?.id && (
+                  <>
+                    <span className="muted">›</span>
+                    <span className="genre-crumb genre-crumb--current">{currentLoc.subgenre}</span>
+                  </>
+                )}
+              </div>
+
+              <input
+                type="search"
+                className="input input--compact genre-explorer__filter"
+                placeholder="Filtrar subgénero (ej: blackgaze, house…)"
+                value={genreFilter}
+                onChange={(e) => setGenreFilter(e.target.value)}
+                aria-label="Filtrar subgéneros del árbol"
+              />
             </div>
-            <div className="genre-explorer__sublist">
-              {activeFamily.subgenres.map((sub) => {
-                const isSelected = q.trim().toLowerCase() === sub.toLowerCase();
-                return (
-                  <button
-                    key={sub}
-                    type="button"
-                    className={`chip chip--xs chip--toggle ${isSelected ? 'chip--on' : ''}`}
-                    onClick={() => selectGenreQuery(sub, activeFamily.id)}
-                  >
-                    {sub}
-                  </button>
-                );
-              })}
-            </div>
+
+            {genreFilter.trim().length >= 2 ? (
+              <div className="genre-explorer__filter-results">
+                {quickFilterMatches.length === 0 ? (
+                  <p className="muted small">
+                    Sin coincidencias en el árbol. Pulsa Enter arriba para buscar «{genreFilter.trim()}» directamente en MusicBrainz.
+                  </p>
+                ) : (
+                  <div className="genre-explorer__sublist">
+                    {quickFilterMatches.map((m) => (
+                      <button
+                        key={m.query}
+                        type="button"
+                        className={`chip chip--xs chip--toggle ${
+                          q.trim().toLowerCase() === m.query.toLowerCase() ? 'chip--on' : ''
+                        }`}
+                        title={m.path}
+                        onClick={() => {
+                          const loc = findGenreLocation(m.query);
+                          selectGenreQuery(m.query, loc?.family.id, loc?.branch?.id || null);
+                        }}
+                      >
+                        {m.label} <span className="genre-chip-path">· {m.path.split(' › ')[0]}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <>
+                {/* Nivel 2: Ramas dentro de la familia */}
+                <div className="genre-explorer__level">
+                  <div className="genre-explorer__subhead">
+                    <span className="muted small">
+                      Nivel 2 · Ramas de <strong>{activeFamily.label}</strong>
+                    </span>
+                    <button
+                      type="button"
+                      className={`chip chip--xs chip--toggle ${
+                        q.trim().toLowerCase() === activeFamily.query.toLowerCase() ? 'chip--on' : ''
+                      }`}
+                      onClick={() => selectGenreQuery(activeFamily.query, activeFamily.id, activeBranch?.id || null)}
+                    >
+                      Explorar todo {activeFamily.label} →
+                    </button>
+                  </div>
+                  <div className="genre-explorer__branches" role="tablist">
+                    {activeFamily.branches.map((br) => {
+                      const isSelectedBranch = activeBranch?.id === br.id;
+                      return (
+                        <button
+                          key={br.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={isSelectedBranch}
+                          className={`genre-branch-btn ${isSelectedBranch ? 'is-active' : ''}`}
+                          onClick={() => selectBranch(br)}
+                        >
+                          {br.label} <span className="muted">({br.subgenres.length})</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Nivel 3: Subgéneros específicos de la rama seleccionada */}
+                {activeBranch && (
+                  <div className="genre-explorer__level genre-explorer__level--l3">
+                    <div className="genre-explorer__subhead">
+                      <span className="muted small">
+                        Nivel 3 · Subgéneros de <strong>{activeBranch.label}</strong>
+                      </span>
+                      <button
+                        type="button"
+                        className={`chip chip--xs chip--toggle ${
+                          q.trim().toLowerCase() === activeBranch.query.toLowerCase() ? 'chip--on' : ''
+                        }`}
+                        onClick={() => selectGenreQuery(activeBranch.query, activeFamily.id, activeBranch.id)}
+                      >
+                        Ver todo {activeBranch.label} →
+                      </button>
+                    </div>
+                    <div className="genre-explorer__sublist">
+                      {activeBranch.subgenres.map((sub) => {
+                        const isSelected = q.trim().toLowerCase() === sub.toLowerCase();
+                        return (
+                          <button
+                            key={sub}
+                            type="button"
+                            className={`chip chip--xs chip--toggle ${isSelected ? 'chip--on' : ''}`}
+                            onClick={() => selectGenreQuery(sub, activeFamily.id, activeBranch.id)}
+                          >
+                            {sub}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
           </div>
         )}
       </section>
@@ -288,6 +425,7 @@ export default function Search() {
               {tab === 'users' && !loading && users.length === 0 && (
                 <EmptyState>No se encontraron usuarios para «{q}».</EmptyState>
               )}
+
               {(tab === 'all' || tab === 'artists') && artists.length > 0 && (
                 <section className="section">
                   <div className="section__head">
@@ -396,7 +534,7 @@ export default function Search() {
           {trending === null ? (
             <SkeletonGrid />
           ) : trending.length === 0 ? (
-            <EmptyState>Escribe un artista, álbum o subgénero para explorar el catálogo musical.</EmptyState>
+            <EmptyState>Escribe un artista, álbum, subgénero o @usuario para explorar.</EmptyState>
           ) : (
             <div className="album-grid">
               {trending.map((r) => (

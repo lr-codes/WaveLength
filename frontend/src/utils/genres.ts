@@ -1,229 +1,658 @@
-export interface GenreFamily {
+export interface GenreBranch {
   id: string;
   label: string;
-  /** Valor de búsqueda cuando el usuario selecciona la familia completa */
+  /** Etiqueta/consulta para explorar toda esta rama (Nivel 2) */
   query: string;
+  /** Subgéneros específicos de Nivel 3 */
   subgenres: string[];
 }
 
-/** Taxonomía jerárquica de géneros y subgéneros (estilo RYM) para explorar en Buscar. */
+export interface GenreFamily {
+  id: string;
+  label: string;
+  /** Consulta para explorar todo el macro-género (Nivel 1) */
+  query: string;
+  /** Ramas intermedias (Nivel 2) */
+  branches: GenreBranch[];
+}
+
+/**
+ * Árbol jerárquico de géneros musicales de 3 niveles (Nivel 1: Familia → Nivel 2: Rama → Nivel 3: Subgénero),
+ * alineado con la taxonomía abierta de MusicBrainz (~280 subgéneros reales).
+ */
 export const GENRE_FAMILIES: GenreFamily[] = [
   {
     id: 'rock',
     label: 'Rock',
     query: 'Rock',
-    subgenres: [
-      'Indie Rock',
-      'Alternative Rock',
-      'Post-Punk',
-      'Shoegaze',
-      'Post-Rock',
-      'Math Rock',
-      'Noise Rock',
-      'Progressive Rock',
-      'Psychedelic Rock',
-      'Art Rock',
-      'Krautrock',
-      'Garage Rock',
-      'Grunge',
-      'Slowcore',
-      'Punk Rock',
-      'Hardcore Punk',
-      'Post-Hardcore',
-      'Emo',
-      'Midwest Emo',
-      'Gothic Rock',
-      'Stoner Rock',
-      'Britpop',
+    branches: [
+      {
+        id: 'rock-alt-indie',
+        label: 'Alternative & Indie',
+        query: 'Indie Rock',
+        subgenres: [
+          'Alternative Rock',
+          'Shoegaze',
+          'Dream Pop',
+          'Slowcore',
+          'Noise Pop',
+          'Britpop',
+          'Slacker Rock',
+          'Jangle Pop',
+          'Madchester',
+          'Indietronica',
+          'Indie Pop',
+        ],
+      },
+      {
+        id: 'rock-postpunk',
+        label: 'Post-Punk & Goth',
+        query: 'Post-Punk',
+        subgenres: [
+          'Gothic Rock',
+          'Darkwave',
+          'Coldwave',
+          'New Wave',
+          'No Wave',
+          'Dance-Punk',
+          'Post-Punk Revival',
+          'Deathrock',
+          'Synth-Punk',
+        ],
+      },
+      {
+        id: 'rock-punk',
+        label: 'Punk & Hardcore',
+        query: 'Punk Rock',
+        subgenres: [
+          'Hardcore Punk',
+          'Post-Hardcore',
+          'Pop Punk',
+          'Emo',
+          'Midwest Emo',
+          'Screamo',
+          'Crust Punk',
+          'Anarcho-Punk',
+          'Skate Punk',
+          'D-Beat',
+          'Riot Grrrl',
+          'Noise Rock',
+        ],
+      },
+      {
+        id: 'rock-prog',
+        label: 'Prog & Experimental',
+        query: 'Progressive Rock',
+        subgenres: [
+          'Art Rock',
+          'Krautrock',
+          'Post-Rock',
+          'Math Rock',
+          'Canterbury Scene',
+          'Zeuhl',
+          'Avant-Prog',
+          'Space Rock',
+          'Symphonic Prog',
+          'Neo-Prog',
+        ],
+      },
+      {
+        id: 'rock-classic',
+        label: 'Psicodélico, Garage & Clásico',
+        query: 'Classic Rock',
+        subgenres: [
+          'Psychedelic Rock',
+          'Acid Rock',
+          'Neo-Psychedelia',
+          'Garage Rock',
+          'Garage Punk',
+          'Surf Rock',
+          'Stoner Rock',
+          'Hard Rock',
+          'Blues Rock',
+          'Glam Rock',
+          'Southern Rock',
+          'Grunge',
+          'Heartland Rock',
+        ],
+      },
     ],
   },
   {
     id: 'metal',
     label: 'Metal',
     query: 'Metal',
-    subgenres: [
-      'Heavy Metal',
-      'Thrash Metal',
-      'Death Metal',
-      'Technical Death Metal',
-      'Melodic Death Metal',
-      'Black Metal',
-      'Atmospheric Black Metal',
-      'Blackgaze',
-      'Doom Metal',
-      'Funeral Doom',
-      'Sludge Metal',
-      'Stoner Metal',
-      'Progressive Metal',
-      'Power Metal',
-      'Nu Metal',
-      'Metalcore',
-      'Grindcore',
-      'Industrial Metal',
-      'Post-Metal',
-    ],
-  },
-  {
-    id: 'pop',
-    label: 'Pop',
-    query: 'Pop',
-    subgenres: [
-      'Synth-Pop',
-      'Art Pop',
-      'Dream Pop',
-      'Chamber Pop',
-      'Indie Pop',
-      'Electropop',
-      'Hyperpop',
-      'City Pop',
-      'Baroque Pop',
-      'Noise Pop',
-      'Sophisti-Pop',
-      'J-Pop',
-      'K-Pop',
-      'Dance-Pop',
-      'Power Pop',
+    branches: [
+      {
+        id: 'metal-black',
+        label: 'Black Metal',
+        query: 'Black Metal',
+        subgenres: [
+          'Atmospheric Black Metal',
+          'Blackgaze',
+          'Depressive Black Metal',
+          'Melodic Black Metal',
+          'Symphonic Black Metal',
+          'Raw Black Metal',
+          'Post-Black Metal',
+          'Blackened Death Metal',
+        ],
+      },
+      {
+        id: 'metal-death',
+        label: 'Death Metal',
+        query: 'Death Metal',
+        subgenres: [
+          'Technical Death Metal',
+          'Melodic Death Metal',
+          'Brutal Death Metal',
+          'Progressive Death Metal',
+          'Death-Doom',
+          'Slam Death Metal',
+          'Dissonant Death Metal',
+          'Old School Death Metal',
+        ],
+      },
+      {
+        id: 'metal-doom',
+        label: 'Doom, Sludge & Stoner',
+        query: 'Doom Metal',
+        subgenres: [
+          'Traditional Doom Metal',
+          'Funeral Doom',
+          'Sludge Metal',
+          'Atmospheric Sludge',
+          'Stoner Metal',
+          'Drone Metal',
+          'Epic Doom Metal',
+          'Gothic Metal',
+        ],
+      },
+      {
+        id: 'metal-heavy',
+        label: 'Heavy, Thrash & Power',
+        query: 'Heavy Metal',
+        subgenres: [
+          'Thrash Metal',
+          'Speed Metal',
+          'Power Metal',
+          'NWOBHM',
+          'Groove Metal',
+          'Progressive Metal',
+          'Djent',
+          'Symphonic Metal',
+          'Folk Metal',
+          'Viking Metal',
+        ],
+      },
+      {
+        id: 'metal-core',
+        label: 'Core, Grind & Alternativo',
+        query: 'Metalcore',
+        subgenres: [
+          'Grindcore',
+          'Deathcore',
+          'Mathcore',
+          'Nu Metal',
+          'Alternative Metal',
+          'Industrial Metal',
+          'Post-Metal',
+          'Rap Metal',
+          'Crossover Thrash',
+        ],
+      },
     ],
   },
   {
     id: 'electronic',
     label: 'Electrónica',
     query: 'Electronic',
-    subgenres: [
-      'Ambient',
-      'Dark Ambient',
-      'Drone',
-      'IDM',
-      'Techno',
-      'Detroit Techno',
-      'Minimal Techno',
-      'Dub Techno',
-      'Industrial Techno',
-      'Drum and Bass',
-      'Jungle',
-      'Breakbeat',
-      'UK Garage',
-      'Dubstep',
-      'Trip-Hop',
-      'Downtempo',
-      'Synthwave',
-      'Vaporwave',
-      'Glitch',
-      'Lo-Fi',
-      'Electro',
+    branches: [
+      {
+        id: 'elec-house',
+        label: 'House',
+        query: 'House',
+        subgenres: [
+          'Deep House',
+          'Tech House',
+          'French House',
+          'Acid House',
+          'Microhouse',
+          'Lo-Fi House',
+          'Outsider House',
+          'Progressive House',
+          'Chicago House',
+          'Electro House',
+          'Afro House',
+          'Garage House',
+          'Balearic Beat',
+        ],
+      },
+      {
+        id: 'elec-techno',
+        label: 'Techno',
+        query: 'Techno',
+        subgenres: [
+          'Detroit Techno',
+          'Minimal Techno',
+          'Dub Techno',
+          'Industrial Techno',
+          'Acid Techno',
+          'Ambient Techno',
+          'Hard Techno',
+          'Melodic Techno',
+        ],
+      },
+      {
+        id: 'elec-ambient',
+        label: 'Ambient & Experimental',
+        query: 'Ambient',
+        subgenres: [
+          'Dark Ambient',
+          'Drone',
+          'IDM',
+          'Glitch',
+          'Electroacoustic',
+          'Musique Concrète',
+          'Berlin School',
+          'New Age',
+          'Plunderphonics',
+          'Sound Collage',
+        ],
+      },
+      {
+        id: 'elec-bass',
+        label: 'Bass, Breakbeat & UK',
+        query: 'Drum and Bass',
+        subgenres: [
+          'Jungle',
+          'Liquid Drum and Bass',
+          'Neurofunk',
+          'Breakbeat',
+          'UK Garage',
+          '2-Step',
+          'Dubstep',
+          'Future Garage',
+          'Footwork',
+          'Breakcore',
+          'Big Beat',
+          'Electro',
+        ],
+      },
+      {
+        id: 'elec-synth',
+        label: 'Downtempo, Synth & Club',
+        query: 'Downtempo',
+        subgenres: [
+          'Trip-Hop',
+          'Synthwave',
+          'Vaporwave',
+          'Chillwave',
+          'Witch House',
+          'Lo-Fi',
+          'Nu-Disco',
+          'Italo Disco',
+          'EBM',
+          'Industrial',
+          'Trance',
+          'Psytrance',
+          'Folktronica',
+        ],
+      },
     ],
   },
   {
-    id: 'house',
-    label: 'House',
-    query: 'House',
-    subgenres: [
-      'Deep House',
-      'Tech House',
-      'French House',
-      'Acid House',
-      'Microhouse',
-      'Lo-Fi House',
-      'Outsider House',
-      'Progressive House',
-      'Chicago House',
-      'Electro House',
-      'Nu-Disco',
-      'Italo Disco',
+    id: 'pop',
+    label: 'Pop',
+    query: 'Pop',
+    branches: [
+      {
+        id: 'pop-art',
+        label: 'Art & Indie Pop',
+        query: 'Art Pop',
+        subgenres: [
+          'Chamber Pop',
+          'Baroque Pop',
+          'Dream Pop',
+          'Indie Pop',
+          'Noise Pop',
+          'Twee Pop',
+          'Psychedelic Pop',
+          'Sunshine Pop',
+          'Sophisti-Pop',
+          'Hypnagogic Pop',
+          'Bedroom Pop',
+        ],
+      },
+      {
+        id: 'pop-synth',
+        label: 'Synth, Dance & Hyperpop',
+        query: 'Synth-Pop',
+        subgenres: [
+          'Electropop',
+          'Hyperpop',
+          'Bubblegum Bass',
+          'Dance-Pop',
+          'Disco',
+          'Eurodance',
+          'New Romantic',
+          'Futurepop',
+        ],
+      },
+      {
+        id: 'pop-global',
+        label: 'Pop Asiático & Global',
+        query: 'K-Pop',
+        subgenres: [
+          'J-Pop',
+          'City Pop',
+          'Shibuya-Kei',
+          'Kayōkyoku',
+          'French Pop',
+          'Chanson',
+          'Latin Pop',
+          'Power Pop',
+        ],
+      },
     ],
   },
   {
     id: 'hiphop',
     label: 'Hip-Hop',
     query: 'Hip Hop',
-    subgenres: [
-      'Boom Bap',
-      'Conscious Hip-Hop',
-      'Experimental Hip-Hop',
-      'Abstract Hip-Hop',
-      'Jazz Rap',
-      'Cloud Rap',
-      'Trap',
-      'East Coast Hip-Hop',
-      'West Coast Hip-Hop',
-      'Southern Hip-Hop',
-      'Grime',
-      'UK Drill',
-      'Industrial Hip-Hop',
-      'Gangsta Rap',
+    branches: [
+      {
+        id: 'hh-classic',
+        label: 'Clásico & Regional',
+        query: 'East Coast Hip-Hop',
+        subgenres: [
+          'Boom Bap',
+          'West Coast Hip-Hop',
+          'G-Funk',
+          'Gangsta Rap',
+          'Southern Hip-Hop',
+          'Memphis Rap',
+          'Hardcore Hip-Hop',
+          'Old School Hip-Hop',
+        ],
+      },
+      {
+        id: 'hh-alt',
+        label: 'Alternativo & Experimental',
+        query: 'Experimental Hip-Hop',
+        subgenres: [
+          'Abstract Hip-Hop',
+          'Conscious Hip-Hop',
+          'Jazz Rap',
+          'Industrial Hip-Hop',
+          'Cloud Rap',
+          'Lo-Fi Hip-Hop',
+          'Instrumental Hip-Hop',
+          'Turntablism',
+          'Horrorcore',
+        ],
+      },
+      {
+        id: 'hh-trap',
+        label: 'Trap, Drill & UK',
+        query: 'Trap',
+        subgenres: [
+          'UK Drill',
+          'Chicago Drill',
+          'Grime',
+          'Plugg',
+          'Pluggnb',
+          'Rage',
+          'Emo Rap',
+          'Phonk',
+          'Latin Trap',
+          'Crunk',
+          'Hyphy',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'rnb-soul',
+    label: 'R&B, Soul & Funk',
+    query: 'R&B',
+    branches: [
+      {
+        id: 'rnb-modern',
+        label: 'R&B',
+        query: 'Contemporary R&B',
+        subgenres: [
+          'Alternative R&B',
+          'New Jack Swing',
+          'Quiet Storm',
+          'Trap Soul',
+          'Rhythm and Blues',
+          'Doo-Wop',
+        ],
+      },
+      {
+        id: 'rnb-soul',
+        label: 'Soul',
+        query: 'Soul',
+        subgenres: [
+          'Neo-Soul',
+          'Psychedelic Soul',
+          'Southern Soul',
+          'Motown',
+          'Northern Soul',
+          'Smooth Soul',
+          'Blue-Eyed Soul',
+          'Gospel',
+        ],
+      },
+      {
+        id: 'rnb-funk',
+        label: 'Funk & Boogie',
+        query: 'Funk',
+        subgenres: [
+          'P-Funk',
+          'Jazz-Funk',
+          'Boogie',
+          'Synth-Funk',
+          'Afro-Funk',
+          'Deep Funk',
+          'Go-Go',
+          'Funk Rock',
+        ],
+      },
     ],
   },
   {
     id: 'jazz',
     label: 'Jazz',
     query: 'Jazz',
-    subgenres: [
-      'Bebop',
-      'Hard Bop',
-      'Modal Jazz',
-      'Cool Jazz',
-      'Free Jazz',
-      'Spiritual Jazz',
-      'Jazz Fusion',
-      'Avant-Garde Jazz',
-      'Nu Jazz',
-      'Post-Bop',
-      'Bossa Nova',
+    branches: [
+      {
+        id: 'jazz-bop',
+        label: 'Clásico & Bop',
+        query: 'Bebop',
+        subgenres: [
+          'Hard Bop',
+          'Cool Jazz',
+          'Modal Jazz',
+          'Post-Bop',
+          'Swing',
+          'Big Band',
+          'Vocal Jazz',
+          'Gypsy Jazz',
+        ],
+      },
+      {
+        id: 'jazz-avant',
+        label: 'Avant-Garde & Spiritual',
+        query: 'Free Jazz',
+        subgenres: [
+          'Spiritual Jazz',
+          'Avant-Garde Jazz',
+          'Third Stream',
+          'Dark Jazz',
+        ],
+      },
+      {
+        id: 'jazz-fusion',
+        label: 'Fusión & Moderno',
+        query: 'Jazz Fusion',
+        subgenres: [
+          'Nu Jazz',
+          'Acid Jazz',
+          'Soul Jazz',
+          'Smooth Jazz',
+          'Latin Jazz',
+          'Afro-Cuban Jazz',
+          'Bossa Nova',
+        ],
+      },
     ],
   },
   {
-    id: 'rnb',
-    label: 'R&B y Soul',
-    query: 'R&B',
-    subgenres: [
-      'Soul',
-      'Neo-Soul',
-      'Contemporary R&B',
-      'Alternative R&B',
-      'Funk',
-      'P-Funk',
-      'Motown',
-      'Quiet Storm',
-      'Psychedelic Soul',
-    ],
-  },
-  {
-    id: 'folk',
-    label: 'Folk y Country',
+    id: 'folk-country-blues',
+    label: 'Folk, Country & Blues',
     query: 'Folk',
-    subgenres: [
-      'Indie Folk',
-      'Freak Folk',
-      'Psychedelic Folk',
-      'Chamber Folk',
-      'Neofolk',
-      'Singer-Songwriter',
-      'Country',
-      'Alt-Country',
-      'Americana',
-      'Outlaw Country',
-      'Bluegrass',
+    branches: [
+      {
+        id: 'fcb-folk',
+        label: 'Folk',
+        query: 'Indie Folk',
+        subgenres: [
+          'Contemporary Folk',
+          'Freak Folk',
+          'Psychedelic Folk',
+          'Chamber Folk',
+          'Neofolk',
+          'Singer-Songwriter',
+          'Anti-Folk',
+          'Traditional Folk',
+          'Celtic Folk',
+          'American Primitivism',
+          'Folk Rock',
+        ],
+      },
+      {
+        id: 'fcb-country',
+        label: 'Country',
+        query: 'Country',
+        subgenres: [
+          'Alt-Country',
+          'Americana',
+          'Outlaw Country',
+          'Bluegrass',
+          'Honky Tonk',
+          'Country Rock',
+          'Gothic Country',
+          'Progressive Bluegrass',
+        ],
+      },
+      {
+        id: 'fcb-blues',
+        label: 'Blues',
+        query: 'Blues',
+        subgenres: [
+          'Delta Blues',
+          'Chicago Blues',
+          'Electric Blues',
+          'Acoustic Blues',
+          'Texas Blues',
+          'Country Blues',
+          'Jump Blues',
+          'Soul Blues',
+        ],
+      },
     ],
   },
   {
-    id: 'other',
-    label: 'Otros',
+    id: 'world',
+    label: 'Latino, Caribe & Mundo',
     query: 'Latino',
-    subgenres: [
-      'Latino',
-      'Reggaeton',
-      'Salsa',
-      'Flamenco',
-      'Reggae',
-      'Dub',
-      'Ska',
-      'Blues',
-      'Delta Blues',
-      'Electric Blues',
-      'Classical',
-      'Modern Classical',
-      'Afrobeats',
-      'Soundtrack',
+    branches: [
+      {
+        id: 'world-latin',
+        label: 'Latino & Urbano',
+        query: 'Reggaeton',
+        subgenres: [
+          'Salsa',
+          'Bachata',
+          'Cumbia',
+          'Bolero',
+          'Tango',
+          'Corridos Tumbados',
+          'Rock en Español',
+          'Nueva Trova',
+          'Merengue',
+        ],
+      },
+      {
+        id: 'world-iberia-br',
+        label: 'Brasil & Península',
+        query: 'MPB',
+        subgenres: [
+          'Bossa Nova',
+          'Tropicália',
+          'Samba',
+          'Flamenco',
+          'Fado',
+          'Rumba',
+        ],
+      },
+      {
+        id: 'world-caribbean-africa',
+        label: 'Caribe & África',
+        query: 'Reggae',
+        subgenres: [
+          'Dub',
+          'Ska',
+          'Rocksteady',
+          'Dancehall',
+          'Roots Reggae',
+          'Afrobeat',
+          'Afrobeats',
+          'Highlife',
+          'Desert Blues',
+          'Gnawa',
+          'Ethio-Jazz',
+          'Amapiano',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'classical-ost',
+    label: 'Clásica & BSO',
+    query: 'Classical',
+    branches: [
+      {
+        id: 'co-classical',
+        label: 'Clásica',
+        query: 'Classical',
+        subgenres: [
+          'Baroque',
+          'Romantic',
+          'Modern Classical',
+          'Contemporary Classical',
+          'Minimalism',
+          'Impressionism',
+          'Chamber Music',
+          'Opera',
+          'Choral',
+          'Orchestral',
+        ],
+      },
+      {
+        id: 'co-ost',
+        label: 'Bandas Sonoras',
+        query: 'Soundtrack',
+        subgenres: [
+          'Film Score',
+          'Video Game Music',
+          'Anime Soundtrack',
+          'Musical Theatre',
+          'Library Music',
+        ],
+      },
     ],
   },
 ];
@@ -237,12 +666,60 @@ const normG = (s: string) =>
     .replace(/\s+/g, ' ')
     .trim();
 
-export function findFamilyForGenre(query: string): GenreFamily | null {
+export interface GenreLocation {
+  family: GenreFamily;
+  branch: GenreBranch | null;
+  subgenre: string | null;
+}
+
+/** Localiza cualquier género o subgénero dentro del árbol de 3 niveles. */
+export function findGenreLocation(query: string): GenreLocation | null {
   const target = normG(query);
   if (!target) return null;
-  for (const fam of GENRE_FAMILIES) {
-    if (normG(fam.label) === target || normG(fam.query) === target) return fam;
-    if (fam.subgenres.some((sub) => normG(sub) === target)) return fam;
+
+  for (const family of GENRE_FAMILIES) {
+    if (normG(family.label) === target || normG(family.query) === target) {
+      return { family, branch: null, subgenre: null };
+    }
+    for (const branch of family.branches) {
+      if (normG(branch.label) === target || normG(branch.query) === target) {
+        return { family, branch, subgenre: null };
+      }
+      const sub = branch.subgenres.find((s) => normG(s) === target);
+      if (sub) {
+        return { family, branch, subgenre: sub };
+      }
+    }
   }
   return null;
+}
+
+/** Devuelve todos los nodos buscables del árbol (Nivel 1, 2 y 3) para filtrado rápido en el explorador. */
+export function searchGenreNodes(term: string): { label: string; query: string; path: string }[] {
+  const target = normG(term);
+  if (!target) return [];
+  const out: { label: string; query: string; path: string }[] = [];
+  const seen = new Set<string>();
+
+  for (const fam of GENRE_FAMILIES) {
+    for (const br of fam.branches) {
+      if (normG(br.label).includes(target) || normG(br.query).includes(target)) {
+        const k = normG(br.query);
+        if (!seen.has(k)) {
+          seen.add(k);
+          out.push({ label: br.label, query: br.query, path: `${fam.label} › ${br.label}` });
+        }
+      }
+      for (const sub of br.subgenres) {
+        if (normG(sub).includes(target)) {
+          const k = normG(sub);
+          if (!seen.has(k)) {
+            seen.add(k);
+            out.push({ label: sub, query: sub, path: `${fam.label} › ${br.label}` });
+          }
+        }
+      }
+    }
+  }
+  return out.slice(0, 18);
 }
