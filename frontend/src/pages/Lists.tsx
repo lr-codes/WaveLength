@@ -1,20 +1,23 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import * as api from '../services/api';
 import { useAuth } from '../context/AuthContext';
+import { useLogModal } from '../context/LogModalContext';
 import AlbumCard from '../components/music/AlbumCard';
 import Button from '../components/common/Button';
 import Input from '../components/common/Input';
 import { EmptyState, SkeletonGrid } from '../components/common/Skeleton';
-import { FALLBACK_COVER } from '../utils/helpers';
-import type { Album, CustomList, SearchResult } from '../types';
+import { FALLBACK_COVER, priorityMeta, WATCHLIST_PRIORITIES } from '../utils/helpers';
+import type { CustomList, SearchResult, WatchlistAlbum, WatchlistPriority } from '../types';
 
 export default function Lists() {
-  const { user } = useAuth();
+  const { user, refreshUser } = useAuth();
+  const { notifyChange, version } = useLogModal();
   const [tab, setTab] = useState<'my' | 'community' | 'watchlist'>('my');
   const [myLists, setMyLists] = useState<CustomList[] | null>(null);
   const [communityLists, setCommunityLists] = useState<CustomList[] | null>(null);
-  const [watchlist, setWatchlist] = useState<Album[] | null>(null);
+  const [watchlist, setWatchlist] = useState<WatchlistAlbum[] | null>(null);
+  const [priorityFilter, setPriorityFilter] = useState<WatchlistPriority | 'all'>('all');
   const [activeList, setActiveList] = useState<CustomList | null>(null);
 
   // Modals state
@@ -41,7 +44,47 @@ export default function Lists() {
   useEffect(() => {
     document.title = 'Listas · Wavelength';
     loadLists();
-  }, [loadLists]);
+  }, [loadLists, version]);
+
+  const sortedWatchlist = useMemo(() => {
+    const raw = watchlist || [];
+    return [...raw].sort((a, b) => {
+      const pDiff = (b.priority ?? 2) - (a.priority ?? 2);
+      if (pDiff !== 0) return pDiff;
+      const tA = a.addedAt ? new Date(a.addedAt).getTime() : 0;
+      const tB = b.addedAt ? new Date(b.addedAt).getTime() : 0;
+      return tB - tA;
+    });
+  }, [watchlist]);
+
+  const filteredWatchlist = useMemo(() => {
+    if (priorityFilter === 'all') return sortedWatchlist;
+    return sortedWatchlist.filter((a) => (a.priority ?? 2) === priorityFilter);
+  }, [sortedWatchlist, priorityFilter]);
+
+  const handleWatchPriority = async (mbid: string, nextPriority: WatchlistPriority) => {
+    setWatchlist((prev) =>
+      (prev || []).map((a) => (a.mbid === mbid ? { ...a, priority: nextPriority } : a))
+    );
+    try {
+      await api.updateWatchlistPriority(mbid, nextPriority);
+      await refreshUser().catch(() => undefined);
+      notifyChange(`Prioridad actualizada a ${priorityMeta(nextPriority).label}`);
+    } catch (err) {
+      alert(api.errorMessage(err));
+      loadLists();
+    }
+  };
+
+  const handleRemoveWatch = async (mbid: string) => {
+    try {
+      await api.removeFromWatchlist(mbid);
+      setWatchlist((prev) => (prev || []).filter((a) => a.mbid !== mbid));
+      await refreshUser().catch(() => undefined);
+    } catch (err) {
+      alert(api.errorMessage(err));
+    }
+  };
 
   // Live album search for adding to a list
   useEffect(() => {
@@ -346,25 +389,87 @@ export default function Lists() {
         <section className="section">
           {!watchlist || watchlist.length === 0 ? (
             <EmptyState>
-              <p>Tu lista «Quiero escucharlo» está vacía.</p>
-              <p className="small muted">Pulsa el botón de reloj en la ficha de cualquier álbum para guardarlo aquí.</p>
+              <p>Tu lista «Por escuchar» está vacía.</p>
+              <p className="small muted">Mantén pulsado cualquier álbum o usa el botón de reloj en su ficha para guardarlo aquí con prioridad.</p>
               <div className="mt-sm">
                 <Link to="/search" className="btn btn--primary btn--sm">Explorar álbumes</Link>
               </div>
             </EmptyState>
           ) : (
-            <div className="album-grid">
-              {watchlist.map((a) => (
-                <AlbumCard
-                  key={a.mbid}
-                  mbid={a.mbid}
-                  title={a.title}
-                  artist={a.artist}
-                  coverImage={a.coverImage}
-                  releaseDate={a.releaseDate}
-                />
-              ))}
-            </div>
+            <>
+              <div className="watchlist-toolbar">
+                <div className="watchlist-toolbar__pills" role="group" aria-label="Filtrar por prioridad">
+                  <button
+                    type="button"
+                    className={`chip chip--xs chip--toggle ${priorityFilter === 'all' ? 'chip--on' : ''}`}
+                    onClick={() => setPriorityFilter('all')}
+                  >
+                    Todas ({sortedWatchlist.length})
+                  </button>
+                  {WATCHLIST_PRIORITIES.map((p) => {
+                    const count = sortedWatchlist.filter((a) => (a.priority ?? 2) === p.value).length;
+                    return (
+                      <button
+                        key={p.value}
+                        type="button"
+                        className={`chip chip--xs chip--toggle ${priorityFilter === p.value ? 'chip--on' : ''}`}
+                        onClick={() => setPriorityFilter(p.value)}
+                      >
+                        {p.label} ({count})
+                      </button>
+                    );
+                  })}
+                </div>
+                <span className="muted small">Ordenado por prioridad (mayor primero)</span>
+              </div>
+
+              {filteredWatchlist.length === 0 ? (
+                <EmptyState>No hay álbumes con esa prioridad.</EmptyState>
+              ) : (
+                <div className="album-grid">
+                  {filteredWatchlist.map((a) => {
+                    const prio = (a.priority ?? 2) as WatchlistPriority;
+                    const meta = priorityMeta(prio);
+                    return (
+                      <div key={a.mbid} className="watchlist-item">
+                        <AlbumCard
+                          mbid={a.mbid}
+                          title={a.title}
+                          artist={a.artist}
+                          coverImage={a.coverImage}
+                          releaseDate={a.releaseDate}
+                          badge={prio >= 3 ? meta.label : undefined}
+                        />
+                        <div className="watchlist-item__controls">
+                          <select
+                            aria-label={`Prioridad para ${a.title}`}
+                            className={`input input--compact watchlist-select watchlist-select--p${prio}`}
+                            value={prio}
+                            onChange={(e) =>
+                              handleWatchPriority(a.mbid, Number(e.target.value) as WatchlistPriority)
+                            }
+                          >
+                            {WATCHLIST_PRIORITIES.map((p) => (
+                              <option key={p.value} value={p.value}>
+                                {p.label}
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            className="btn btn--ghost btn--sm"
+                            onClick={() => handleRemoveWatch(a.mbid)}
+                            title="Quitar de Por escuchar"
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </>
           )}
         </section>
       )}

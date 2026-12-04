@@ -1,6 +1,7 @@
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { LogModalProvider } from './context/LogModalContext';
+import { AlbumActionsProvider } from './context/AlbumActionsContext';
 import { SpotifySuggestionsProvider } from './context/SpotifySuggestionsContext';
 import { AlbumTransitionProvider } from './context/AlbumTransitionContext';
 import Header from './components/layout/Header';
@@ -49,16 +50,18 @@ export default function App() {
       <AuthProvider>
         <AlbumTransitionProvider>
           <LogModalProvider>
-            <SpotifySuggestionsProvider>
-              <div className="app">
-                <Header />
-                <main className="main">
-                  <AnimatedRoutes />
-                </main>
-                <Footer />
-                <BottomNav />
-              </div>
-            </SpotifySuggestionsProvider>
+            <AlbumActionsProvider>
+              <SpotifySuggestionsProvider>
+                <div className="app">
+                  <Header />
+                  <main className="main">
+                    <AnimatedRoutes />
+                  </main>
+                  <Footer />
+                  <BottomNav />
+                </div>
+              </SpotifySuggestionsProvider>
+            </AlbumActionsProvider>
           </LogModalProvider>
         </AlbumTransitionProvider>
       </AuthProvider>

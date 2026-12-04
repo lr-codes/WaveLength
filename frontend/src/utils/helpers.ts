@@ -1,4 +1,29 @@
-import type { LogEntry } from '../types';
+import type { LogEntry, WatchlistPriority } from '../types';
+
+export const normalizeTag = (raw: string) =>
+  raw.trim().replace(/^#+/, '').replace(/\s+/g, ' ').trim().toLowerCase();
+
+export const parseTagTokens = (raw: string): string[] =>
+  Array.from(
+    new Set(
+      raw
+        .split(/[,;]+/)
+        .map(normalizeTag)
+        .filter((t) => t && t !== 'spoiler')
+    )
+  );
+
+export const WATCHLIST_PRIORITIES: { value: WatchlistPriority; label: string; desc: string }[] = [
+  { value: 4, label: 'Urgente', desc: 'Escuchar cuanto antes' },
+  { value: 3, label: 'Alta', desc: 'Muchas ganas de escucharlo' },
+  { value: 2, label: 'Normal', desc: 'Prioridad estándar' },
+  { value: 1, label: 'Baja', desc: 'Sin prisa, cuando surja' },
+];
+
+export const priorityMeta = (p?: WatchlistPriority | number | null) => {
+  const n = Number(p);
+  return WATCHLIST_PRIORITIES.find((x) => x.value === n) || WATCHLIST_PRIORITIES[2];
+};
 
 export const formatDate = (iso?: string) =>
   iso ? new Date(iso).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' }) : '';

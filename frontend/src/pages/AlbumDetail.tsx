@@ -9,8 +9,8 @@ import RatingDistribution from '../components/music/RatingDistribution';
 import EntryRow from '../components/music/EntryRow';
 import Button from '../components/common/Button';
 import { EmptyState, SkeletonRows } from '../components/common/Skeleton';
-import { FALLBACK_COVER, formatDate, formatDuration } from '../utils/helpers';
-import type { Album, AlbumMe, LogEntry } from '../types';
+import { FALLBACK_COVER, formatDate, formatDuration, priorityMeta, WATCHLIST_PRIORITIES } from '../utils/helpers';
+import type { Album, AlbumMe, LogEntry, WatchlistPriority } from '../types';
 
 type ReviewSort = 'recent' | 'helpful' | 'highest' | 'lowest';
 type ReviewFilter = 'all' | 'high' | 'mid' | 'low';
@@ -19,8 +19,8 @@ export default function AlbumDetail() {
   const { mbid = '' } = useParams();
   const location = useLocation();
   const preload = (location.state as { preloadAlbum?: AlbumTransitionPayload } | null)?.preloadAlbum;
-  const { user } = useAuth();
-  const { openLog, version } = useLogModal();
+  const { user, refreshUser } = useAuth();
+  const { openLog, notifyChange, version } = useLogModal();
   const navigate = useNavigate();
   const [album, setAlbum] = useState<Album | null>(() =>
     preload && preload.mbid === mbid
@@ -107,10 +107,29 @@ export default function AlbumDetail() {
     if (!me) return;
     setWlBusy(true);
     try {
-      const r = me.wantToListen ? await api.removeFromWatchlist(mbid) : await api.addToWatchlist(mbid);
-      setMe({ ...me, wantToListen: r.wantToListen });
+      if (me.wantToListen) {
+        await api.removeFromWatchlist(mbid);
+        setMe({ ...me, wantToListen: false, watchlistPriority: undefined });
+      } else {
+        const r = await api.addToWatchlist(mbid, 2);
+        setMe({ ...me, wantToListen: true, watchlistPriority: r.priority });
+      }
+      await refreshUser().catch(() => undefined);
     } finally {
       setWlBusy(false);
+    }
+  };
+
+  const changeWatchlistPriority = async (priority: WatchlistPriority) => {
+    if (!user || !me?.wantToListen) return;
+    setMe({ ...me, watchlistPriority: priority });
+    try {
+      await api.updateWatchlistPriority(mbid, priority);
+      await refreshUser().catch(() => undefined);
+      notifyChange(`Prioridad actualizada a ${priorityMeta(priority).label}`);
+    } catch (err) {
+      alert(api.errorMessage(err));
+      loadMine();
     }
   };
 
@@ -254,8 +273,22 @@ export default function AlbumDetail() {
                 loading={wlBusy}
                 onClick={toggleWatchlist}
               >
-                {me?.wantToListen ? '✓ En Escuchar más tarde' : '⏱ Escuchar más tarde'}
+                {me?.wantToListen ? '✓ En Por escuchar' : '⏱ Por escuchar'}
               </Button>
+              {me?.wantToListen && (
+                <select
+                  aria-label="Prioridad en Por escuchar"
+                  className={`input input--compact watchlist-select watchlist-select--p${me.watchlistPriority ?? 2}`}
+                  value={me.watchlistPriority ?? 2}
+                  onChange={(e) => changeWatchlistPriority(Number(e.target.value) as WatchlistPriority)}
+                >
+                  {WATCHLIST_PRIORITIES.map((p) => (
+                    <option key={p.value} value={p.value}>
+                      Prioridad: {p.label}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
           </div>
 

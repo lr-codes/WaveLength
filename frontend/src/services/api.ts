@@ -16,6 +16,8 @@ import type {
   Suggestion,
   User,
   UserStats,
+  WatchlistAlbum,
+  WatchlistPriority,
 } from '../types';
 
 export const API_URL: string =
@@ -362,6 +364,62 @@ export async function updatePassword(newPassword: string): Promise<void> {
   if (error) throw new Error(translateAuthError(error.message));
 }
 
+async function loadWatchlistForUser(userId: string): Promise<WatchlistAlbum[]> {
+  const { data, error } = await supabase
+    .from('watchlist')
+    .select('priority, created_at, albums(*)')
+    .eq('user_id', userId)
+    .order('priority', { ascending: false })
+    .order('created_at', { ascending: false });
+
+  if (!error && data) {
+    return data
+      .filter((w: any) => w.albums)
+      .map((w: any) => ({
+        ...formatAlbum(w.albums),
+        priority: (Number(w.priority || 2) as WatchlistPriority),
+        addedAt: w.created_at || undefined,
+      }));
+  }
+
+  // Fallback si todavía no se ha ejecutado 0004_watchlist_priority.sql
+  const { data: fallback } = await supabase
+    .from('watchlist')
+    .select('created_at, albums(*)')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false });
+
+  return (fallback || [])
+    .filter((w: any) => w.albums)
+    .map((w: any) => ({
+      ...formatAlbum(w.albums),
+      priority: 2 as WatchlistPriority,
+      addedAt: w.created_at || undefined,
+    }));
+}
+
+export async function getMyTags(): Promise<string[]> {
+  if (!isSupabaseConfigured()) return [];
+  const { data: authData } = await supabase.auth.getUser();
+  if (!authData?.user) return [];
+
+  const { data: rows } = await supabase
+    .from('log_entries')
+    .select('tags')
+    .eq('user_id', authData.user.id)
+    .limit(500);
+
+  const counts = new Map<string, number>();
+  for (const r of rows || []) {
+    for (const raw of (r.tags as string[]) || []) {
+      const clean = raw.trim().replace(/^#+/, '').toLowerCase();
+      if (!clean || clean === 'spoiler') continue;
+      counts.set(clean, (counts.get(clean) || 0) + 1);
+    }
+  }
+  return [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([t]) => t);
+}
+
 async function loadProfileExtras(profile: any): Promise<{
   currentlyListening: Album | null;
   currentlyListeningUpdatedAt: string | null;
@@ -413,8 +471,8 @@ export async function getMe(): Promise<User> {
     if (!authUser) throw new Error('No autenticado');
 
     const profile = await ensureOwnProfile(authUser);
-    const [{ data: wl }, extras] = await Promise.all([
-      supabase.from('watchlist').select('albums(*)').eq('user_id', authUser.id),
+    const [wl, extras] = await Promise.all([
+      loadWatchlistForUser(authUser.id),
       loadProfileExtras(profile),
     ]);
 
@@ -429,7 +487,7 @@ export async function getMe(): Promise<User> {
         displayName: profile?.spotify_display_name,
       },
       ...extras,
-      wantToListen: (wl || []).map((w: any) => formatAlbum(w.albums)),
+      wantToListen: wl,
     };
   }
 
@@ -570,9 +628,9 @@ export async function getUserProfile(username: string): Promise<{ user: User; st
 
     if (error || !profile) throw new Error('Usuario no encontrado');
 
-    const [{ data: entries }, { data: wl }, extras] = await Promise.all([
+    const [{ data: entries }, wl, extras] = await Promise.all([
       supabase.from('log_entries').select('rating, listened_at').eq('user_id', profile.id),
-      supabase.from('watchlist').select('albums(*)').eq('user_id', profile.id),
+      loadWatchlistForUser(profile.id),
       loadProfileExtras(profile),
     ]);
 
@@ -605,7 +663,7 @@ export async function getUserProfile(username: string): Promise<{ user: User; st
         profilePicture: profile.profile_picture,
         spotify: { connected: profile.spotify_connected, displayName: profile.spotify_display_name },
         ...extras,
-        wantToListen: (wl || []).map((w: any) => formatAlbum(w.albums)),
+        wantToListen: wl,
       },
       stats: { total, avgRating, distribution, byYear },
     };
@@ -754,10 +812,19 @@ export async function getAlbumMe(mbid: string): Promise<AlbumMe> {
         .order('listened_at', { ascending: false }),
       supabase
         .from('watchlist')
-        .select('album_id')
+        .select('album_id, priority')
         .eq('user_id', authData.user.id)
         .eq('album_id', album.id)
-        .maybeSingle(),
+        .maybeSingle()
+        .then(async (r) => {
+          if (!r.error) return r;
+          return supabase
+            .from('watchlist')
+            .select('album_id')
+            .eq('user_id', authData.user.id)
+            .eq('album_id', album.id)
+            .maybeSingle();
+        }),
     ]);
 
     const mappedEntries = (entriesRes.data || []).map(formatLogEntry);
@@ -767,6 +834,9 @@ export async function getAlbumMe(mbid: string): Promise<AlbumMe> {
       rating,
       entries: mappedEntries,
       wantToListen: Boolean(wlRes.data),
+      watchlistPriority: wlRes.data
+        ? (Number((wlRes.data as any).priority || 2) as WatchlistPriority)
+        : undefined,
     };
   }
 
@@ -975,21 +1045,51 @@ export async function getRecentActivity(): Promise<LogEntry[]> {
   return http.get<LogEntry[]>('/diary/recent').then((r) => r.data);
 }
 
-export async function addToWatchlist(mbid: string): Promise<{ wantToListen: boolean }> {
+export async function addToWatchlist(
+  mbid: string,
+  priority: WatchlistPriority = 2
+): Promise<{ wantToListen: boolean; priority: WatchlistPriority }> {
   if (isSupabaseConfigured()) {
     const { data: authData } = await supabase.auth.getUser();
     if (!authData?.user) throw new Error('Inicia sesión');
 
     const album = await ensureAlbumInDb(mbid);
     const { error } = await supabase.from('watchlist').upsert(
-      { user_id: authData.user.id, album_id: album._id },
+      { user_id: authData.user.id, album_id: album._id, priority },
       { onConflict: 'user_id,album_id' }
     );
-    if (error) throw new Error(error.message);
-    return { wantToListen: true };
+    if (error) {
+      // Fallback si la columna priority todavía no existe en Supabase
+      const { error: fallbackErr } = await supabase.from('watchlist').upsert(
+        { user_id: authData.user.id, album_id: album._id },
+        { onConflict: 'user_id,album_id' }
+      );
+      if (fallbackErr) throw new Error(fallbackErr.message);
+    }
+    return { wantToListen: true, priority };
   }
 
-  return http.post<{ wantToListen: boolean }>(`/watchlist/${mbid}`).then((r) => r.data);
+  const r = await http.post<{ wantToListen: boolean }>(`/watchlist/${mbid}`).then((x) => x.data);
+  return { ...r, priority };
+}
+
+export async function updateWatchlistPriority(
+  mbid: string,
+  priority: WatchlistPriority
+): Promise<{ priority: WatchlistPriority }> {
+  if (!isSupabaseConfigured()) return { priority };
+  const { data: authData } = await supabase.auth.getUser();
+  if (!authData?.user) throw new Error('Inicia sesión');
+
+  const album = await ensureAlbumInDb(mbid);
+  const { error } = await supabase
+    .from('watchlist')
+    .upsert({ user_id: authData.user.id, album_id: album._id, priority }, { onConflict: 'user_id,album_id' });
+
+  if (error) {
+    throw new Error('Ejecuta la migración 0004_watchlist_priority.sql en Supabase para guardar prioridades.');
+  }
+  return { priority };
 }
 
 export async function removeFromWatchlist(mbid: string): Promise<{ wantToListen: boolean }> {

@@ -4,7 +4,7 @@ import StarRating from '../common/StarRating';
 import * as api from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { useAlbumTransition } from '../../context/AlbumTransitionContext';
-import { entryUsername, FALLBACK_COVER, formatDate } from '../../utils/helpers';
+import { entryUsername, FALLBACK_COVER, formatDate, normalizeTag } from '../../utils/helpers';
 import type { LogEntry } from '../../types';
 
 interface Props {
@@ -38,8 +38,11 @@ export default function EntryRow({
   const avatar = typeof entry.user === 'string' ? undefined : entry.user?.profilePicture;
   const a = entry.album;
 
-  const isSpoiler = Boolean(entry.tags?.some((t) => t.toLowerCase() === 'spoiler'));
-  const visibleTags = (entry.tags || []).filter((t) => t.toLowerCase() !== 'spoiler');
+  const isSpoiler = Boolean(entry.tags?.some((t) => normalizeTag(t) === 'spoiler'));
+  const visibleTags = Array.from(
+    new Set((entry.tags || []).map(normalizeTag).filter((t) => t && t !== 'spoiler'))
+  );
+  const tagOwner = username || (typeof entry.user === 'string' && user && entry.user === user._id ? user.username : user?.username || '');
 
   const [revealed, setRevealed] = useState(!isSpoiler);
   const [expanded, setExpanded] = useState(false);
@@ -193,11 +196,21 @@ export default function EntryRow({
 
         {visibleTags.length > 0 && (
           <div className="tags">
-            {visibleTags.map((t) => (
-              <span key={t} className="chip chip--xs">
-                #{t}
-              </span>
-            ))}
+            {visibleTags.map((t) =>
+              tagOwner ? (
+                <Link
+                  key={t}
+                  to={`/u/${tagOwner}?tab=tags&tag=${encodeURIComponent(t)}`}
+                  className="chip chip--xs chip--tag-link"
+                >
+                  #{t}
+                </Link>
+              ) : (
+                <span key={t} className="chip chip--xs">
+                  #{t}
+                </span>
+              )
+            )}
           </div>
         )}
 

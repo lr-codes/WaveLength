@@ -8,6 +8,8 @@ import type { Album, LogEntry, LogTarget } from '../types';
 interface LogModalCtx {
   openLog: (target: LogTarget, onSaved?: (e: LogEntry) => void) => void;
   openListeningPicker: (onUpdated?: (a: Album | null) => void) => void;
+  /** Increments version to trigger refetches across pages and optionally shows a toast. */
+  notifyChange: (toastMessage?: string) => void;
   /** Incremented after every successful save so pages can refetch. */
   version: number;
 }
@@ -39,8 +41,13 @@ export function LogModalProvider({ children }: { children: ReactNode }) {
     setListeningOpen(true);
   }, []);
 
+  const notifyChange = useCallback((toastMessage?: string) => {
+    setVersion((v) => v + 1);
+    if (toastMessage) setToast(toastMessage);
+  }, []);
+
   return (
-    <Ctx.Provider value={{ openLog, openListeningPicker, version }}>
+    <Ctx.Provider value={{ openLog, openListeningPicker, notifyChange, version }}>
       {children}
       {target && (
         <LogModal

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import AlbumCard from './AlbumCard';
 import { EmptyState } from '../common/Skeleton';
+import { normalizeTag } from '../../utils/helpers';
 import type { LogEntry } from '../../types';
 
 export type AlbumSort =
@@ -85,7 +86,7 @@ export default function AlbumCollectionView({
     const counts = new Map<string, number>();
     for (const e of items) {
       for (const t of e.tags || []) {
-        const clean = t.trim().toLowerCase();
+        const clean = normalizeTag(t);
         if (!clean || clean === 'spoiler') continue;
         counts.set(clean, (counts.get(clean) || 0) + 1);
       }
@@ -153,7 +154,7 @@ export default function AlbumCollectionView({
 
       // 3. Etiquetas seleccionadas (debe incluir todas las etiquetas elegidas)
       if (selectedTags.length > 0) {
-        const entryTags = (e.tags || []).map((t) => t.trim().toLowerCase());
+        const entryTags = (e.tags || []).map(normalizeTag);
         const ok = selectedTags.every((st) => entryTags.includes(st));
         if (!ok) return false;
       }

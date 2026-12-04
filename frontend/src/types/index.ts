@@ -68,6 +68,13 @@ export interface CustomList {
   updatedAt: string;
 }
 
+export type WatchlistPriority = 1 | 2 | 3 | 4;
+
+export interface WatchlistAlbum extends Album {
+  priority?: WatchlistPriority;
+  addedAt?: string;
+}
+
 export interface User {
   _id: string;
   username: string;
@@ -79,7 +86,7 @@ export interface User {
   currentlyListening?: Album | null;
   currentlyListeningUpdatedAt?: string | null;
   favoriteAlbums?: { position: number; album: Album }[];
-  wantToListen?: Album[];
+  wantToListen?: WatchlistAlbum[];
 }
 
 export interface UserStats {
@@ -96,7 +103,12 @@ export interface AuthResponse {
   email?: string;
 }
 
-export interface AlbumMe { rating: number | null; entries: LogEntry[]; wantToListen: boolean }
+export interface AlbumMe {
+  rating: number | null;
+  entries: LogEntry[];
+  wantToListen: boolean;
+  watchlistPriority?: WatchlistPriority;
+}
 
 export interface DiaryPayload {
   mbid?: string;

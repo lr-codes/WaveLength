@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import StarRating from '../common/StarRating';
 import Button from '../common/Button';
 import * as api from '../../services/api';
-import { FALLBACK_COVER, todayISO } from '../../utils/helpers';
+import { FALLBACK_COVER, normalizeTag, parseTagTokens, todayISO } from '../../utils/helpers';
 import type { LogEntry, LogTarget, SearchResult } from '../../types';
+
+const DEFAULT_TAG_SUGGESTIONS = ['vinilo', 'noche', 'chill', 'gym', 'verano', 'viaje', 'clásico'];
 
 interface Props {
   target: LogTarget;
@@ -16,8 +18,10 @@ export default function LogModal({ target: initialTarget, onClose, onSaved }: Pr
   const edit = initialTarget.editEntry;
   const isEditing = Boolean(edit);
 
-  const initialHasSpoiler = Boolean(edit?.tags?.some((t) => t.toLowerCase() === 'spoiler'));
-  const initialCleanTags = (edit?.tags || []).filter((t) => t.toLowerCase() !== 'spoiler').join(', ');
+  const initialHasSpoiler = Boolean(edit?.tags?.some((t) => normalizeTag(t) === 'spoiler'));
+  const initialTagList = Array.from(
+    new Set((edit?.tags || []).map(normalizeTag).filter((t) => t && t !== 'spoiler'))
+  );
 
   const [target, setTarget] = useState<LogTarget>(initialTarget);
   const [mbid, setMbid] = useState<string | null>(initialTarget.mbid || edit?.album?.mbid || null);
@@ -35,11 +39,49 @@ export default function LogModal({ target: initialTarget, onClose, onSaved }: Pr
   const [liked, setLiked] = useState(Boolean(edit?.liked));
   const [relisten, setRelisten] = useState(Boolean(edit?.relisten));
   const [hasSpoiler, setHasSpoiler] = useState(initialHasSpoiler);
-  const [tags, setTags] = useState(initialCleanTags);
+  const [tagList, setTagList] = useState<string[]>(initialTagList);
+  const [tagDraft, setTagDraft] = useState('');
+  const [myExistingTags, setMyExistingTags] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
   const reviewRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    api.getMyTags().then(setMyExistingTags).catch(() => undefined);
+  }, []);
+
+  const tagSuggestions = useMemo(() => {
+    const merged = [...myExistingTags, ...DEFAULT_TAG_SUGGESTIONS];
+    return Array.from(new Set(merged.map(normalizeTag).filter((t) => t && t !== 'spoiler'))).slice(0, 12);
+  }, [myExistingTags]);
+
+  const commitTagDraft = (rawValue?: string) => {
+    const tokens = parseTagTokens(rawValue ?? tagDraft);
+    if (tokens.length > 0) {
+      setTagList((prev) => Array.from(new Set([...prev, ...tokens])));
+    }
+    setTagDraft('');
+  };
+
+  const toggleTagChip = (tag: string) => {
+    const clean = normalizeTag(tag);
+    if (!clean) return;
+    setTagList((prev) => (prev.includes(clean) ? prev.filter((x) => x !== clean) : [...prev, clean]));
+  };
+
+  const handleTagKeyDown = (e: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter' || e.key === ',' || e.key === ';') {
+      if (tagDraft.trim()) {
+        e.preventDefault();
+        commitTagDraft();
+      } else if (e.key === ',' || e.key === ';') {
+        e.preventDefault();
+      }
+    } else if (e.key === 'Backspace' && !tagDraft && tagList.length > 0) {
+      setTagList((prev) => prev.slice(0, -1));
+    }
+  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
@@ -85,13 +127,15 @@ export default function LogModal({ target: initialTarget, onClose, onSaved }: Pr
       return;
     }
 
-    const parsedTags = tags
-      .split(',')
-      .map((t) => t.trim())
-      .filter((t) => t && t.toLowerCase() !== 'spoiler');
+    const draftTokens = parseTagTokens(tagDraft);
+    const parsedTags = Array.from(new Set([...tagList, ...draftTokens])).filter(
+      (t) => t && t !== 'spoiler'
+    );
     if (hasSpoiler && review.trim()) {
       parsedTags.push('spoiler');
     }
+
+    const listenedIso = listenedAt ? `${listenedAt}T12:00:00.000Z` : new Date().toISOString();
 
     setSaving(true);
     try {
@@ -100,7 +144,7 @@ export default function LogModal({ target: initialTarget, onClose, onSaved }: Pr
         entry = await api.updateEntry(edit._id, {
           rating,
           review: review.trim() || undefined,
-          listenedAt: new Date(listenedAt).toISOString(),
+          listenedAt: listenedIso,
           liked,
           relisten,
           tags: parsedTags,
@@ -115,7 +159,7 @@ export default function LogModal({ target: initialTarget, onClose, onSaved }: Pr
           mbid: mbid!,
           rating,
           review: review.trim() || undefined,
-          listenedAt: new Date(listenedAt).toISOString(),
+          listenedAt: listenedIso,
           liked,
           relisten,
           tags: parsedTags,
@@ -235,40 +279,66 @@ export default function LogModal({ target: initialTarget, onClose, onSaved }: Pr
 
             {!target.suggestionId && (
               <>
-                <label className="field" htmlFor="log-tags">
-                  <span className="field__label">Etiquetas (crean mini-listas automáticas en tu perfil)</span>
-                  <input
-                    id="log-tags"
-                    className="input"
-                    placeholder="vinilo, noche, chill, gym, verano"
-                    value={tags}
-                    onChange={(e) => setTags(e.target.value)}
-                  />
+                <div className="field">
+                  <label className="field__label" htmlFor="log-tags">
+                    Etiquetas (crean mini-listas automáticas en tu perfil)
+                  </label>
+                  {tagList.length > 0 && (
+                    <div className="tag-active-list">
+                      {tagList.map((t) => (
+                        <button
+                          key={t}
+                          type="button"
+                          className="chip chip--xs chip--on"
+                          onClick={() => toggleTagChip(t)}
+                          title={`Quitar #${t}`}
+                        >
+                          #{t} ×
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <div className="tag-input-row">
+                    <input
+                      id="log-tags"
+                      className="input"
+                      placeholder="Escribe una etiqueta y pulsa Enter o +"
+                      value={tagDraft}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (val.includes(',') || val.includes(';')) {
+                          commitTagDraft(val);
+                        } else {
+                          setTagDraft(val);
+                        }
+                      }}
+                      onKeyDown={handleTagKeyDown}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn--subtle btn--sm"
+                      disabled={!tagDraft.trim()}
+                      onClick={() => commitTagDraft()}
+                    >
+                      + Añadir
+                    </button>
+                  </div>
                   <div className="tag-suggestions">
-                    {['vinilo', 'noche', 'chill', 'gym', 'verano', 'viaje', 'clásico'].map((sug) => {
-                      const currentList = tags
-                        .split(',')
-                        .map((t) => t.trim().toLowerCase())
-                        .filter(Boolean);
-                      const isAdded = currentList.includes(sug);
+                    {tagSuggestions.map((sug) => {
+                      const isAdded = tagList.includes(sug);
                       return (
                         <button
                           key={sug}
                           type="button"
                           className={`chip chip--xs chip--toggle ${isAdded ? 'chip--on' : ''}`}
-                          onClick={() => {
-                            const next = isAdded
-                              ? currentList.filter((t) => t !== sug)
-                              : [...currentList, sug];
-                            setTags(next.join(', '));
-                          }}
+                          onClick={() => toggleTagChip(sug)}
                         >
                           {isAdded ? `✓ #${sug}` : `+ #${sug}`}
                         </button>
                       );
                     })}
                   </div>
-                </label>
+                </div>
                 <div className="toggles">
                   <button
                     type="button"

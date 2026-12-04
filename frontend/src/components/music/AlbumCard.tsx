@@ -1,8 +1,12 @@
-import { useRef } from 'react';
+import { useEffect, useRef, type MouseEvent, type PointerEvent } from 'react';
 import { Link } from 'react-router-dom';
 import StarRating from '../common/StarRating';
 import { useAlbumTransition } from '../../context/AlbumTransitionContext';
+import { useAlbumActions } from '../../context/AlbumActionsContext';
 import { FALLBACK_COVER, yearOf } from '../../utils/helpers';
+
+const LONG_PRESS_MS = 420;
+const MOVE_CANCEL_PX = 10;
 
 interface AlbumCardProps {
   mbid?: string | null;
@@ -28,7 +32,64 @@ export default function AlbumCard({
   id,
 }: AlbumCardProps) {
   const { openAlbum } = useAlbumTransition();
+  const { openAlbumActions } = useAlbumActions();
   const coverRef = useRef<HTMLDivElement>(null);
+
+  const timerRef = useRef<number | null>(null);
+  const startPosRef = useRef<{ x: number; y: number } | null>(null);
+  const longPressedRef = useRef(false);
+
+  const clearTimer = () => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    startPosRef.current = null;
+  };
+
+  useEffect(() => clearTimer, []);
+
+  const triggerActions = () => {
+    if (!mbid) return;
+    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+      try {
+        navigator.vibrate(14);
+      } catch {
+        // ignore vibration failures
+      }
+    }
+    openAlbumActions({ mbid, title, artist, coverImage, releaseDate });
+  };
+
+  const handlePointerDown = (e: PointerEvent) => {
+    if (!mbid) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    longPressedRef.current = false;
+    startPosRef.current = { x: e.clientX, y: e.clientY };
+    clearTimer();
+    startPosRef.current = { x: e.clientX, y: e.clientY };
+    timerRef.current = window.setTimeout(() => {
+      longPressedRef.current = true;
+      timerRef.current = null;
+      triggerActions();
+    }, LONG_PRESS_MS);
+  };
+
+  const handlePointerMove = (e: PointerEvent) => {
+    if (!startPosRef.current || timerRef.current === null) return;
+    const dx = Math.abs(e.clientX - startPosRef.current.x);
+    const dy = Math.abs(e.clientY - startPosRef.current.y);
+    if (dx > MOVE_CANCEL_PX || dy > MOVE_CANCEL_PX) {
+      clearTimer();
+    }
+  };
+
+  const handleContextMenu = (e: MouseEvent) => {
+    if (!mbid) return;
+    e.preventDefault();
+    clearTimer();
+    triggerActions();
+  };
 
   const body = (
     <>
@@ -37,6 +98,7 @@ export default function AlbumCard({
           src={coverImage || FALLBACK_COVER}
           alt={`Portada de ${title}`}
           loading="lazy"
+          draggable={false}
           onError={(e) => {
             (e.currentTarget as HTMLImageElement).src = FALLBACK_COVER;
           }}
@@ -62,20 +124,51 @@ export default function AlbumCard({
         id={id}
         to={`/album/${mbid}`}
         className="album-card"
-        onClick={(e) =>
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={clearTimer}
+        onPointerCancel={clearTimer}
+        onPointerLeave={clearTimer}
+        onContextMenu={handleContextMenu}
+        onClick={(e) => {
+          if (longPressedRef.current) {
+            e.preventDefault();
+            e.stopPropagation();
+            longPressedRef.current = false;
+            return;
+          }
           openAlbum(
             { mbid, title, artist, coverImage, releaseDate },
             coverRef.current || e.currentTarget,
             e
-          )
-        }
+          );
+        }}
       >
         {body}
       </Link>
     );
   }
   return (
-    <button id={id} type="button" className="album-card album-card--btn" onClick={onClick}>
+    <button
+      id={id}
+      type="button"
+      className="album-card album-card--btn"
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={clearTimer}
+      onPointerCancel={clearTimer}
+      onPointerLeave={clearTimer}
+      onContextMenu={handleContextMenu}
+      onClick={(e) => {
+        if (longPressedRef.current) {
+          e.preventDefault();
+          e.stopPropagation();
+          longPressedRef.current = false;
+          return;
+        }
+        onClick?.();
+      }}
+    >
       {body}
     </button>
   );

@@ -1,18 +1,25 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import * as api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useLogModal } from '../context/LogModalContext';
 import { useAlbumTransition } from '../context/AlbumTransitionContext';
-import EntryRow from '../components/music/EntryRow';
 import AlbumCard from '../components/music/AlbumCard';
 import AlbumPickerModal from '../components/music/AlbumPickerModal';
 import AlbumCollectionView from '../components/music/AlbumCollectionView';
+import DiaryView from '../components/music/DiaryView';
 import ProfileStats from '../components/music/ProfileStats';
 import Button from '../components/common/Button';
 import Input from '../components/common/Input';
 import { EmptyState, SkeletonGrid, SkeletonRows } from '../components/common/Skeleton';
-import { compressAvatarFile, FALLBACK_COVER, yearOf } from '../utils/helpers';
+import {
+  compressAvatarFile,
+  FALLBACK_COVER,
+  normalizeTag,
+  priorityMeta,
+  WATCHLIST_PRIORITIES,
+  yearOf,
+} from '../utils/helpers';
 import type {
   Album,
   CustomList,
@@ -22,6 +29,8 @@ import type {
   SpotifyRange,
   User,
   UserStats,
+  WatchlistAlbum,
+  WatchlistPriority,
 } from '../types';
 
 type Tab = 'overview' | 'albums' | 'tags' | 'diary' | 'lists' | 'watchlist' | 'stats' | 'spotify';
@@ -36,9 +45,10 @@ const RANGES: { v: SpotifyRange; label: string }[] = [
 
 export default function Profile() {
   const { username = '' } = useParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const { user: me, setUser, refreshUser, logout } = useAuth();
-  const { openLog, openListeningPicker, version } = useLogModal();
+  const { openLog, openListeningPicker, notifyChange, version } = useLogModal();
   const { openAlbum } = useAlbumTransition();
 
   const [profile, setProfile] = useState<{ user: User; stats: UserStats } | null>(null);
@@ -48,6 +58,21 @@ export default function Profile() {
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [tab, setTab] = useState<Tab>('overview');
+  const [priorityFilter, setPriorityFilter] = useState<WatchlistPriority | 'all'>('all');
+
+  // Sincronizar pestaña / etiqueta desde URL (?tab=tags&tag=noche)
+  useEffect(() => {
+    const qTab = searchParams.get('tab') as Tab | null;
+    const qTag = searchParams.get('tag');
+    const validTabs: Tab[] = ['overview', 'albums', 'tags', 'diary', 'lists', 'watchlist', 'stats', 'spotify'];
+    if (qTab && validTabs.includes(qTab)) {
+      setTab(qTab);
+    }
+    if (qTag) {
+      setActiveTag(normalizeTag(qTag));
+      if (!qTab) setTab('tags');
+    }
+  }, [searchParams]);
 
   // Spotify en directo público del perfil visitado
   const [liveSpotify, setLiveSpotify] = useState<NowPlaying | null>(null);
@@ -154,19 +179,34 @@ export default function Profile() {
   const u = profile?.user || (isOwn ? me : null);
   const displayUsername = u?.username || username;
   const stats = profile?.stats;
-  const watchlist = u?.wantToListen || [];
+  const watchlist: WatchlistAlbum[] = useMemo(() => {
+    const raw = u?.wantToListen || [];
+    return [...raw].sort((a, b) => {
+      const pDiff = (b.priority ?? 2) - (a.priority ?? 2);
+      if (pDiff !== 0) return pDiff;
+      const tA = a.addedAt ? new Date(a.addedAt).getTime() : 0;
+      const tB = b.addedAt ? new Date(b.addedAt).getTime() : 0;
+      return tB - tA;
+    });
+  }, [u?.wantToListen]);
+
+  const filteredWatchlist = useMemo(() => {
+    if (priorityFilter === 'all') return watchlist;
+    return watchlist.filter((a) => (a.priority ?? 2) === priorityFilter);
+  }, [watchlist, priorityFilter]);
 
   // Colección deduplicada de álbumes escuchados por este usuario (fusionando todas sus etiquetas y última nota)
   const uniqueAlbums = useMemo(() => {
     const map = new Map<string, LogEntry>();
     for (const e of entries || []) {
       if (!e.album?.mbid) continue;
+      const cleanEntryTags = Array.from(new Set((e.tags || []).map(normalizeTag).filter(Boolean)));
       const existing = map.get(e.album.mbid);
       if (!existing) {
-        map.set(e.album.mbid, { ...e, tags: [...(e.tags || [])] });
+        map.set(e.album.mbid, { ...e, tags: cleanEntryTags });
       } else {
         const mergedTags = Array.from(
-          new Set([...(existing.tags || []), ...(e.tags || [])].map((t) => t.trim()).filter(Boolean))
+          new Set([...(existing.tags || []), ...cleanEntryTags].filter(Boolean))
         );
         map.set(e.album.mbid, {
           ...existing,
@@ -185,7 +225,7 @@ export default function Profile() {
     const byTag = new Map<string, LogEntry[]>();
     for (const e of uniqueAlbums) {
       for (const rawTag of e.tags || []) {
-        const clean = rawTag.trim().toLowerCase();
+        const clean = normalizeTag(rawTag);
         if (!clean || clean === 'spoiler') continue;
         const arr = byTag.get(clean) || [];
         arr.push(e);
@@ -338,6 +378,40 @@ export default function Profile() {
           }
         : prev
     );
+    await refreshUser().catch(() => undefined);
+  };
+
+  const changeWatchPriority = async (mbid: string, nextPriority: WatchlistPriority) => {
+    // Actualización optimista inmediata para reordenar al instante
+    setProfile((prev) =>
+      prev
+        ? {
+            ...prev,
+            user: {
+              ...prev.user,
+              wantToListen: (prev.user.wantToListen || []).map((a) =>
+                a.mbid === mbid ? { ...a, priority: nextPriority } : a
+              ),
+            },
+          }
+        : prev
+    );
+    try {
+      await api.updateWatchlistPriority(mbid, nextPriority);
+      await refreshUser().catch(() => undefined);
+      notifyChange(`Prioridad actualizada a ${priorityMeta(nextPriority).label}`);
+    } catch (err) {
+      alert(api.errorMessage(err));
+      api.getUserProfile(username).then(setProfile).catch(() => undefined);
+    }
+  };
+
+  const selectTab = (next: Tab) => {
+    setTab(next);
+    if (next !== 'tags') setActiveTag(null);
+    if (searchParams.has('tab') || searchParams.has('tag')) {
+      setSearchParams({}, { replace: true });
+    }
   };
 
   const goToAllAlbums = () => {
@@ -634,7 +708,7 @@ export default function Profile() {
             role="tab"
             aria-selected={tab === t}
             className={`tab ${tab === t ? 'tab--active' : ''}`}
-            onClick={() => setTab(t)}
+            onClick={() => selectTab(t)}
           >
             {tabLabels[t]}
           </button>
@@ -997,32 +1071,26 @@ export default function Profile() {
             )}
           </EmptyState>
         ) : (
-          <div className="stack">
-            {entries.map((e) => (
-              <EntryRow
-                key={e._id}
-                entry={e}
-                onEdit={
-                  isOwn
-                    ? (entry) =>
-                        openLog({
-                          mbid: entry.album.mbid,
-                          title: entry.album.title,
-                          artist: entry.album.artist,
-                          coverImage: entry.album.coverImage,
-                          editEntry: entry,
-                        })
-                    : undefined
-                }
-                onDelete={isOwn ? del : undefined}
-              />
-            ))}
-            {entries.length < total && (
-              <Button id="profile-load-more" variant="ghost" onClick={loadMore}>
-                Cargar más
-              </Button>
-            )}
-          </div>
+          <DiaryView
+            entries={entries}
+            username={displayUsername}
+            isOwn={isOwn}
+            hasMore={entries.length < total}
+            onLoadMore={loadMore}
+            onEdit={
+              isOwn
+                ? (entry) =>
+                    openLog({
+                      mbid: entry.album.mbid,
+                      title: entry.album.title,
+                      artist: entry.album.artist,
+                      coverImage: entry.album.coverImage,
+                      editEntry: entry,
+                    })
+                : undefined
+            }
+            onDelete={isOwn ? del : undefined}
+          />
         ))}
 
       {tab === 'lists' &&
@@ -1087,28 +1155,86 @@ export default function Profile() {
             )}
           </EmptyState>
         ) : (
-          <div className="album-grid">
-            {watchlist.map((a) => (
-              <div key={a.mbid} className="watchlist-item">
-                <AlbumCard
-                  mbid={a.mbid}
-                  title={a.title}
-                  artist={a.artist}
-                  coverImage={a.coverImage}
-                  releaseDate={a.releaseDate}
-                />
-                {isOwn && (
-                  <button
-                    type="button"
-                    className="btn btn--ghost btn--sm btn--block mt-sm"
-                    onClick={() => removeWatch(a.mbid)}
-                  >
-                    Quitar
-                  </button>
-                )}
+          <section className="section">
+            <div className="watchlist-toolbar">
+              <div className="watchlist-toolbar__pills" role="group" aria-label="Filtrar por prioridad">
+                <button
+                  type="button"
+                  className={`chip chip--xs chip--toggle ${priorityFilter === 'all' ? 'chip--on' : ''}`}
+                  onClick={() => setPriorityFilter('all')}
+                >
+                  Todas ({watchlist.length})
+                </button>
+                {WATCHLIST_PRIORITIES.map((p) => {
+                  const count = watchlist.filter((a) => (a.priority ?? 2) === p.value).length;
+                  return (
+                    <button
+                      key={p.value}
+                      type="button"
+                      className={`chip chip--xs chip--toggle ${priorityFilter === p.value ? 'chip--on' : ''}`}
+                      onClick={() => setPriorityFilter(p.value)}
+                    >
+                      {p.label} ({count})
+                    </button>
+                  );
+                })}
               </div>
-            ))}
-          </div>
+              <span className="muted small">Ordenado por prioridad (mayor primero)</span>
+            </div>
+
+            {filteredWatchlist.length === 0 ? (
+              <EmptyState>No hay álbumes con esa prioridad.</EmptyState>
+            ) : (
+              <div className="album-grid">
+                {filteredWatchlist.map((a) => {
+                  const prio = (a.priority ?? 2) as WatchlistPriority;
+                  const meta = priorityMeta(prio);
+                  return (
+                    <div key={a.mbid} className="watchlist-item">
+                      <AlbumCard
+                        mbid={a.mbid}
+                        title={a.title}
+                        artist={a.artist}
+                        coverImage={a.coverImage}
+                        releaseDate={a.releaseDate}
+                        badge={prio >= 3 ? meta.label : undefined}
+                      />
+                      {isOwn ? (
+                        <div className="watchlist-item__controls">
+                          <select
+                            aria-label={`Prioridad para ${a.title}`}
+                            className={`input input--compact watchlist-select watchlist-select--p${prio}`}
+                            value={prio}
+                            onChange={(e) =>
+                              changeWatchPriority(a.mbid, Number(e.target.value) as WatchlistPriority)
+                            }
+                          >
+                            {WATCHLIST_PRIORITIES.map((p) => (
+                              <option key={p.value} value={p.value}>
+                                {p.label}
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            className="btn btn--ghost btn--sm"
+                            onClick={() => removeWatch(a.mbid)}
+                            title="Quitar de Por escuchar"
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      ) : (
+                        <span className={`watchlist-prio-tag watchlist-prio-tag--p${prio}`}>
+                          Prioridad {meta.label}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
         ))}
 
       {tab === 'stats' && stats && (
