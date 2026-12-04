@@ -748,7 +748,7 @@ export async function getAlbumMe(mbid: string): Promise<AlbumMe> {
     const [entriesRes, wlRes] = await Promise.all([
       supabase
         .from('log_entries')
-        .select('*, user:profiles(id, username, profile_picture), album:albums(*)')
+        .select('*, user:profiles!log_entries_user_id_fkey(id, username, profile_picture), album:albums!log_entries_album_id_fkey(*)')
         .eq('user_id', authData.user.id)
         .eq('album_id', album.id)
         .order('listened_at', { ascending: false }),
@@ -845,7 +845,7 @@ export async function getAlbumReviews(mbid: string): Promise<LogEntry[]> {
 
     const { data: entries } = await supabase
       .from('log_entries')
-      .select('*, user:profiles(id, username, profile_picture), album:albums(*)')
+      .select('*, user:profiles!log_entries_user_id_fkey(id, username, profile_picture), album:albums!log_entries_album_id_fkey(*)')
       .eq('album_id', album.id)
       .not('review', 'is', null)
       .neq('review', '')
@@ -879,7 +879,7 @@ export async function createEntry(data: DiaryPayload & { mbid: string }): Promis
         liked: Boolean(data.liked),
         tags: data.tags || [],
       })
-      .select('*, user:profiles(id, username, profile_picture), album:albums(*)')
+      .select('*, user:profiles!log_entries_user_id_fkey(id, username, profile_picture), album:albums!log_entries_album_id_fkey(*)')
       .single();
 
     if (error) throw new Error(error.message);
@@ -902,7 +902,7 @@ export async function updateEntry(id: string, data: DiaryPayload): Promise<LogEn
         tags: data.tags || [],
       })
       .eq('id', id)
-      .select('*, user:profiles(id, username, profile_picture), album:albums(*)')
+      .select('*, user:profiles!log_entries_user_id_fkey(id, username, profile_picture), album:albums!log_entries_album_id_fkey(*)')
       .single();
 
     if (error) throw new Error(error.message);
@@ -941,7 +941,7 @@ export async function getUserDiary(
 
     const { data: entries, count, error } = await supabase
       .from('log_entries')
-      .select('*, user:profiles(id, username, profile_picture), album:albums(*)', { count: 'exact' })
+      .select('*, user:profiles!log_entries_user_id_fkey(id, username, profile_picture), album:albums!log_entries_album_id_fkey(*)', { count: 'exact' })
       .eq('user_id', profile.id)
       .order('listened_at', { ascending: false })
       .range(from, to);
@@ -964,7 +964,7 @@ export async function getRecentActivity(): Promise<LogEntry[]> {
   if (isSupabaseConfigured()) {
     const { data: entries, error } = await supabase
       .from('log_entries')
-      .select('*, user:profiles(id, username, profile_picture), album:albums(*)')
+      .select('*, user:profiles!log_entries_user_id_fkey(id, username, profile_picture), album:albums!log_entries_album_id_fkey(*)')
       .order('created_at', { ascending: false })
       .limit(30);
 
@@ -1200,7 +1200,7 @@ export async function exportCsv(): Promise<Blob> {
 export async function importCsv(
   file: File,
   dryRun: boolean,
-  onProgress?: (done: number, total: number) => void
+  onProgress?: (done: number, total: number, phase?: string) => void
 ): Promise<CsvImportResult> {
   if (isSupabaseConfigured()) {
     const { runCsvImport } = await import('../utils/csvImport');

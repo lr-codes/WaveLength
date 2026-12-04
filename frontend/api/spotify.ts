@@ -777,7 +777,7 @@ export default route(async (req: VercelRequest, res: VercelResponse) => {
           review: body.review || null,
           listened_at: s.detected_at || new Date().toISOString(),
         })
-        .select('*, user:profiles(id, username, profile_picture), album:albums(*)')
+        .select('*, user:profiles!log_entries_user_id_fkey(id, username, profile_picture), album:albums!log_entries_album_id_fkey(*)')
         .single();
 
       if (entryErr || !entry) throw new HttpError(500, 'No se pudo registrar la escucha');

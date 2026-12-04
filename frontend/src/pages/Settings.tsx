@@ -28,7 +28,7 @@ export default function Settings() {
   const [preview, setPreview] = useState<CsvImportResult | null>(null);
   const [result, setResult] = useState<CsvImportResult | null>(null);
   const [busy, setBusy] = useState<'' | 'dry' | 'import' | 'export' | 'unlink'>('');
-  const [csvProgress, setCsvProgress] = useState<{ done: number; total: number } | null>(null);
+  const [csvProgress, setCsvProgress] = useState<{ done: number; total: number; phase?: string } | null>(null);
   const [spotifyStatus, setSpotifyStatus] = useState<{ configured: boolean; redirectUri: string } | null>(null);
 
   const fileRef = useRef<HTMLInputElement>(null);
@@ -171,7 +171,7 @@ export default function Settings() {
     setCsvProgress(null);
     setBusy('dry');
     api
-      .importCsv(f, true, (done, total) => setCsvProgress({ done, total }))
+      .importCsv(f, true, (done, total, phase) => setCsvProgress({ done, total, phase }))
       .then(setPreview)
       .catch((err) => setToast({ type: 'err', msg: api.errorMessage(err) }))
       .finally(() => {
@@ -192,7 +192,7 @@ export default function Settings() {
     setBusy('import');
     setCsvProgress(null);
     try {
-      setResult(await api.importCsv(file, false, (done, total) => setCsvProgress({ done, total })));
+      setResult(await api.importCsv(file, false, (done, total, phase) => setCsvProgress({ done, total, phase })));
       setPreview(null);
       setFile(null);
     } catch (err) {
@@ -420,16 +420,24 @@ export default function Settings() {
             hidden
             onChange={(e) => pick(e.target.files?.[0])}
           />
-          {busy === 'dry' ? (
-            <>
-              <span className="spinner" /> Analizando {file?.name}
-              {csvProgress ? ` (${csvProgress.done}/${csvProgress.total})` : '…'}
-            </>
-          ) : busy === 'import' ? (
-            <>
-              <span className="spinner" /> Importando álbumes
-              {csvProgress ? ` (${csvProgress.done}/${csvProgress.total})` : '…'}
-            </>
+          {busy === 'dry' || busy === 'import' ? (
+            <div className="csv-progress">
+              <div>
+                <span className="spinner" />{' '}
+                {csvProgress?.phase || (busy === 'dry' ? `Analizando ${file?.name}` : 'Guardando en lote')}
+                {csvProgress && csvProgress.total > 0
+                  ? ` (${csvProgress.done}/${csvProgress.total} · ${Math.round((csvProgress.done / csvProgress.total) * 100)}%)`
+                  : '…'}
+              </div>
+              {csvProgress && csvProgress.total > 0 && (
+                <div className="csv-progress__bar">
+                  <div
+                    className="csv-progress__fill"
+                    style={{ width: `${Math.min(100, Math.round((csvProgress.done / csvProgress.total) * 100))}%` }}
+                  />
+                </div>
+              )}
+            </div>
           ) : file ? (
             <>📄 {file.name}</>
           ) : (

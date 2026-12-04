@@ -215,6 +215,14 @@ export async function searchMusicBrainz(
   }
 }
 
+export async function searchFastAlbums(q: string): Promise<MusicSearchResult[]> {
+  const [itunesResults, deezerResults] = await Promise.all([
+    searchItunes(q, 8),
+    searchDeezer(q, 8),
+  ]);
+  return dedupeResults([...itunesResults, ...deezerResults]);
+}
+
 export async function searchCatalog(
   q: string,
   page = 1

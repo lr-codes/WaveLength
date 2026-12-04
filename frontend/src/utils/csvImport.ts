@@ -1,6 +1,6 @@
+import api from '../services/api';
 import { supabase, isSupabaseConfigured } from '../services/supabase';
-import { ensureAlbumInDb, searchAlbums } from '../services/api';
-import type { CsvImportResult } from '../types';
+import type { CsvImportResult, SearchResult } from '../types';
 
 const VALID_ID_RE =
   /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|itunes-\d+|deezer-\d+)$/i;
@@ -31,10 +31,9 @@ function toDateIso(raw: unknown): string | undefined {
   return Number.isNaN(d.getTime()) ? undefined : d.toISOString();
 }
 
-/** Parser RFC-4180 que soporta BOM UTF-8, comillas escapadas, saltos de línea internos y delimitador `,` o `;`. */
+/** Parser RFC-4180 (BOM UTF-8, comillas escapadas, multilínea y delimitador `,` o `;`). */
 function parseCsvMatrix(text: string): string[][] {
   const clean = text.replace(/^\uFEFF/, '');
-  // Detectar delimitador en la primera línea (Excel en español suele exportar con `;`)
   const firstLine = clean.split(/\r?\n/, 1)[0] || '';
   const commaCount = (firstLine.match(/,/g) || []).length;
   const semiCount = (firstLine.match(/;/g) || []).length;
@@ -107,6 +106,7 @@ interface ParsedRow {
   mbid: string | null;
   artist: string;
   title: string;
+  releaseDate?: string;
   rating: number | null;
   review?: string;
   listenedAt?: string;
@@ -116,51 +116,99 @@ interface ParsedRow {
   wantOnly: boolean;
 }
 
-async function resolveAlbumMbid(
-  artist: string,
-  title: string,
-  cache: Map<string, string | null>
-): Promise<string | null> {
-  const key = `${norm(artist)}|${norm(title)}`;
-  if (cache.has(key)) return cache.get(key) ?? null;
+interface ResolvedAlbumMeta {
+  mbid: string;
+  title: string;
+  artist: string;
+  coverImage: string;
+  releaseDate?: string;
+  primaryType?: string;
+}
 
+interface PreparedPlan {
+  format: 'wavelength' | 'rym';
+  toInsert: { item: ParsedRow; meta: ResolvedAlbumMeta }[];
+  skipped: number;
+  duplicates: number;
+  unmatched: CsvImportResult['unmatched'];
+  preview: CsvImportResult['preview'];
+}
+
+// Caché en memoria entre la Vista Previa (dryRun) y Confirmar Importación: evita repetir TODAS las búsquedas
+const preparedCache = new Map<string, PreparedPlan>();
+
+function fileSignature(file: File, userId: string) {
+  return `${userId}|${file.name}|${file.size}|${file.lastModified}`;
+}
+
+async function fastSearchAlbum(artist: string, title: string): Promise<ResolvedAlbumMeta | null> {
   const cleanTitle =
     title
       .replace(/\s*[-([\s]*(remaster(ed)?|deluxe|expanded|anniversary).*$/i, '')
       .trim() || title;
 
   try {
-    const results = await searchAlbums(`${artist} ${cleanTitle}`.trim());
+    const q = `${artist} ${cleanTitle}`.trim();
+    const res = await api.get<{ results: SearchResult[] }>('/search', {
+      params: { q, fast: '1' },
+    });
+    const results = res.data?.results || [];
     const tNorm = norm(cleanTitle);
     const aNorm = norm(artist);
+
     const best =
       results.find((r) => norm(r.title) === tNorm && (!aNorm || norm(r.artist).includes(aNorm))) ||
-      results.find((r) => (norm(r.title).includes(tNorm) || tNorm.includes(norm(r.title))) && (!aNorm || norm(r.artist).includes(aNorm))) ||
+      results.find(
+        (r) =>
+          (norm(r.title).includes(tNorm) || tNorm.includes(norm(r.title))) &&
+          (!aNorm || norm(r.artist).includes(aNorm))
+      ) ||
       results.find((r) => norm(r.title) === tNorm) ||
       results[0];
 
-    const mbid = best?.mbid || null;
-    cache.set(key, mbid);
-    return mbid;
+    if (!best) return null;
+    return {
+      mbid: best.mbid,
+      title: best.title,
+      artist: best.artist,
+      coverImage: best.coverImage || '',
+      releaseDate: best.releaseDate,
+      primaryType: best.primaryType || 'Album',
+    };
   } catch {
-    cache.set(key, null);
     return null;
   }
 }
 
-export async function runCsvImport(
-  file: File,
-  dryRun: boolean,
-  onProgress?: (done: number, total: number) => void
-): Promise<CsvImportResult> {
-  if (!isSupabaseConfigured()) {
-    throw new Error('Supabase no está configurado para importar CSV.');
+/** Ejecuta tareas en paralelo con un pool de concurrencia fija (8 workers) para máxima velocidad. */
+async function runPool<T>(
+  items: T[],
+  concurrency: number,
+  worker: (item: T) => Promise<void>,
+  onStep?: (done: number, total: number) => void
+) {
+  let nextIdx = 0;
+  let done = 0;
+  const total = items.length;
+
+  async function next() {
+    while (nextIdx < total) {
+      const idx = nextIdx++;
+      await worker(items[idx]);
+      done += 1;
+      onStep?.(done, total);
+    }
   }
 
-  const { data: authData } = await supabase.auth.getUser();
-  const userId = authData?.user?.id;
-  if (!userId) throw new Error('Inicia sesión para importar tu diario CSV.');
+  const workers = Array.from({ length: Math.min(concurrency, Math.max(1, total)) }, () => next());
+  await Promise.all(workers);
+}
 
+async function buildPlan(
+  file: File,
+  userId: string,
+  onProgress?: (done: number, total: number, phase: string) => void
+): Promise<PreparedPlan> {
   const text = await file.text();
   const { headers, records } = parseRecords(text);
 
@@ -169,7 +217,6 @@ export async function runCsvImport(
   );
   const format: 'wavelength' | 'rym' = isRym ? 'rym' : 'wavelength';
 
-  // Detectar si RYM exporta notas en escala 1-10 (estándar RYM) o ya en 0.5-5
   const rymMaxRating = isRym
     ? Math.max(0, ...records.map((r) => parseFloat(pick(r, 'Rating').replace(',', '.')) || 0))
     : 5;
@@ -187,6 +234,7 @@ export async function runCsvImport(
         mbid: null,
         artist,
         title: pick(r, 'Title'),
+        releaseDate: pick(r, 'Release_Date') || undefined,
         rating: toRating(pick(r, 'Rating'), rymDivide),
         review: pick(r, 'Review') || undefined,
         listenedAt: toDateIso(pick(r, 'Purchase Date', 'Date')),
@@ -212,6 +260,7 @@ export async function runCsvImport(
       mbid: VALID_ID_RE.test(rawMbid) ? rawMbid : null,
       artist: pick(r, 'artist', 'artista'),
       title: pick(r, 'title', 'titulo', 'título', 'album', 'álbum'),
+      releaseDate: pick(r, 'release_date') || undefined,
       rating,
       review,
       listenedAt,
@@ -227,100 +276,258 @@ export async function runCsvImport(
     };
   });
 
-  // Cargar entradas existentes del usuario para evitar duplicados
-  const { data: existingRows } = await supabase
-    .from('log_entries')
-    .select('listened_at, album:albums(mbid)')
-    .eq('user_id', userId)
-    .limit(2000);
+  // 1. Pre-cargar en paralelo: entradas ya existentes del usuario + caché de álbumes ya guardados en Supabase
+  onProgress?.(0, rows.length, 'Comprobando caché en base de datos');
+  const [{ data: existingEntries }, { data: dbAlbums }] = await Promise.all([
+    supabase
+      .from('log_entries')
+      .select('listened_at, album:albums!log_entries_album_id_fkey(mbid)')
+      .eq('user_id', userId)
+      .limit(5000),
+    supabase
+      .from('albums')
+      .select('mbid, title, artist, cover_image, release_date, primary_type')
+      .limit(5000),
+  ]);
 
-  const existingSet = new Set<string>();
+  const existingDaySet = new Set<string>();
   const existingMbidSet = new Set<string>();
-  for (const er of existingRows || []) {
+  for (const er of existingEntries || []) {
     const m = (er as any).album?.mbid;
     if (!m) continue;
     existingMbidSet.add(m);
     const day = er.listened_at ? new Date(er.listened_at).toISOString().slice(0, 10) : '';
-    existingSet.add(`${m}|${day}`);
+    existingDaySet.add(`${m}|${day}`);
   }
 
-  let imported = 0;
+  // Mapa rápido en memoria con álbumes ya existentes en Supabase (0 ms por hit)
+  const knownByMbid = new Map<string, ResolvedAlbumMeta>();
+  const knownByKey = new Map<string, ResolvedAlbumMeta>();
+  for (const a of dbAlbums || []) {
+    const meta: ResolvedAlbumMeta = {
+      mbid: a.mbid,
+      title: a.title,
+      artist: a.artist,
+      coverImage: a.cover_image || '',
+      releaseDate: a.release_date || undefined,
+      primaryType: a.primary_type || 'Album',
+    };
+    knownByMbid.set(a.mbid, meta);
+    knownByKey.set(`${norm(a.artist)}|${norm(a.title)}`, meta);
+  }
+
+  // 2. Identificar las claves únicas que realmente necesitan consulta externa
+  const uniqueToLookup = new Map<string, { artist: string; title: string }>();
+  for (const item of rows) {
+    if (!item.title && !item.mbid) continue;
+    if (item.mbid) {
+      if (!knownByMbid.has(item.mbid)) {
+        knownByMbid.set(item.mbid, {
+          mbid: item.mbid,
+          title: item.title || item.mbid,
+          artist: item.artist || 'Artista desconocido',
+          coverImage: '',
+          releaseDate: item.releaseDate,
+          primaryType: 'Album',
+        });
+      }
+      continue;
+    }
+    const key = `${norm(item.artist)}|${norm(item.title)}`;
+    if (!knownByKey.has(key) && !uniqueToLookup.has(key)) {
+      uniqueToLookup.set(key, { artist: item.artist, title: item.title });
+    }
+  }
+
+  // 3. Resolver en paralelo (8 workers en modo rápido ?fast=1 → iTunes + Deezer)
+  const lookupList = Array.from(uniqueToLookup.entries());
+  const lookupResults = new Map<string, ResolvedAlbumMeta | null>();
+
+  if (lookupList.length > 0) {
+    await runPool(
+      lookupList,
+      8,
+      async ([key, { artist, title }]) => {
+        const found = await fastSearchAlbum(artist, title);
+        lookupResults.set(key, found);
+      },
+      (done, total) => onProgress?.(done, total, 'Buscando álbumes en catálogo')
+    );
+  }
+
+  // 4. Armar plan final con deduplicación y vista previa
   let skipped = 0;
   let duplicates = 0;
   const unmatched: CsvImportResult['unmatched'] = [];
   const preview: CsvImportResult['preview'] = [];
-  const resolveCache = new Map<string, string | null>();
+  const toInsert: PreparedPlan['toInsert'] = [];
+  const seenInFile = new Set<string>();
 
-  // Procesar en lotes de 4 filas para ser rápido sin saturar las APIs públicas
-  const BATCH = 4;
-  for (let start = 0; start < rows.length; start += BATCH) {
-    const slice = rows.slice(start, start + BATCH);
-    await Promise.all(
-      slice.map(async (item) => {
-        if (!item.title && !item.mbid) {
-          skipped += 1;
-          return;
-        }
+  for (const item of rows) {
+    if (!item.title && !item.mbid) {
+      skipped += 1;
+      continue;
+    }
 
-        const mbid =
-          item.mbid || (await resolveAlbumMbid(item.artist, item.title, resolveCache));
+    let meta: ResolvedAlbumMeta | null = null;
+    if (item.mbid) {
+      meta = knownByMbid.get(item.mbid) || null;
+    } else {
+      const key = `${norm(item.artist)}|${norm(item.title)}`;
+      meta = knownByKey.get(key) || lookupResults.get(key) || null;
+    }
 
-        if (preview.length < 30) {
-          preview.push({
-            artist: item.artist || 'Desconocido',
-            title: item.title || item.mbid || 'Sin título',
-            rating: item.rating,
-            mbid,
-          });
-        }
+    if (preview.length < 40) {
+      preview.push({
+        artist: item.artist || meta?.artist || 'Desconocido',
+        title: item.title || meta?.title || 'Sin título',
+        rating: item.rating,
+        mbid: meta?.mbid || null,
+      });
+    }
 
-        if (!mbid) {
-          unmatched.push({ row: item.row, artist: item.artist, title: item.title });
-          return;
-        }
+    if (!meta) {
+      unmatched.push({ row: item.row, artist: item.artist, title: item.title });
+      continue;
+    }
 
-        const day = item.listenedAt ? item.listenedAt.slice(0, 10) : '';
-        const isDup = day ? existingSet.has(`${mbid}|${day}`) : existingMbidSet.has(mbid);
-        if (isDup && !item.wantOnly) {
-          duplicates += 1;
-          return;
-        }
+    const day = item.listenedAt ? item.listenedAt.slice(0, 10) : '';
+    const dedupKey = `${meta.mbid}|${day}`;
+    const isDup =
+      (day ? existingDaySet.has(dedupKey) : existingMbidSet.has(meta.mbid)) ||
+      seenInFile.has(dedupKey);
 
-        if (!dryRun) {
-          const album = await ensureAlbumInDb(mbid);
-          if (item.wantOnly) {
-            await supabase
-              .from('watchlist')
-              .upsert({ user_id: userId, album_id: album._id }, { onConflict: 'user_id,album_id' });
-          } else {
-            const { error: insErr } = await supabase.from('log_entries').insert({
-              user_id: userId,
-              album_id: album._id,
-              rating: item.rating,
-              review: item.review || null,
-              listened_at: item.listenedAt || new Date().toISOString(),
-              relisten: item.relisten,
-              liked: item.liked,
-              tags: item.tags,
-            });
-            if (insErr) throw new Error(insErr.message);
-            existingMbidSet.add(mbid);
-            if (day) existingSet.add(`${mbid}|${day}`);
-          }
-        }
+    if (isDup && !item.wantOnly) {
+      duplicates += 1;
+      continue;
+    }
 
-        imported += 1;
-      })
-    );
-    onProgress?.(Math.min(rows.length, start + BATCH), rows.length);
+    seenInFile.add(dedupKey);
+    toInsert.push({ item, meta });
   }
 
+  return { format, toInsert, skipped, duplicates, unmatched, preview };
+}
+
+export async function runCsvImport(
+  file: File,
+  dryRun: boolean,
+  onProgress?: (done: number, total: number, phase?: string) => void
+): Promise<CsvImportResult> {
+  if (!isSupabaseConfigured()) {
+    throw new Error('Supabase no está configurado para importar CSV.');
+  }
+
+  const { data: authData } = await supabase.auth.getUser();
+  const userId = authData?.user?.id;
+  if (!userId) throw new Error('Inicia sesión para importar tu diario CSV.');
+
+  const sig = fileSignature(file, userId);
+
+  // Reutilizar plan ya resuelto durante la vista previa (evita repetir las búsquedas al confirmar)
+  let plan = !dryRun ? preparedCache.get(sig) : undefined;
+  if (!plan) {
+    plan = await buildPlan(file, userId, onProgress);
+    preparedCache.set(sig, plan);
+  }
+
+  if (dryRun) {
+    return {
+      format: plan.format,
+      imported: plan.toInsert.length,
+      skipped: plan.skipped,
+      duplicates: plan.duplicates,
+      unmatched: plan.unmatched,
+      preview: plan.preview,
+    };
+  }
+
+  // 1. BULK UPSERT de todos los álbumes únicos en bloques de 100 (1-2 segundos para cientos/miles!)
+  const uniqueAlbumsMap = new Map<string, ResolvedAlbumMeta>();
+  for (const { meta } of plan.toInsert) {
+    if (!uniqueAlbumsMap.has(meta.mbid)) {
+      uniqueAlbumsMap.set(meta.mbid, meta);
+    }
+  }
+  const uniqueAlbums = Array.from(uniqueAlbumsMap.values());
+  const mbidToUuid = new Map<string, string>();
+
+  const CHUNK = 100;
+  const totalSteps = uniqueAlbums.length + plan.toInsert.length;
+  let completed = 0;
+
+  for (let i = 0; i < uniqueAlbums.length; i += CHUNK) {
+    const batch = uniqueAlbums.slice(i, i + CHUNK).map((m) => ({
+      mbid: m.mbid,
+      title: m.title,
+      artist: m.artist,
+      cover_image: m.coverImage || '',
+      release_date: m.releaseDate || null,
+      primary_type: m.primaryType || 'Album',
+    }));
+
+    const { data: upserted, error: upErr } = await supabase
+      .from('albums')
+      .upsert(batch, { onConflict: 'mbid' })
+      .select('id, mbid');
+
+    if (upErr) throw new Error(`Error guardando álbumes en lote: ${upErr.message}`);
+    for (const row of upserted || []) {
+      mbidToUuid.set(row.mbid, row.id);
+    }
+
+    completed += batch.length;
+    onProgress?.(completed, totalSteps, 'Guardando álbumes en lote');
+  }
+
+  // 2. BULK INSERT de todas las entradas de diario y watchlist en bloques de 100
+  const logPayload: any[] = [];
+  const watchPayload: any[] = [];
+
+  for (const { item, meta } of plan.toInsert) {
+    const albumUuid = mbidToUuid.get(meta.mbid);
+    if (!albumUuid) continue;
+
+    if (item.wantOnly) {
+      watchPayload.push({ user_id: userId, album_id: albumUuid });
+    } else {
+      logPayload.push({
+        user_id: userId,
+        album_id: albumUuid,
+        rating: item.rating,
+        review: item.review || null,
+        listened_at: item.listenedAt || new Date().toISOString(),
+        relisten: item.relisten,
+        liked: item.liked,
+        tags: item.tags,
+      });
+    }
+  }
+
+  for (let i = 0; i < logPayload.length; i += CHUNK) {
+    const batch = logPayload.slice(i, i + CHUNK);
+    const { error: insErr } = await supabase.from('log_entries').insert(batch);
+    if (insErr) throw new Error(`Error importando diario en lote: ${insErr.message}`);
+    completed += batch.length;
+    onProgress?.(completed, totalSteps, 'Guardando valoraciones en lote');
+  }
+
+  for (let i = 0; i < watchPayload.length; i += CHUNK) {
+    const batch = watchPayload.slice(i, i + CHUNK);
+    await supabase.from('watchlist').upsert(batch, { onConflict: 'user_id,album_id' });
+    completed += batch.length;
+    onProgress?.(completed, totalSteps, 'Guardando pendientes');
+  }
+
+  // Limpiar caché de este archivo tras importarlo con éxito
+  preparedCache.delete(sig);
+
   return {
-    format,
-    imported,
-    skipped,
-    duplicates,
-    unmatched,
-    preview,
+    format: plan.format,
+    imported: logPayload.length + watchPayload.length,
+    skipped: plan.skipped,
+    duplicates: plan.duplicates,
+    unmatched: plan.unmatched,
+    preview: plan.preview,
   };
 }
