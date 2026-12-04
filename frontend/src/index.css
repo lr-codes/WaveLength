@@ -5219,3 +5219,26 @@ button, input, textarea, select {
     min-width: 0;
   }
 }
+
+
+/* Artist Release Follow button & Release Radar on Home */
+.artist-profile-hero__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  flex-wrap: wrap;
+  margin-top: 0.85rem;
+}
+
+.radar-item {
+  display: flex;
+  flex-direction: column;
+}
+
+.radar-item__date {
+  font-size: 0.72rem;
+  margin-top: 0.25rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

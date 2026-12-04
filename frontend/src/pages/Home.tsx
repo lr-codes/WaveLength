@@ -7,8 +7,15 @@ import { useAlbumTransition } from '../context/AlbumTransitionContext';
 import EntryRow from '../components/music/EntryRow';
 import AlbumCard from '../components/music/AlbumCard';
 import { EmptyState, SkeletonGrid, SkeletonRows } from '../components/common/Skeleton';
-import { FALLBACK_COVER } from '../utils/helpers';
-import type { FollowingLiveItem, LogEntry, SearchResult, SpotifyAlbum } from '../types';
+import { FALLBACK_COVER, formatDate } from '../utils/helpers';
+import type {
+  ArtistReleaseItem,
+  FollowedArtist,
+  FollowingLiveItem,
+  LogEntry,
+  SearchResult,
+  SpotifyAlbum,
+} from '../types';
 
 const GENRES = [
   'Rock',
@@ -37,6 +44,9 @@ export default function Home() {
   const [followingCount, setFollowingCount] = useState(0);
   const [feedMode, setFeedMode] = useState<FeedMode>(() => (user ? 'following' : 'community'));
   const [friendsListening, setFriendsListening] = useState<FollowingLiveItem[]>([]);
+  const [followedArtists, setFollowedArtists] = useState<FollowedArtist[]>([]);
+  const [artistReleases, setArtistReleases] = useState<ArtistReleaseItem[] | null>(null);
+  const [artistsModalOpen, setArtistsModalOpen] = useState(false);
 
   const [mine, setMine] = useState<LogEntry[] | null>(null);
   const [spotify, setSpotify] = useState<SpotifyAlbum[] | null>(null);
@@ -53,12 +63,24 @@ export default function Home() {
       setFollowingFeed(null);
       setFollowingCount(0);
       setFriendsListening([]);
+      setFollowedArtists([]);
+      setArtistReleases(null);
       setFeedMode('community');
       return;
     }
 
     setFeedMode('following');
     api.getUserDiary(user.username, 1, 8).then((r) => setMine(r.entries)).catch(() => setMine([]));
+    api
+      .getFollowedArtistsReleases()
+      .then((res) => {
+        setFollowedArtists(res.artists);
+        setArtistReleases(res.releases);
+      })
+      .catch(() => {
+        setFollowedArtists([]);
+        setArtistReleases([]);
+      });
     api
       .getFollowingFeed(30)
       .then((res) => {
@@ -89,8 +111,27 @@ export default function Home() {
     api.getSpotifyRecent().then(setSpotify).catch(() => setSpotify(null));
   }, [user]);
 
+  const handleUnfollowArtistFromRadar = async (art: FollowedArtist) => {
+    setFollowedArtists((prev) => prev.filter((x) => x.artistId !== art.artistId));
+    setArtistReleases((prev) =>
+      prev ? prev.filter((r) => r.artistId !== art.artistId && r.artist.toLowerCase() !== art.artistName.toLowerCase()) : prev
+    );
+    try {
+      await api.unfollowArtist(art.artistId, art.artistName);
+    } catch {
+      api
+        .getFollowedArtistsReleases()
+        .then((res) => {
+          setFollowedArtists(res.artists);
+          setArtistReleases(res.releases);
+        })
+        .catch(() => undefined);
+    }
+  };
+
   const spotlight = featured?.trending?.[0] || featured?.classics?.[0];
   const activeFeed = user && feedMode === 'following' ? followingFeed : recent;
+  const freshReleasesCount = (artistReleases || []).filter((r) => r.isNew || r.isUpcoming).length;
 
   return (
     <div className="home-container">
@@ -168,6 +209,66 @@ export default function Home() {
             ))}
           </div>
         </section>
+
+        {/* Radar de nuevos lanzamientos de tus artistas seguidos */}
+        {user && followedArtists.length > 0 && (
+          <section className="section">
+            <div className="section__head">
+              <div>
+                <span className="section__label">
+                  ARTISTAS SEGUIDOS · RADAR DE LANZAMIENTOS
+                  {freshReleasesCount > 0 ? ` · ${freshReleasesCount} ${freshReleasesCount === 1 ? 'NOVEDAD' : 'NOVEDADES'}` : ''}
+                </span>
+                <h2>Últimos lanzamientos de tus artistas</h2>
+              </div>
+              <button
+                type="button"
+                className="btn btn--ghost btn--sm"
+                onClick={() => setArtistsModalOpen(true)}
+              >
+                Artistas seguidos ({followedArtists.length})
+              </button>
+            </div>
+
+            {artistReleases === null ? (
+              <SkeletonGrid count={6} />
+            ) : artistReleases.length === 0 ? (
+              <EmptyState>
+                No hay lanzamientos recientes disponibles de los artistas que sigues todavía.
+              </EmptyState>
+            ) : (
+              <div className="poster-row">
+                {artistReleases.slice(0, 12).map((r) => {
+                  const badgeText = r.isUpcoming
+                    ? 'PRÓXIMO'
+                    : r.isNew
+                      ? 'NUEVO'
+                      : r.primaryType && r.primaryType !== 'Album'
+                        ? r.primaryType
+                        : undefined;
+                  return (
+                    <div key={`${r.artistId}-${r.mbid}`} className="radar-item">
+                      <AlbumCard
+                        mbid={r.mbid}
+                        title={r.title}
+                        artist={r.artist}
+                        coverImage={r.coverImage}
+                        releaseDate={r.releaseDate}
+                        badge={badgeText}
+                      />
+                      {r.releaseDate && (
+                        <span className="radar-item__date muted">
+                          {formatDate(r.releaseDate)}
+                          {r.primaryType ? ` · ${r.primaryType}` : ''}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        )}
 
         {/* Qué están escuchando ahora tus seguidos (Spotify público en directo o álbum fijado) */}
         {user && friendsListening.length > 0 && (
@@ -458,6 +559,67 @@ export default function Home() {
           )}
         </section>
       </div>
+      {/* Modal de gestión de artistas seguidos (lanzamientos) */}
+      {artistsModalOpen && (
+        <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setArtistsModalOpen(false)}>
+          <div className="modal stack" role="dialog" aria-modal="true" aria-label="Artistas seguidos">
+            <button
+              type="button"
+              className="modal__close"
+              onClick={() => setArtistsModalOpen(false)}
+              aria-label="Cerrar"
+            >
+              ×
+            </button>
+            <div>
+              <span className="eyebrow">RADAR DE LANZAMIENTOS</span>
+              <h2>Artistas que sigues ({followedArtists.length})</h2>
+              <p className="muted small">
+                Recibirás sus nuevos álbumes, EPs y singles directamente en tu Inicio.
+              </p>
+            </div>
+            {followedArtists.length === 0 ? (
+              <p className="muted small">Aún no sigues a ningún artista.</p>
+            ) : (
+              <div className="users-list">
+                {followedArtists.map((art) => (
+                  <div key={art.artistId} className="user-row">
+                    <Link
+                      to={
+                        art.artistId.startsWith('deezer-artist-')
+                          ? `/artist/${encodeURIComponent(art.artistId)}`
+                          : `/artist/name/${encodeURIComponent(art.artistName)}`
+                      }
+                      className="user-row__link"
+                      onClick={() => setArtistsModalOpen(false)}
+                    >
+                      <img
+                        src={art.artistImage || FALLBACK_COVER}
+                        alt={art.artistName}
+                        className="avatar user-row__avatar"
+                        onError={(e) => {
+                          e.currentTarget.src = FALLBACK_COVER;
+                        }}
+                      />
+                      <div className="user-row__info">
+                        <strong className="user-row__name">{art.artistName}</strong>
+                        <span className="user-row__bio">🔔 Avisos de lanzamientos activos</span>
+                      </div>
+                    </Link>
+                    <button
+                      type="button"
+                      className="btn btn--ghost btn--sm"
+                      onClick={() => handleUnfollowArtistFromRadar(art)}
+                    >
+                      Dejar de seguir
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

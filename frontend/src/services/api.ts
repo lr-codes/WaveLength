@@ -3,11 +3,13 @@ import { supabase, isSupabaseConfigured } from './supabase';
 import type {
   Album,
   AlbumMe,
+  ArtistReleaseItem,
   ArtistSearchResult,
   AuthResponse,
   CsvImportResult,
   CustomList,
   DiaryPayload,
+  FollowedArtist,
   FollowingLiveItem,
   FollowSummary,
   LogEntry,
@@ -1755,6 +1757,139 @@ export async function getFollowingListening(): Promise<FollowingLiveItem[]> {
 
   // Priorizar los que están sonando en directo en Spotify ahora mismo
   return out.sort((a, b) => (b.liveSpotify ? 1 : 0) - (a.liveSpotify ? 1 : 0));
+}
+
+// =====================================================================
+// Seguir Artistas (Radar de nuevos lanzamientos — sin contador de seguidores)
+// =====================================================================
+
+export async function getFollowedArtists(): Promise<FollowedArtist[]> {
+  if (!isSupabaseConfigured()) return [];
+  const { data: authData } = await supabase.auth.getUser();
+  if (!authData?.user) return [];
+
+  const { data, error } = await supabase
+    .from('artist_follows')
+    .select('*')
+    .eq('user_id', authData.user.id)
+    .order('created_at', { ascending: false });
+
+  if (error || !data) return [];
+  return data.map((row: any) => ({
+    artistId: row.artist_id,
+    artistName: row.artist_name,
+    artistImage: row.artist_image || '',
+    createdAt: row.created_at,
+  }));
+}
+
+export async function isFollowingArtist(artistId: string, artistName = ''): Promise<boolean> {
+  if (!isSupabaseConfigured() || (!artistId && !artistName)) return false;
+  const { data: authData } = await supabase.auth.getUser();
+  if (!authData?.user) return false;
+
+  if (artistId) {
+    const { data, error } = await supabase
+      .from('artist_follows')
+      .select('artist_id')
+      .eq('user_id', authData.user.id)
+      .eq('artist_id', artistId)
+      .maybeSingle();
+    if (!error && data) return true;
+  }
+
+  if (artistName) {
+    const { data, error } = await supabase
+      .from('artist_follows')
+      .select('artist_id')
+      .eq('user_id', authData.user.id)
+      .ilike('artist_name', artistName.trim())
+      .maybeSingle();
+    if (!error && data) return true;
+  }
+
+  return false;
+}
+
+export async function followArtist(artist: {
+  id: string;
+  name: string;
+  image?: string;
+}): Promise<FollowedArtist> {
+  if (!isSupabaseConfigured()) throw new Error('Supabase no está configurado');
+  const { data: authData } = await supabase.auth.getUser();
+  if (!authData?.user) throw new Error('Inicia sesión para seguir lanzamientos de artistas');
+
+  const artistId = artist.id || `name-${artist.name.trim().toLowerCase()}`;
+  const { data, error } = await supabase
+    .from('artist_follows')
+    .upsert(
+      {
+        user_id: authData.user.id,
+        artist_id: artistId,
+        artist_name: artist.name.trim(),
+        artist_image: artist.image || '',
+      },
+      { onConflict: 'user_id,artist_id' }
+    )
+    .select('*')
+    .single();
+
+  if (error) {
+    if (error.message?.toLowerCase().includes('artist_follows') || error.code === '42P01') {
+      throw new Error('Ejecuta la migración 0007_artist_follows.sql en Supabase para activar el seguimiento de artistas.');
+    }
+    throw new Error(error.message);
+  }
+
+  return {
+    artistId: data.artist_id,
+    artistName: data.artist_name,
+    artistImage: data.artist_image || '',
+    createdAt: data.created_at,
+  };
+}
+
+export async function unfollowArtist(artistId: string, artistName = ''): Promise<void> {
+  if (!isSupabaseConfigured()) throw new Error('Supabase no está configurado');
+  const { data: authData } = await supabase.auth.getUser();
+  if (!authData?.user) throw new Error('Inicia sesión para gestionar tus artistas seguidos');
+
+  if (artistId) {
+    await supabase
+      .from('artist_follows')
+      .delete()
+      .eq('user_id', authData.user.id)
+      .eq('artist_id', artistId);
+  }
+  if (artistName) {
+    await supabase
+      .from('artist_follows')
+      .delete()
+      .eq('user_id', authData.user.id)
+      .ilike('artist_name', artistName.trim());
+  }
+}
+
+export async function getFollowedArtistsReleases(): Promise<{
+  artists: FollowedArtist[];
+  releases: ArtistReleaseItem[];
+}> {
+  const artists = await getFollowedArtists();
+  if (!artists.length) return { artists: [], releases: [] };
+
+  try {
+    const res = await http.post<{ releases: ArtistReleaseItem[] }>('/search', {
+      action: 'release-radar',
+      artists: artists.map((a) => ({ id: a.artistId, name: a.artistName })),
+    });
+    return {
+      artists,
+      releases: Array.isArray(res.data?.releases) ? res.data.releases : [],
+    };
+  } catch {
+    return { artists, releases: [] };
+  }
 }
 
 export default http;

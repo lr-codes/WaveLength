@@ -1,8 +1,29 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { qs, route } from './_lib/http.js';
-import { fetchArtistProfile, fetchLiveFeatured, searchCatalog, searchFastAlbums } from './_lib/music.js';
+import {
+  fetchArtistProfile,
+  fetchArtistsNewReleases,
+  fetchLiveFeatured,
+  searchCatalog,
+  searchFastAlbums,
+} from './_lib/music.js';
 
 export default route(async (req: VercelRequest, res: VercelResponse) => {
+  // Radar de nuevos lanzamientos de artistas seguidos (POST con lista de artistas o GET ?releaseRadar=1)
+  if (req.method === 'POST' && req.body?.action === 'release-radar') {
+    const rawArtists = Array.isArray(req.body.artists) ? req.body.artists : [];
+    const clean = rawArtists
+      .filter((a: any) => a && (typeof a.id === 'string' || typeof a.name === 'string'))
+      .map((a: any) => ({
+        id: String(a.id || '').trim(),
+        name: String(a.name || '').trim(),
+      }))
+      .slice(0, 20);
+    const releases = await fetchArtistsNewReleases(clean);
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    return res.status(200).json({ releases });
+  }
+
   const artistId = qs(req.query.artistId).trim();
   const artistName = qs(req.query.artistName).trim();
 

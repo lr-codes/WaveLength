@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import * as api from '../services/api';
+import { useAuth } from '../context/AuthContext';
 import { useLogModal } from '../context/LogModalContext';
 import ArtistDiscography from '../components/music/ArtistDiscography';
+import Button from '../components/common/Button';
 import { EmptyState, SkeletonGrid } from '../components/common/Skeleton';
 import { FALLBACK_COVER } from '../utils/helpers';
 import type { ArtistSearchResult, SearchResult } from '../types';
@@ -18,7 +20,8 @@ export default function ArtistProfile() {
   const { id, name } = useParams<{ id?: string; name?: string }>();
   const location = useLocation();
   const navigate = useNavigate();
-  const { version } = useLogModal();
+  const { user } = useAuth();
+  const { notifyChange, version } = useLogModal();
 
   const preload = (location.state as { artist?: ArtistSearchResult } | null)?.artist || null;
 
@@ -30,7 +33,54 @@ export default function ArtistProfile() {
     return null;
   });
   const [albums, setAlbums] = useState<SearchResult[] | null>(null);
+  const [followingArtist, setFollowingArtist] = useState(false);
+  const [followBusy, setFollowBusy] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!user || !artist) {
+      setFollowingArtist(false);
+      return;
+    }
+    let alive = true;
+    api
+      .isFollowingArtist(artist.id, artist.name)
+      .then((ok) => alive && setFollowingArtist(ok))
+      .catch(() => alive && setFollowingArtist(false));
+    return () => {
+      alive = false;
+    };
+  }, [user, artist]);
+
+  const handleToggleFollowArtist = async () => {
+    if (!user) {
+      navigate('/login');
+      return;
+    }
+    if (!artist || followBusy) return;
+    const prev = followingArtist;
+    const next = !prev;
+    setFollowingArtist(next);
+    setFollowBusy(true);
+    try {
+      if (next) {
+        await api.followArtist({
+          id: artist.id,
+          name: artist.name,
+          image: artist.image || albums?.[0]?.coverImage || '',
+        });
+        notifyChange(`Siguiendo lanzamientos de ${artist.name}`);
+      } else {
+        await api.unfollowArtist(artist.id, artist.name);
+        notifyChange(`Dejaste de seguir lanzamientos de ${artist.name}`);
+      }
+    } catch (err) {
+      setFollowingArtist(prev);
+      alert(api.errorMessage(err));
+    } finally {
+      setFollowBusy(false);
+    }
+  };
 
   useEffect(() => {
     let alive = true;
@@ -154,6 +204,22 @@ export default function ArtistProfile() {
                   Tu media: ★ {summary.myAvg.toFixed(1)} ({summary.myCount})
                 </span>
               )}
+            </div>
+            <div className="artist-profile-hero__actions">
+              <Button
+                id="artist-follow-releases-btn"
+                size="sm"
+                variant={followingArtist ? 'subtle' : 'primary'}
+                loading={followBusy}
+                onClick={handleToggleFollowArtist}
+              >
+                {followingArtist ? '✓ Siguiendo lanzamientos' : '🔔 Seguir lanzamientos'}
+              </Button>
+              <span className="muted small">
+                {followingArtist
+                  ? 'Sus nuevos discos, EPs y singles aparecerán en tu Radar en Inicio.'
+                  : 'Recibe avisos en Inicio cuando saque nueva música.'}
+              </span>
             </div>
           </div>
         </section>

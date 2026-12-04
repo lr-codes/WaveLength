@@ -206,3 +206,16 @@ export interface FollowingLiveItem {
   pinnedAlbum?: Album | null;
   liveSpotify?: Extract<NowPlaying, { playing: true }> | null;
 }
+
+export interface FollowedArtist {
+  artistId: string;
+  artistName: string;
+  artistImage: string;
+  createdAt: string;
+}
+
+export interface ArtistReleaseItem extends SearchResult {
+  artistId: string;
+  isNew?: boolean;
+  isUpcoming?: boolean;
+}

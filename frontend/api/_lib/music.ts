@@ -1328,6 +1328,100 @@ function pickRelease(releases: any[]): any | null {
   })[0];
 }
 
+export interface ArtistReleaseResult extends MusicSearchResult {
+  artistId: string;
+  isNew?: boolean;
+  isUpcoming?: boolean;
+}
+
+/** Obtiene los lanzamientos más recientes (y próximos) de una lista de artistas seguidos. */
+export async function fetchArtistsNewReleases(
+  artists: { id: string; name: string }[]
+): Promise<ArtistReleaseResult[]> {
+  if (!artists.length) return [];
+  const targets = artists.slice(0, 20);
+  const now = Date.now();
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const NEW_WINDOW_MS = 45 * DAY_MS;
+
+  const all: ArtistReleaseResult[] = [];
+  const batchSize = 6;
+
+  for (let i = 0; i < targets.length; i += batchSize) {
+    const slice = targets.slice(i, i + batchSize);
+    const batchResults = await Promise.all(
+      slice.map(async (art) => {
+        let deezerNumericId = art.id.startsWith('deezer-artist-')
+          ? art.id.replace(/^deezer-artist-/, '')
+          : '';
+        let resolvedName = art.name;
+
+        if (!deezerNumericId && art.name) {
+          const found = await lookupSingleDeezerArtist(art.name);
+          if (found?.id.startsWith('deezer-artist-')) {
+            deezerNumericId = found.id.replace(/^deezer-artist-/, '');
+            resolvedName = found.name || resolvedName;
+          }
+        }
+        if (!deezerNumericId) return [] as ArtistReleaseResult[];
+
+        try {
+          const data = await fetchJson(
+            `https://api.deezer.com/artist/${encodeURIComponent(deezerNumericId)}/albums?limit=25`,
+            {},
+            3500
+          );
+          const raw: any[] = (data.data || []).filter((a: any) => a.id && a.title && a.release_date);
+          // Ordenar del más reciente al más antiguo y quedarnos con los 4 últimos por artista
+          raw.sort((a, b) => String(b.release_date || '').localeCompare(String(a.release_date || '')));
+          const seenTitle = new Set<string>();
+          const picked: ArtistReleaseResult[] = [];
+
+          for (const item of raw) {
+            const tk = norm(String(item.title));
+            if (!tk || seenTitle.has(tk)) continue;
+            seenTitle.add(tk);
+
+            const relMs = new Date(`${String(item.release_date).slice(0, 10)}T12:00:00Z`).getTime();
+            const isUpcoming = Number.isFinite(relMs) && relMs > now;
+            const isNew = Number.isFinite(relMs) && !isUpcoming && now - relMs <= NEW_WINDOW_MS;
+
+            picked.push({
+              mbid: `deezer-${item.id}`,
+              title: item.title,
+              artist: resolvedName,
+              artistId: `deezer-artist-${deezerNumericId}`,
+              releaseDate: String(item.release_date).slice(0, 10),
+              primaryType: mapDeezerRecordType(item.record_type),
+              coverImage: item.cover_xl || item.cover_big || item.cover_medium || '',
+              fans: typeof item.fans === 'number' ? item.fans : undefined,
+              isNew,
+              isUpcoming,
+            });
+            if (picked.length >= 3) break;
+          }
+          return picked;
+        } catch {
+          return [] as ArtistReleaseResult[];
+        }
+      })
+    );
+    all.push(...batchResults.flat());
+  }
+
+  // Deduplicar y ordenar por fecha de lanzamiento más reciente primero
+  const seen = new Set<string>();
+  const deduped: ArtistReleaseResult[] = [];
+  all.sort((a, b) => String(b.releaseDate || '').localeCompare(String(a.releaseDate || '')));
+  for (const r of all) {
+    const k = `${norm(r.artist)}|${norm(r.title)}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    deduped.push(r);
+  }
+  return deduped.slice(0, 30);
+}
+
 export async function fetchArtistProfile(
   artistId = '',
   artistName = ''
