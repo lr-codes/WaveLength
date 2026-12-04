@@ -85,7 +85,11 @@ export default route(async (req: VercelRequest, res: VercelResponse) => {
           if (meta) {
             const updates: Record<string, any> = {};
             if (meta.genres.length > 0 && needsGenres) {
-              const merged = Array.from(new Set([...meta.genres, ...(existing.genres || [])])).slice(0, 6);
+              // Sustituir género comercial genérico único (ej. "Pop") por los subgéneros exactos de MusicBrainz
+              const merged =
+                meta.genres.length >= 2
+                  ? meta.genres.slice(0, 6)
+                  : Array.from(new Set([...meta.genres, ...(existing.genres || [])])).slice(0, 6);
               existing.genres = merged;
               updates.genres = merged;
             }
@@ -96,11 +100,18 @@ export default route(async (req: VercelRequest, res: VercelResponse) => {
               updates.external_rating_source = 'MusicBrainz';
             }
             if (Object.keys(updates).length > 0) {
-              await supabase
+              const { error: updErr } = await supabase
                 .from('albums')
                 .update(updates)
-                .eq('id', existing.id)
-                .then(() => undefined, () => undefined);
+                .eq('id', existing.id);
+              // Si falló por faltar columnas de 0005_external_ratings.sql, guardar igualmente los subgéneros
+              if (updErr && updates.genres) {
+                await supabase
+                  .from('albums')
+                  .update({ genres: updates.genres })
+                  .eq('id', existing.id)
+                  .then(() => undefined, () => undefined);
+              }
             }
           }
         }

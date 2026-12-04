@@ -1429,10 +1429,31 @@ function extractMusicBrainzGenres(rg: any, max = 6): string[] {
   return out;
 }
 
+const GENERIC_COMMERCIAL_GENRES = new Set([
+  'pop',
+  'alternative',
+  'rock',
+  'electronic',
+  'hip hop rap',
+  'hip-hop/rap',
+  'rap hip hop',
+  'r&b soul',
+  'r&b/soul',
+  'music',
+  'música',
+  'musica',
+]);
+
 function mergeAlbumGenres(primary: string[], fallback: string[], max = 6): string[] {
+  // Si MusicBrainz devuelve 2+ subgéneros precisos, descartar géneros comerciales demasiado genéricos de iTunes/Deezer (ej. "Pop" en Blonde)
+  const filteredFallback =
+    primary.length >= 2
+      ? fallback.filter((g) => !GENERIC_COMMERCIAL_GENRES.has(cleanGenreKey(String(g || ''))))
+      : fallback;
+
   const seen = new Set<string>();
   const out: string[] = [];
-  for (const g of [...primary, ...fallback]) {
+  for (const g of [...primary, ...filteredFallback]) {
     const formatted = formatGenreLabel(String(g || ''));
     const key = cleanGenreKey(formatted);
     if (!key || seen.has(key)) continue;
@@ -1441,6 +1462,31 @@ function mergeAlbumGenres(primary: string[], fallback: string[], max = 6): strin
     if (out.length >= max) break;
   }
   return out;
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function fetchMbJsonWithRetry(url: string, timeoutMs = 4500): Promise<any | null> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await fetch(url, {
+        headers: { Accept: 'application/json', 'User-Agent': USER_AGENT },
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (res.status === 503 || res.status === 429) {
+        if (attempt === 0) {
+          await sleep(1100);
+          continue;
+        }
+        return null;
+      }
+      if (!res.ok) return null;
+      return await res.json();
+    } catch {
+      return null;
+    }
+  }
+  return null;
 }
 
 export interface MusicBrainzMetaResult {
@@ -1471,20 +1517,19 @@ export async function fetchMusicBrainzMetadata(
   const targetArtist = norm(primaryArtist);
 
   try {
-    let data = await fetchJson(
+    let data = await fetchMbJsonWithRetry(
       `${MB_BASE}/release-group?query=${encodeURIComponent(`releasegroup:"${cleanTitle}" AND artist:"${primaryArtist}"`)}&limit=6&fmt=json`,
-      { 'User-Agent': USER_AGENT },
-      4000
+      4500
     );
-    let rgs: any[] = data['release-groups'] || [];
+    let rgs: any[] = data?.['release-groups'] || [];
 
     if (!rgs.length) {
-      data = await fetchJson(
-        `${MB_BASE}/release-group?query=${encodeURIComponent(`${cleanTitle} ${primaryArtist}`)}&limit=6&fmt=json`,
-        { 'User-Agent': USER_AGENT },
-        3500
+      await sleep(1050);
+      data = await fetchMbJsonWithRetry(
+        `${MB_BASE}/release-group?query=${encodeURIComponent(`artist:"${primaryArtist}" AND primarytype:Album`)}&limit=25&fmt=json`,
+        4500
       );
-      rgs = data['release-groups'] || [];
+      rgs = data?.['release-groups'] || [];
     }
 
     if (!rgs.length) return null;
@@ -1496,8 +1541,8 @@ export async function fetchMusicBrainzMetadata(
         const rgTitle = norm(String(rg.title || ''));
         const rgArtist = norm(artistCredit(rg['artist-credit']));
         let score = 0;
-        if (rgTitle === targetTitle) score += 50;
-        else if (rgTitle.startsWith(targetTitle) || targetTitle.startsWith(rgTitle)) score += 25;
+        if (rgTitle === targetTitle) score += 60;
+        else if (rgTitle.startsWith(targetTitle) || targetTitle.startsWith(rgTitle)) score += 30;
         if (rgArtist === targetArtist) score += 40;
         else if (rgArtist.includes(targetArtist) || targetArtist.includes(rgArtist)) score += 20;
         if (rg['primary-type'] === 'Album') score += 15;
@@ -1505,33 +1550,33 @@ export async function fetchMusicBrainzMetadata(
         if (sec.length === 0) score += 15;
         return { rg, score };
       })
-      .filter((x) => x.score >= 30)
+      .filter((x) => x.score >= 50)
       .sort((a, b) => b.score - a.score);
 
-    const candidates = (ranked.length ? ranked.map((x) => x.rg) : [rgs[0]]).slice(0, 2);
+    const best = ranked[0]?.rg;
+    if (!best?.id) return null;
 
-    let bestGenres: string[] = [];
+    // Extraer tags iniciales ya presentes en la respuesta de búsqueda como respaldo instantáneo
+    let bestGenres: string[] = extractMusicBrainzGenres(best, 6);
     let bestRating: number | null = null;
     let bestCount = 0;
 
-    for (const cand of candidates) {
-      const details = await fetchJson(
-        `${MB_BASE}/release-group/${encodeURIComponent(cand.id)}?inc=ratings+genres+tags&fmt=json`,
-        { 'User-Agent': USER_AGENT },
-        3800
-      ).catch(() => null);
-      if (!details) continue;
+    // Respetar el rate limit de 1 req/s de MusicBrainz antes de pedir ratings + géneros oficiales
+    await sleep(1050);
+    const details = await fetchMbJsonWithRetry(
+      `${MB_BASE}/release-group/${encodeURIComponent(best.id)}?inc=ratings+genres+tags&fmt=json`,
+      4500
+    );
 
+    if (details) {
       const genres = extractMusicBrainzGenres(details, 6);
-      if (genres.length > bestGenres.length) bestGenres = genres;
-
+      if (genres.length > 0) bestGenres = genres;
       const val = details?.rating?.value;
       const count = Number(details?.rating?.['votes-count'] || 0);
-      if (val != null && count > bestCount) {
+      if (val != null && count > 0) {
         bestRating = Math.round(Number(val) * 100) / 100;
         bestCount = count;
       }
-      if (bestRating != null && bestGenres.length >= 2) break;
     }
 
     if (bestRating == null && bestGenres.length === 0) return null;
