@@ -135,8 +135,18 @@ export interface CsvImportResult {
   imported: number;
   skipped: number;
   duplicates: number;
+  watchlistAdded?: number;
+  tagsUpdated?: number;
   unmatched: { row: number; artist: string; title: string }[];
-  preview: { artist: string; title: string; rating: number | null; mbid: string | null }[];
+  preview: {
+    artist: string;
+    title: string;
+    rating: number | null;
+    mbid: string | null;
+    tags?: string[];
+    wantOnly?: boolean;
+    tagsMergeOnly?: boolean;
+  }[];
 }
 
 export interface SpotifyAlbum {

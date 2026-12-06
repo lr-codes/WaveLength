@@ -1,6 +1,21 @@
 import api, { fetchAllRows } from '../services/api';
 import { supabase, isSupabaseConfigured } from '../services/supabase';
+import { normalizeTag } from './helpers';
 import type { CsvImportResult, SearchResult } from '../types';
+
+function parseTags(raw: string): string[] {
+  if (!raw) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of raw.split(/[|;,]/)) {
+    const clean = normalizeTag(part);
+    if (clean && !seen.has(clean)) {
+      seen.add(clean);
+      out.push(clean);
+    }
+  }
+  return out;
+}
 
 const VALID_ID_RE =
   /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|itunes-\d+|deezer-\d+)$/i;
@@ -114,6 +129,7 @@ interface ParsedRow {
   liked: boolean;
   tags: string[];
   wantOnly: boolean;
+  alsoWatchlist: boolean;
 }
 
 interface ResolvedAlbumMeta {
@@ -125,9 +141,16 @@ interface ResolvedAlbumMeta {
   primaryType?: string;
 }
 
+interface TagMergeOp {
+  entryId: string;
+  mergedTags: string[];
+}
+
 interface PreparedPlan {
   format: 'wavelength' | 'rym';
   toInsert: { item: ParsedRow; meta: ResolvedAlbumMeta }[];
+  toWatchlist: ResolvedAlbumMeta[];
+  tagsToUpdate: TagMergeOp[];
   skipped: number;
   duplicates: number;
   unmatched: CsvImportResult['unmatched'];
@@ -237,25 +260,30 @@ async function buildPlan(
         [pick(r, 'First Name'), pick(r, 'Last Name')].filter(Boolean).join(' ') ||
         [pick(r, 'First Name localized'), pick(r, 'Last Name localized')].filter(Boolean).join(' ') ||
         pick(r, 'Artist');
-      const rawTags = pick(r, 'Tags');
+      const rating = toRating(pick(r, 'Rating'), rymDivide);
+      const review = pick(r, 'Review') || undefined;
+      const listenedAt = toDateIso(pick(r, 'Purchase Date', 'Date'));
+      const rawTags = pick(r, 'Tags', 'Tag', 'Etiquetas', 'RYM Tags', 'Labels');
+      const ownership = pick(r, 'Ownership').toLowerCase();
+      const isWishlist =
+        ownership === 'w' ||
+        ownership === 'wishlist' ||
+        truthy(pick(r, 'want_to_listen', 'wishlist'));
+      const wantOnly = isWishlist && rating == null && !review;
       return {
         row: i + 2,
         mbid: null,
         artist,
         title: pick(r, 'Title'),
         releaseDate: pick(r, 'Release_Date') || undefined,
-        rating: toRating(pick(r, 'Rating'), rymDivide),
-        review: pick(r, 'Review') || undefined,
-        listenedAt: toDateIso(pick(r, 'Purchase Date', 'Date')),
+        rating,
+        review,
+        listenedAt,
         relisten: false,
         liked: false,
-        tags: rawTags
-          ? rawTags
-              .split(/[|;,]/)
-              .map((t) => t.trim())
-              .filter(Boolean)
-          : [],
-        wantOnly: false,
+        tags: parseTags(rawTags),
+        wantOnly,
+        alsoWatchlist: isWishlist,
       };
     }
 
@@ -263,7 +291,8 @@ async function buildPlan(
     const rating = toRating(pick(r, 'rating', 'nota'));
     const review = pick(r, 'review', 'reseña', 'resena') || undefined;
     const listenedAt = toDateIso(pick(r, 'listened_at', 'fecha', 'date'));
-    const rawTags = pick(r, 'tags', 'etiquetas');
+    const rawTags = pick(r, 'tags', 'tag', 'etiquetas', 'rym tags', 'labels');
+    const isWishlist = truthy(pick(r, 'want_to_listen', 'wishlist'));
     return {
       row: i + 2,
       mbid: VALID_ID_RE.test(rawMbid) ? rawMbid : null,
@@ -275,25 +304,29 @@ async function buildPlan(
       listenedAt,
       relisten: truthy(pick(r, 'relisten', 'reescucha')),
       liked: truthy(pick(r, 'liked', 'favorito')),
-      tags: rawTags
-        ? rawTags
-            .split(/[|;,]/)
-            .map((t) => t.trim())
-            .filter(Boolean)
-        : [],
-      wantOnly: truthy(pick(r, 'want_to_listen')) && rating == null && !review && !listenedAt,
+      tags: parseTags(rawTags),
+      wantOnly: isWishlist && rating == null && !review && !listenedAt,
+      alsoWatchlist: isWishlist,
     };
   });
 
-  // 1. Pre-cargar en paralelo (paginado en lotes de 1.000): entradas existentes del usuario + caché de álbumes en Supabase
+  // 1. Pre-cargar en paralelo (paginado en lotes de 1.000): entradas existentes, watchlist y caché de álbumes
   onProgress?.(0, rows.length, 'Comprobando caché en base de datos');
-  const [existingEntries, dbAlbums] = await Promise.all([
+  const [existingEntries, existingWatchlist, dbAlbums] = await Promise.all([
     fetchAllRows<any>((from, to) =>
       supabase
         .from('log_entries')
-        .select('listened_at, album:albums!log_entries_album_id_fkey(mbid)')
+        .select('id, listened_at, tags, album:albums!log_entries_album_id_fkey(mbid)')
         .eq('user_id', userId)
         .order('id', { ascending: true })
+        .range(from, to)
+    ),
+    fetchAllRows<any>((from, to) =>
+      supabase
+        .from('watchlist')
+        .select('album:albums(mbid)')
+        .eq('user_id', userId)
+        .order('created_at', { ascending: true })
         .range(from, to)
     ),
     fetchAllRows<any>((from, to) =>
@@ -307,12 +340,22 @@ async function buildPlan(
 
   const existingDaySet = new Set<string>();
   const existingMbidSet = new Set<string>();
+  const existingByMbid = new Map<string, { id: string; tags: string[] }[]>();
   for (const er of existingEntries || []) {
     const m = (er as any).album?.mbid;
     if (!m) continue;
     existingMbidSet.add(m);
     const day = er.listened_at ? new Date(er.listened_at).toISOString().slice(0, 10) : '';
     existingDaySet.add(`${m}|${day}`);
+    const list = existingByMbid.get(m) || [];
+    list.push({ id: er.id, tags: Array.isArray(er.tags) ? er.tags : [] });
+    existingByMbid.set(m, list);
+  }
+
+  const existingWatchMbidSet = new Set<string>();
+  for (const w of existingWatchlist || []) {
+    const m = (w as any).album?.mbid;
+    if (m) existingWatchMbidSet.add(m);
   }
 
   // Mapa rápido en memoria con álbumes ya existentes en Supabase (0 ms por hit)
@@ -370,12 +413,14 @@ async function buildPlan(
     );
   }
 
-  // 4. Armar plan final con deduplicación y vista previa
+  // 4. Armar plan final con deduplicación, Wishlist y fusión inteligente de etiquetas
   let skipped = 0;
   let duplicates = 0;
   const unmatched: CsvImportResult['unmatched'] = [];
   const preview: CsvImportResult['preview'] = [];
   const toInsert: PreparedPlan['toInsert'] = [];
+  const toWatchlistMap = new Map<string, ResolvedAlbumMeta>();
+  const tagMergeMap = new Map<string, Set<string>>(); // entryId -> merged tags
   const seenInFile = new Set<string>();
 
   for (const item of rows) {
@@ -392,17 +437,55 @@ async function buildPlan(
       meta = knownByKey.get(key) || lookupResults.get(key) || null;
     }
 
-    if (preview.length < 40) {
-      preview.push({
-        artist: item.artist || meta?.artist || 'Desconocido',
-        title: item.title || meta?.title || 'Sin título',
-        rating: item.rating,
-        mbid: meta?.mbid || null,
-      });
+    if (!meta) {
+      if (preview.length < 40) {
+        preview.push({
+          artist: item.artist || 'Desconocido',
+          title: item.title || 'Sin título',
+          rating: item.rating,
+          mbid: null,
+          tags: item.tags,
+          wantOnly: item.wantOnly,
+        });
+      }
+      unmatched.push({ row: item.row, artist: item.artist, title: item.title });
+      continue;
     }
 
-    if (!meta) {
-      unmatched.push({ row: item.row, artist: item.artist, title: item.title });
+    let addedToWatch = false;
+    if ((item.wantOnly || item.alsoWatchlist) && !existingWatchMbidSet.has(meta.mbid) && !toWatchlistMap.has(meta.mbid)) {
+      toWatchlistMap.set(meta.mbid, meta);
+      addedToWatch = true;
+    }
+
+    // Si es exclusivamente Wishlist (sin nota/reseña), no crear entrada falsa en el diario
+    if (item.wantOnly) {
+      // Si además traía tags y ya existe en el diario, fusionar esos tags
+      let mergedAnyTag = false;
+      if (item.tags.length > 0 && existingByMbid.has(meta.mbid)) {
+        for (const existing of existingByMbid.get(meta.mbid) || []) {
+          const curSet = tagMergeMap.get(existing.id) || new Set(existing.tags.map(normalizeTag).filter(Boolean));
+          const before = curSet.size;
+          for (const t of item.tags) curSet.add(t);
+          if (curSet.size > before) {
+            tagMergeMap.set(existing.id, curSet);
+            mergedAnyTag = true;
+          }
+        }
+      }
+      if (!addedToWatch && !mergedAnyTag) {
+        duplicates += 1;
+      }
+      if (preview.length < 40) {
+        preview.push({
+          artist: item.artist || meta.artist || 'Desconocido',
+          title: item.title || meta.title || 'Sin título',
+          rating: item.rating,
+          mbid: meta.mbid,
+          tags: item.tags,
+          wantOnly: true,
+        });
+      }
       continue;
     }
 
@@ -412,16 +495,65 @@ async function buildPlan(
       (day ? existingDaySet.has(dedupKey) : existingMbidSet.has(meta.mbid)) ||
       seenInFile.has(dedupKey);
 
-    if (isDup && !item.wantOnly) {
-      duplicates += 1;
+    if (isDup) {
+      // Si el álbum ya existe en el diario pero el CSV trae etiquetas nuevas, fusionarlas sin duplicar
+      let mergedAnyTag = false;
+      if (item.tags.length > 0 && existingByMbid.has(meta.mbid)) {
+        for (const existing of existingByMbid.get(meta.mbid) || []) {
+          const curSet = tagMergeMap.get(existing.id) || new Set(existing.tags.map(normalizeTag).filter(Boolean));
+          const before = curSet.size;
+          for (const t of item.tags) curSet.add(t);
+          if (curSet.size > before) {
+            tagMergeMap.set(existing.id, curSet);
+            mergedAnyTag = true;
+          }
+        }
+      }
+      if (!mergedAnyTag && !addedToWatch) {
+        duplicates += 1;
+      }
+      if (preview.length < 40) {
+        preview.push({
+          artist: item.artist || meta.artist || 'Desconocido',
+          title: item.title || meta.title || 'Sin título',
+          rating: item.rating,
+          mbid: meta.mbid,
+          tags: item.tags,
+          tagsMergeOnly: mergedAnyTag,
+        });
+      }
       continue;
+    }
+
+    if (preview.length < 40) {
+      preview.push({
+        artist: item.artist || meta.artist || 'Desconocido',
+        title: item.title || meta.title || 'Sin título',
+        rating: item.rating,
+        mbid: meta.mbid,
+        tags: item.tags,
+      });
     }
 
     seenInFile.add(dedupKey);
     toInsert.push({ item, meta });
   }
 
-  return { format, toInsert, skipped, duplicates, unmatched, preview };
+  const tagsToUpdate: TagMergeOp[] = Array.from(tagMergeMap.entries()).map(([entryId, set]) => ({
+    entryId,
+    mergedTags: Array.from(set),
+  }));
+
+  return {
+    format,
+    toInsert,
+    toWatchlist: Array.from(toWatchlistMap.values()),
+    tagsToUpdate,
+    skipped,
+    duplicates,
+    unmatched,
+    preview,
+  };
 }
 
 export async function runCsvImport(
@@ -450,6 +582,8 @@ export async function runCsvImport(
     return {
       format: plan.format,
       imported: plan.toInsert.length,
+      watchlistAdded: plan.toWatchlist.length,
+      tagsUpdated: plan.tagsToUpdate.length,
       skipped: plan.skipped,
       duplicates: plan.duplicates,
       unmatched: plan.unmatched,
@@ -457,9 +591,14 @@ export async function runCsvImport(
     };
   }
 
-  // 1. BULK UPSERT de todos los álbumes únicos en bloques de 100 (1-2 segundos para cientos/miles!)
+  // 1. BULK UPSERT de todos los álbumes únicos (tanto de diario como de wishlist) en bloques de 100
   const uniqueAlbumsMap = new Map<string, ResolvedAlbumMeta>();
   for (const { meta } of plan.toInsert) {
+    if (!uniqueAlbumsMap.has(meta.mbid)) {
+      uniqueAlbumsMap.set(meta.mbid, meta);
+    }
+  }
+  for (const meta of plan.toWatchlist) {
     if (!uniqueAlbumsMap.has(meta.mbid)) {
       uniqueAlbumsMap.set(meta.mbid, meta);
     }
@@ -468,7 +607,8 @@ export async function runCsvImport(
   const mbidToUuid = new Map<string, string>();
 
   const CHUNK = 100;
-  const totalSteps = uniqueAlbums.length + plan.toInsert.length;
+  const totalSteps =
+    uniqueAlbums.length + plan.toInsert.length + plan.toWatchlist.length + plan.tagsToUpdate.length;
   let completed = 0;
 
   for (let i = 0; i < uniqueAlbums.length; i += CHUNK) {
@@ -495,28 +635,21 @@ export async function runCsvImport(
     onProgress?.(completed, totalSteps, 'Guardando álbumes en lote');
   }
 
-  // 2. BULK INSERT de todas las entradas de diario y watchlist en bloques de 100
+  // 2. BULK INSERT de todas las entradas de diario en bloques de 100
   const logPayload: any[] = [];
-  const watchPayload: any[] = [];
-
   for (const { item, meta } of plan.toInsert) {
     const albumUuid = mbidToUuid.get(meta.mbid);
     if (!albumUuid) continue;
-
-    if (item.wantOnly) {
-      watchPayload.push({ user_id: userId, album_id: albumUuid });
-    } else {
-      logPayload.push({
-        user_id: userId,
-        album_id: albumUuid,
-        rating: item.rating,
-        review: item.review || null,
-        listened_at: item.listenedAt || new Date().toISOString(),
-        relisten: item.relisten,
-        liked: item.liked,
-        tags: item.tags,
-      });
-    }
+    logPayload.push({
+      user_id: userId,
+      album_id: albumUuid,
+      rating: item.rating,
+      review: item.review || null,
+      listened_at: item.listenedAt || new Date().toISOString(),
+      relisten: item.relisten,
+      liked: item.liked,
+      tags: item.tags,
+    });
   }
 
   for (let i = 0; i < logPayload.length; i += CHUNK) {
@@ -527,11 +660,43 @@ export async function runCsvImport(
     onProgress?.(completed, totalSteps, 'Guardando valoraciones en lote');
   }
 
+  // 3. BULK UPSERT del Wishlist a "Por escuchar" (watchlist)
+  const watchPayload: { user_id: string; album_id: string }[] = [];
+  for (const meta of plan.toWatchlist) {
+    const albumUuid = mbidToUuid.get(meta.mbid);
+    if (!albumUuid) continue;
+    watchPayload.push({ user_id: userId, album_id: albumUuid });
+  }
+
   for (let i = 0; i < watchPayload.length; i += CHUNK) {
     const batch = watchPayload.slice(i, i + CHUNK);
-    await supabase.from('watchlist').upsert(batch, { onConflict: 'user_id,album_id' });
+    const { error: wlErr } = await supabase
+      .from('watchlist')
+      .upsert(batch, { onConflict: 'user_id,album_id' });
+    if (wlErr) throw new Error(`Error guardando Wishlist: ${wlErr.message}`);
     completed += batch.length;
-    onProgress?.(completed, totalSteps, 'Guardando pendientes');
+    onProgress?.(completed, totalSteps, 'Guardando lista «Por escuchar»');
+  }
+
+  // 4. Fusionar etiquetas en álbumes ya existentes en el diario
+  let tagsUpdatedCount = 0;
+  if (plan.tagsToUpdate.length > 0) {
+    await runPool(
+      plan.tagsToUpdate,
+      8,
+      async (op) => {
+        const { error: tagErr } = await supabase
+          .from('log_entries')
+          .update({ tags: op.mergedTags })
+          .eq('id', op.entryId)
+          .eq('user_id', userId);
+        if (!tagErr) tagsUpdatedCount += 1;
+      },
+      (done) => {
+        onProgress?.(completed + done, totalSteps, 'Fusionando etiquetas en álbumes existentes');
+      }
+    );
+    completed += plan.tagsToUpdate.length;
   }
 
   // Limpiar caché de este archivo tras importarlo con éxito
@@ -539,7 +704,9 @@ export async function runCsvImport(
 
   return {
     format: plan.format,
-    imported: logPayload.length + watchPayload.length,
+    imported: logPayload.length,
+    watchlistAdded: watchPayload.length,
+    tagsUpdated: tagsUpdatedCount,
     skipped: plan.skipped,
     duplicates: plan.duplicates,
     unmatched: plan.unmatched,

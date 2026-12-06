@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import * as api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { compressAvatarFile } from '../utils/helpers';
+import { RYM_EXTRACTOR_SCRIPT } from '../utils/rymExtractorScript';
 import Button from '../components/common/Button';
 import Input from '../components/common/Input';
 import type { CsvImportResult } from '../types';
@@ -392,12 +393,64 @@ export default function Settings() {
 
       <section className="card glass">
         <h2>Importar / Exportar</h2>
-        <p className="muted small">Exporta tu diario en CSV o importa desde Wavelength o Rate Your Music (RYM).</p>
+        <p className="muted small">
+          Exporta tu diario en CSV o importa desde Wavelength o Rate Your Music (RYM), incluyendo{' '}
+          <strong>Wishlist</strong> (<code>Ownership = w</code>) y <strong>etiquetas (Tags)</strong>.
+        </p>
         <div className="settings__export">
           <Button id="settings-export" variant="ghost" loading={busy === 'export'} onClick={doExport}>
             ⬇ Exportar CSV
           </Button>
         </div>
+
+        <details className="unmatched mt-sm mb-md">
+          <summary id="settings-rym-helper-toggle">
+            🏷️ ¿Cómo importar tus <strong>Tags (etiquetas)</strong> y <strong>Wishlist</strong> desde RYM?
+          </summary>
+          <div className="stack mt-xs small muted">
+            <p>
+              El botón oficial <em>«Export your data»</em> de RYM sí incluye el <strong>Wishlist</strong> (los álbumes con{' '}
+              <code>Ownership = w</code> van automáticamente a tu lista <strong>Por escuchar</strong>), pero{' '}
+              <strong>RYM no exporta tus etiquetas personalizadas (Tags)</strong> en ese archivo.
+            </p>
+            <p>Para traer también todos tus Tags y tu Wishlist completo en 1 minuto:</p>
+            <ol style={{ paddingLeft: '1.25rem', display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+              <li>
+                Abre tu perfil en <strong>rateyourmusic.com</strong> con tu sesión iniciada (en ordenador).
+              </li>
+              <li>
+                Pulsa <code>F12</code> → pestaña <strong>Console</strong>, pega el script de abajo y pulsa{' '}
+                <code>Enter</code>.
+              </li>
+              <li>
+                El script recorrerá tus páginas con pausas seguras y descargará{' '}
+                <code>rym-tags-wishlist-tuusuario.csv</code>. Arrástralo al recuadro de abajo: Wavelength{' '}
+                <strong>añadirá tu Wishlist y fusionará las etiquetas en tus álbumes ya importados sin duplicarlos</strong>.
+              </li>
+            </ol>
+            <div>
+              <Button
+                type="button"
+                size="sm"
+                variant="subtle"
+                id="settings-copy-rym-script"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(RYM_EXTRACTOR_SCRIPT);
+                    setToast({
+                      type: 'ok',
+                      msg: 'Script extractor de RYM copiado. Pégalo en la consola (F12) de rateyourmusic.com.',
+                    });
+                  } catch {
+                    setToast({ type: 'err', msg: 'No se pudo copiar al portapapeles.' });
+                  }
+                }}
+              >
+                📋 Copiar script extractor de RYM
+              </Button>
+            </div>
+          </div>
+        </details>
 
         <div
           id="settings-dropzone"
@@ -451,7 +504,13 @@ export default function Settings() {
           <div className="import-preview">
             <div className="import-preview__summary">
               <span className="chip">Formato: {preview.format === 'rym' ? 'Rate Your Music' : 'Wavelength'}</span>
-              <span className="chip chip--ok">{preview.imported} a importar</span>
+              <span className="chip chip--ok">{preview.imported} al diario</span>
+              {(preview.watchlistAdded ?? 0) > 0 && (
+                <span className="chip chip--ok">{preview.watchlistAdded} a Por escuchar</span>
+              )}
+              {(preview.tagsUpdated ?? 0) > 0 && (
+                <span className="chip chip--ok">{preview.tagsUpdated} con etiquetas a fusionar</span>
+              )}
               <span className="chip">{preview.duplicates} duplicados</span>
               <span className="chip">{preview.skipped} omitidos</span>
               <span className="chip chip--warn">{preview.unmatched.length} sin coincidencia</span>
@@ -463,6 +522,7 @@ export default function Settings() {
                     <th>Artista</th>
                     <th>Título</th>
                     <th>Nota</th>
+                    <th>Etiquetas</th>
                     <th>Estado</th>
                   </tr>
                 </thead>
@@ -472,11 +532,16 @@ export default function Settings() {
                       <td>{p.artist}</td>
                       <td>{p.title}</td>
                       <td>{p.rating ?? '–'}</td>
+                      <td>{p.tags && p.tags.length > 0 ? p.tags.map((t) => `#${t}`).join(' ') : '–'}</td>
                       <td>
-                        {p.mbid ? (
-                          <span className="ok">✓ Encontrado</span>
-                        ) : (
+                        {!p.mbid ? (
                           <span className="warn">✗ Sin coincidencia</span>
+                        ) : p.wantOnly ? (
+                          <span className="ok">✓ Por escuchar</span>
+                        ) : p.tagsMergeOnly ? (
+                          <span className="ok">✓ Fusionar tags</span>
+                        ) : (
+                          <span className="ok">✓ Encontrado</span>
                         )}
                       </td>
                     </tr>
@@ -516,8 +581,18 @@ export default function Settings() {
 
         {result && (
           <div className="toast toast--ok toast--inline">
-            Importación completada: <strong>{result.imported}</strong> importadas, {result.duplicates} duplicadas,{' '}
-            {result.skipped} omitidas, {result.unmatched.length} sin coincidencia.
+            Importación completada: <strong>{result.imported}</strong> al diario
+            {(result.watchlistAdded ?? 0) > 0 && (
+              <>
+                , <strong>{result.watchlistAdded}</strong> a Por escuchar
+              </>
+            )}
+            {(result.tagsUpdated ?? 0) > 0 && (
+              <>
+                , <strong>{result.tagsUpdated}</strong> con etiquetas fusionadas
+              </>
+            )}
+            , {result.duplicates} duplicadas, {result.skipped} omitidas, {result.unmatched.length} sin coincidencia.
           </div>
         )}
       </section>
