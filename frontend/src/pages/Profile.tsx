@@ -58,8 +58,7 @@ export default function Profile() {
   const [error, setError] = useState('');
   const [entries, setEntries] = useState<LogEntry[] | null>(null);
   const [lists, setLists] = useState<CustomList[] | null>(null);
-  const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(1);
+  const [diaryVisible, setDiaryVisible] = useState(PAGE);
   const [tab, setTab] = useState<Tab>('overview');
   const [priorityFilter, setPriorityFilter] = useState<WatchlistPriority | 'all'>('all');
 
@@ -129,12 +128,11 @@ export default function Profile() {
 
   useEffect(() => {
     setEntries(null);
-    setPage(1);
+    setDiaryVisible(PAGE);
     api
-      .getUserDiary(username, 1, PAGE)
+      .getAllUserDiary(username)
       .then((r) => {
         setEntries(r.entries);
-        setTotal(r.total);
       })
       .catch(() => setEntries([]));
   }, [username, version]);
@@ -420,18 +418,14 @@ export default function Profile() {
     navigate('/login', { replace: true });
   };
 
-  const loadMore = async () => {
-    const next = page + 1;
-    const r = await api.getUserDiary(username, next, PAGE);
-    setEntries((xs) => [...(xs || []), ...r.entries]);
-    setPage(next);
+  const loadMore = () => {
+    setDiaryVisible((v) => v + PAGE);
   };
 
   const del = async (id: string) => {
     if (!confirm('¿Eliminar esta entrada del diario?')) return;
     await api.deleteEntry(id);
     setEntries((xs) => (xs || []).filter((e) => e._id !== id));
-    setTotal((t) => Math.max(0, t - 1));
   };
 
   const removeWatch = async (mbid: string) => {
@@ -1172,10 +1166,10 @@ export default function Profile() {
           </EmptyState>
         ) : (
           <DiaryView
-            entries={entries}
+            entries={entries.slice(0, diaryVisible)}
             username={displayUsername}
             isOwn={isOwn}
-            hasMore={entries.length < total}
+            hasMore={diaryVisible < entries.length}
             onLoadMore={loadMore}
             onEdit={
               isOwn

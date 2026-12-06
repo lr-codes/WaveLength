@@ -55,6 +55,37 @@ export function errorMessage(err: unknown, fallback = 'Ha ocurrido un error'): s
 export const errorStatus = (err: unknown): number | undefined =>
   axios.isAxiosError(err) ? err.response?.status : undefined;
 
+const SUPABASE_PAGE_SIZE = 1000;
+const SUPABASE_MAX_PAGES = 50; // Hasta 50.000 filas por consulta paginada
+
+/**
+ * Supabase/PostgREST limita cada `.select()` a 1.000 filas por defecto.
+ * Este helper pagina automáticamente con `.range(from, to)` para devolver
+ * todas las filas sin cortes silenciosos en colecciones grandes (2.000+ álbumes).
+ */
+export async function fetchAllRows<T>(
+  queryPage: (
+    from: number,
+    to: number
+  ) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>,
+  pageSize = SUPABASE_PAGE_SIZE
+): Promise<T[]> {
+  const all: T[] = [];
+  for (let page = 0; page < SUPABASE_MAX_PAGES; page++) {
+    const from = page * pageSize;
+    const to = from + pageSize - 1;
+    const { data, error } = await queryPage(from, to);
+    if (error) throw new Error(error.message);
+    if (!data || data.length === 0) break;
+    all.push(...data);
+    if (data.length < pageSize) break;
+  }
+  return all;
+}
+
+const LIGHT_ALBUM_COLUMNS =
+  'id, mbid, title, artist, artist_mbid, release_date, primary_type, cover_image, genres, average_rating, rating_count';
+
 // =====================================================================
 // Helpers para formatear filas de Supabase a los tipos de TypeScript
 // =====================================================================
@@ -416,14 +447,17 @@ export async function getMyTags(): Promise<string[]> {
   const { data: authData } = await supabase.auth.getUser();
   if (!authData?.user) return [];
 
-  const { data: rows } = await supabase
-    .from('log_entries')
-    .select('tags')
-    .eq('user_id', authData.user.id)
-    .limit(500);
+  const rows = await fetchAllRows<{ tags: string[] | null }>((from, to) =>
+    supabase
+      .from('log_entries')
+      .select('tags')
+      .eq('user_id', authData.user.id)
+      .order('id', { ascending: true })
+      .range(from, to)
+  );
 
   const counts = new Map<string, number>();
-  for (const r of rows || []) {
+  for (const r of rows) {
     for (const raw of (r.tags as string[]) || []) {
       const clean = raw.trim().replace(/^#+/, '').toLowerCase();
       if (!clean || clean === 'spoiler') continue;
@@ -613,16 +647,19 @@ export async function getMyRatingsMap(): Promise<Record<string, number>> {
   const { data: authData } = await supabase.auth.getUser();
   if (!authData?.user) return {};
 
-  const { data: rows } = await supabase
-    .from('log_entries')
-    .select('rating, listened_at, album:albums(mbid)')
-    .eq('user_id', authData.user.id)
-    .not('rating', 'is', null)
-    .order('listened_at', { ascending: false })
-    .limit(500);
+  const rows = await fetchAllRows<any>((from, to) =>
+    supabase
+      .from('log_entries')
+      .select('rating, listened_at, album:albums(mbid)')
+      .eq('user_id', authData.user.id)
+      .not('rating', 'is', null)
+      .order('listened_at', { ascending: false })
+      .order('id', { ascending: false })
+      .range(from, to)
+  );
 
   const map: Record<string, number> = {};
-  for (const r of rows || []) {
+  for (const r of rows) {
     const mbid = (r as any).album?.mbid;
     if (mbid && map[mbid] === undefined) {
       map[mbid] = Number(r.rating);
@@ -641,14 +678,21 @@ export async function getUserProfile(username: string): Promise<{ user: User; st
 
     if (error || !profile) throw new Error('Usuario no encontrado');
 
-    const [{ data: entries }, wl, extras] = await Promise.all([
-      supabase.from('log_entries').select('rating, listened_at').eq('user_id', profile.id),
+    const [entries, wl, extras] = await Promise.all([
+      fetchAllRows<{ rating: number | null; listened_at: string | null }>((from, to) =>
+        supabase
+          .from('log_entries')
+          .select('rating, listened_at')
+          .eq('user_id', profile.id)
+          .order('id', { ascending: true })
+          .range(from, to)
+      ),
       loadWatchlistForUser(profile.id),
       loadProfileExtras(profile),
     ]);
 
-    const total = entries?.length || 0;
-    const rated = (entries || []).filter((e) => e.rating != null);
+    const total = entries.length;
+    const rated = entries.filter((e) => e.rating != null);
     const avgRating = rated.length
       ? Number((rated.reduce((s, e) => s + Number(e.rating), 0) / rated.length).toFixed(2))
       : null;
@@ -1167,6 +1211,42 @@ export async function getUserDiary(
     .then((r) => r.data);
 }
 
+/**
+ * Carga el diario completo de un usuario paginando en lotes de 1.000 desde Supabase
+ * (sin el campo pesado `tracks`) para que colecciones grandes (2.000+ álbumes)
+ * muestren todos sus álbumes únicos, estadísticas, etiquetas y filtros sin cortes.
+ */
+export async function getAllUserDiary(username: string): Promise<{ entries: LogEntry[]; total: number }> {
+  if (isSupabaseConfigured()) {
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('id')
+      .ilike('username', username)
+      .maybeSingle();
+
+    if (!profile) return { entries: [], total: 0 };
+
+    const rows = await fetchAllRows<any>((from, to) =>
+      supabase
+        .from('log_entries')
+        .select(
+          `*, user:profiles!log_entries_user_id_fkey(id, username, profile_picture), album:albums!log_entries_album_id_fkey(${LIGHT_ALBUM_COLUMNS})`
+        )
+        .eq('user_id', profile.id)
+        .order('listened_at', { ascending: false })
+        .order('id', { ascending: false })
+        .range(from, to)
+    );
+
+    return {
+      entries: rows.map(formatLogEntry),
+      total: rows.length,
+    };
+  }
+
+  return getUserDiary(username, 1, 5000);
+}
+
 export async function getRecentActivity(): Promise<LogEntry[]> {
   if (isSupabaseConfigured()) {
     const { data: entries, error } = await supabase
@@ -1400,17 +1480,21 @@ export async function exportCsv(): Promise<Blob> {
     const { data: authData } = await supabase.auth.getUser();
     if (!authData?.user) throw new Error('Inicia sesión para exportar');
 
-    const { data: entries } = await supabase
-      .from('log_entries')
-      .select('*, album:albums(*)')
-      .eq('user_id', authData.user.id)
-      .order('listened_at', { ascending: false });
+    const entries = await fetchAllRows<any>((from, to) =>
+      supabase
+        .from('log_entries')
+        .select(`*, album:albums(${LIGHT_ALBUM_COLUMNS})`)
+        .eq('user_id', authData.user.id)
+        .order('listened_at', { ascending: false })
+        .order('id', { ascending: false })
+        .range(from, to)
+    );
 
     const escape = (v: any) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const headers = ['artist', 'title', 'release_date', 'rating', 'review', 'listened_at', 'relisten', 'liked', 'tags', 'mbid'];
     const lines = [headers.join(',')];
 
-    (entries || []).forEach((row: any) => {
+    entries.forEach((row: any) => {
       const a = row.album || {};
       lines.push(
         [

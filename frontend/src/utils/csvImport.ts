@@ -1,4 +1,4 @@
-import api from '../services/api';
+import api, { fetchAllRows } from '../services/api';
 import { supabase, isSupabaseConfigured } from '../services/supabase';
 import type { CsvImportResult, SearchResult } from '../types';
 
@@ -141,43 +141,52 @@ function fileSignature(file: File, userId: string) {
   return `${userId}|${file.name}|${file.size}|${file.lastModified}`;
 }
 
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
 async function fastSearchAlbum(artist: string, title: string): Promise<ResolvedAlbumMeta | null> {
   const cleanTitle =
     title
       .replace(/\s*[-([\s]*(remaster(ed)?|deluxe|expanded|anniversary).*$/i, '')
       .trim() || title;
 
-  try {
-    const q = `${artist} ${cleanTitle}`.trim();
-    const res = await api.get<{ results: SearchResult[] }>('/search', {
-      params: { q, fast: '1' },
-    });
-    const results = res.data?.results || [];
-    const tNorm = norm(cleanTitle);
-    const aNorm = norm(artist);
+  const q = `${artist} ${cleanTitle}`.trim();
+  const delays = [0, 600, 1500];
 
-    const best =
-      results.find((r) => norm(r.title) === tNorm && (!aNorm || norm(r.artist).includes(aNorm))) ||
-      results.find(
-        (r) =>
-          (norm(r.title).includes(tNorm) || tNorm.includes(norm(r.title))) &&
-          (!aNorm || norm(r.artist).includes(aNorm))
-      ) ||
-      results.find((r) => norm(r.title) === tNorm) ||
-      results[0];
+  for (let attempt = 0; attempt < delays.length; attempt++) {
+    if (delays[attempt] > 0) await sleep(delays[attempt]);
+    try {
+      const res = await api.get<{ results: SearchResult[] }>('/search', {
+        params: { q, fast: '1' },
+      });
+      const results = res.data?.results || [];
+      const tNorm = norm(cleanTitle);
+      const aNorm = norm(artist);
 
-    if (!best) return null;
-    return {
-      mbid: best.mbid,
-      title: best.title,
-      artist: best.artist,
-      coverImage: best.coverImage || '',
-      releaseDate: best.releaseDate,
-      primaryType: best.primaryType || 'Album',
-    };
-  } catch {
-    return null;
+      const best =
+        results.find((r) => norm(r.title) === tNorm && (!aNorm || norm(r.artist).includes(aNorm))) ||
+        results.find(
+          (r) =>
+            (norm(r.title).includes(tNorm) || tNorm.includes(norm(r.title))) &&
+            (!aNorm || norm(r.artist).includes(aNorm))
+        ) ||
+        results.find((r) => norm(r.title) === tNorm) ||
+        results[0];
+
+      if (!best) return null;
+      return {
+        mbid: best.mbid,
+        title: best.title,
+        artist: best.artist,
+        coverImage: best.coverImage || '',
+        releaseDate: best.releaseDate,
+        primaryType: best.primaryType || 'Album',
+      };
+    } catch {
+      // Reintenta ante rate limit (429), timeout o fallo temporal de red
+      if (attempt === delays.length - 1) return null;
+    }
   }
+  return null;
 }
 
 /** Ejecuta tareas en paralelo con un pool de concurrencia fija (8 workers) para máxima velocidad. */
@@ -276,18 +285,24 @@ async function buildPlan(
     };
   });
 
-  // 1. Pre-cargar en paralelo: entradas ya existentes del usuario + caché de álbumes ya guardados en Supabase
+  // 1. Pre-cargar en paralelo (paginado en lotes de 1.000): entradas existentes del usuario + caché de álbumes en Supabase
   onProgress?.(0, rows.length, 'Comprobando caché en base de datos');
-  const [{ data: existingEntries }, { data: dbAlbums }] = await Promise.all([
-    supabase
-      .from('log_entries')
-      .select('listened_at, album:albums!log_entries_album_id_fkey(mbid)')
-      .eq('user_id', userId)
-      .limit(5000),
-    supabase
-      .from('albums')
-      .select('mbid, title, artist, cover_image, release_date, primary_type')
-      .limit(5000),
+  const [existingEntries, dbAlbums] = await Promise.all([
+    fetchAllRows<any>((from, to) =>
+      supabase
+        .from('log_entries')
+        .select('listened_at, album:albums!log_entries_album_id_fkey(mbid)')
+        .eq('user_id', userId)
+        .order('id', { ascending: true })
+        .range(from, to)
+    ),
+    fetchAllRows<any>((from, to) =>
+      supabase
+        .from('albums')
+        .select('mbid, title, artist, cover_image, release_date, primary_type')
+        .order('id', { ascending: true })
+        .range(from, to)
+    ),
   ]);
 
   const existingDaySet = new Set<string>();
@@ -339,14 +354,14 @@ async function buildPlan(
     }
   }
 
-  // 3. Resolver en paralelo (8 workers en modo rápido ?fast=1 → iTunes + Deezer)
+  // 3. Resolver en paralelo (6 workers + reintento con backoff en modo rápido ?fast=1 → iTunes + Deezer)
   const lookupList = Array.from(uniqueToLookup.entries());
   const lookupResults = new Map<string, ResolvedAlbumMeta | null>();
 
   if (lookupList.length > 0) {
     await runPool(
       lookupList,
-      8,
+      6,
       async ([key, { artist, title }]) => {
         const found = await fastSearchAlbum(artist, title);
         lookupResults.set(key, found);

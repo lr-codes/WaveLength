@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import AlbumCard from './AlbumCard';
 import { EmptyState } from '../common/Skeleton';
 import { normalizeTag } from '../../utils/helpers';
@@ -68,6 +68,11 @@ export default function AlbumCollectionView({
   const [avgTier, setAvgTier] = useState<AvgTier>('all');
   const [onlyLiked, setOnlyLiked] = useState(false);
   const [onlyRelisten, setOnlyRelisten] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(120);
+
+  useEffect(() => {
+    setVisibleCount(120);
+  }, [query, sortBy, selectedGenres, selectedTags, decade, yearFrom, yearTo, ratingTier, avgTier, onlyLiked, onlyRelisten, items]);
 
   // Géneros y etiquetas disponibles en este subconjunto
   const availableGenres = useMemo(() => {
@@ -497,28 +502,41 @@ export default function AlbumCollectionView({
           </div>
         </EmptyState>
       ) : (
-        <div className="album-grid">
-          {filteredAndSorted.map((e) => {
-            const mine = !isOwn ? myRatings[e.album.mbid] : undefined;
-            let badge: string | undefined;
-            if (mine != null) badge = `Tú: ${mine.toFixed(1)}★`;
-            else if (sortBy === 'avg_desc' && e.album.ratingCount > 0) {
-              badge = `Media: ${e.album.averageRating.toFixed(1)}★`;
-            }
-            return (
-              <AlbumCard
-                key={e.album.mbid}
-                mbid={e.album.mbid}
-                title={e.album.title}
-                artist={e.album.artist}
-                coverImage={e.album.coverImage}
-                releaseDate={e.album.releaseDate}
-                rating={e.rating}
-                badge={badge}
-              />
-            );
-          })}
-        </div>
+        <>
+          <div className="album-grid">
+            {filteredAndSorted.slice(0, visibleCount).map((e) => {
+              const mine = !isOwn ? myRatings[e.album.mbid] : undefined;
+              let badge: string | undefined;
+              if (mine != null) badge = `Tú: ${mine.toFixed(1)}★`;
+              else if (sortBy === 'avg_desc' && e.album.ratingCount > 0) {
+                badge = `Media: ${e.album.averageRating.toFixed(1)}★`;
+              }
+              return (
+                <AlbumCard
+                  key={e.album.mbid}
+                  mbid={e.album.mbid}
+                  title={e.album.title}
+                  artist={e.album.artist}
+                  coverImage={e.album.coverImage}
+                  releaseDate={e.album.releaseDate}
+                  rating={e.rating}
+                  badge={badge}
+                />
+              );
+            })}
+          </div>
+          {visibleCount < filteredAndSorted.length && (
+            <div className="center mt">
+              <button
+                type="button"
+                className="btn btn--ghost"
+                onClick={() => setVisibleCount((c) => c + 120)}
+              >
+                Mostrar más álbumes (quedan {filteredAndSorted.length - visibleCount})
+              </button>
+            </div>
+          )}
+        </>
       )}
     </div>
   );
