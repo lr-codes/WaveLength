@@ -142,6 +142,24 @@ Documento vivo con el estado actual del proyecto, las funcionalidades ya complet
 
 ---
 
+### 10. ⬜ Posible migración del backend a NestJS (Arquitectura escalable)
+- **Progreso actual:** Evaluado *(actualmente producción funciona de forma serverless con Supabase + 3 funciones API en Vercel, sin coste y con mantenimiento mínimo; la carpeta `backend/` en Express es legacy)*.
+- **Cuándo dar el salto:** Cuando la app necesite lógica de servidor persistente (cron jobs, colas, WebSockets, caché propia) o se busque una arquitectura backend profesional centralizada alojada en Railway, Render, Fly.io o VPS.
+- **Beneficios principales de migrar a NestJS:**
+  - **Arquitectura modular y mantenible:** separación clara por módulos (`auth`, `albums`, `reviews`, `lists`, `spotify`, `radar`, `recommendations`) con inyección de dependencias y TypeScript estricto de extremo a extremo.
+  - **Validación y seguridad unificadas:** `Guards` (JWT/roles/moderación), `Pipes` con DTOs validados automáticamente, `Interceptors` y *rate limiting* centralizado en un solo punto.
+  - **Tareas en segundo plano y cron jobs nativos (`@nestjs/schedule` / BullMQ):** ideal para sincronizar escuchas de Spotify periódicamente, actualizar el *Release Radar* de artistas seguidos, enviar notificaciones push y refrescar rankings sin depender de que el usuario abra la app.
+  - **Caché y rendimiento compartido:** caché en memoria o Redis para respuestas de iTunes, Deezer y MusicBrainz, reduciendo latencia y evitando límites de peticiones (*rate limits*).
+  - **Tiempo real y documentación automática:** soporte nativo para WebSockets (actividad en directo de amigos / *Now Playing*) y documentación OpenAPI/Swagger generada desde el código.
+  - **Migración sin perder datos:** integración directa con **Prisma** o **TypeORM** apuntando al mismo PostgreSQL de Supabase, permitiendo migrar endpoints de forma progresiva.
+- **Plan orientativo si se decide implementar:**
+  - [ ] Inicializar proyecto NestJS + Prisma conectado al PostgreSQL actual de Supabase.
+  - [ ] Portar los endpoints proxy actuales (`/api/albums`, `/api/search`, `/api/spotify`) con caché compartida y *rate limiting*.
+  - [ ] Añadir cron jobs para seguimiento de Spotify (detección acumulada del 65% de álbumes) y *Release Radar*.
+  - [ ] Desplegar en servidor persistente (Railway / Render / Fly.io) y retirar la carpeta legacy `backend/` en Express.
+
+---
+
 ## 🗂️ Orden sugerido de implementación
 
 1. ✅ **Conectividad completa con Spotify + Pop-up 70% (±5%)** *(pendiente: credenciales en Vercel + tabla ligera de escuchas de pistas en Supabase)*.
@@ -152,3 +170,4 @@ Documento vivo con el estado actual del proyecto, las funcionalidades ya complet
 6. 🟡 **Perfiles de artistas** *(página dedicada + discografía cronológica/popularidad hecha; pendiente Top 3, géneros, respaldo MusicBrainz y progreso)*.
 7. ⬜ **Nuevos lanzamientos añadidos por usuarios + control de veracidad**.
 8. ⬜ **Página de recomendaciones** *(detección de géneros/artistas que más escuchas + sugerencias personalizadas)*.
+9. ⬜ **Posible migración del backend a NestJS** *(cuando se necesiten cron jobs, caché compartida, WebSockets o una API centralizada dedicada)*.
