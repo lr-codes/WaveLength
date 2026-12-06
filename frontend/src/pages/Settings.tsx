@@ -416,7 +416,8 @@ export default function Settings() {
             <p>Para traer también todos tus Tags y tu Wishlist completo en 1 minuto:</p>
             <ol style={{ paddingLeft: '1.25rem', display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
               <li>
-                Abre tu perfil en <strong>rateyourmusic.com</strong> con tu sesión iniciada (en ordenador).
+                Abre en <strong>rateyourmusic.com</strong> tu pestaña <strong>tags</strong> (dentro de tu colección) con
+                tu sesión iniciada.
               </li>
               <li>
                 Pulsa <code>F12</code> → pestaña <strong>Console</strong>, pega el script de abajo y pulsa{' '}

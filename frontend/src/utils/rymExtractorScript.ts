@@ -1,22 +1,24 @@
 /**
  * Script autocontenido para ejecutar en la consola del navegador (F12 → Console)
- * estando logueado en https://rateyourmusic.com.
+ * estando logueado en https://rateyourmusic.com (preferiblemente en la pestaña
+ * `tags` de tu colección, o en tu perfil `/~usuario`).
  *
- * Recorre las páginas de colección (para extraer Tags personalizados) y Wishlist
- * del propio usuario usando su sesión activa (evitando bloqueos de Cloudflare),
- * con pausas seguras entre páginas, y descarga `rym-tags-wishlist.csv` listo
- * para arrastrar a Wavelength → Ajustes → Importar CSV.
+ * 1. Detecta todos tus Tags personalizados (enlaces `/stag/...` en tu pestaña `tags`).
+ * 2. Recorre cada tag y tu Wishlist siguiendo los enlaces reales de paginación (`a.navlinknext`).
+ * 3. Descarga `rym-tags-wishlist-<usuario>.csv` listo para arrastrar a Wavelength → Ajustes.
  */
 export const RYM_EXTRACTOR_SCRIPT = `(async () => {
   if (!location.hostname.includes('rateyourmusic.com')) {
-    alert('Abre primero tu perfil en rateyourmusic.com y ejecuta este script ahí.');
+    alert('Abre primero tu perfil o pestaña "tags" en rateyourmusic.com y ejecuta este script ahí.');
     return;
   }
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const esc = (v) => '"' + String(v || '').replace(/"/g, '""') + '"';
+  const absUrl = (href) => new URL(href, location.origin).href;
+  const parser = new DOMParser();
 
-  // Detectar usuario desde la URL (/~usuario o /collection/usuario) o cabecera de RYM
+  // 1. Detectar usuario desde la URL (/~usuario o /collection/usuario) o cabecera
   const pathMatch = location.pathname.match(/^\\/(?:~|collection\\/)([^\\/?#]+)/i);
   const headerUser = document.querySelector('#header_profile_username, a.header_profile_link[href^="/~"]');
   let username = pathMatch ? decodeURIComponent(pathMatch[1]) : '';
@@ -34,73 +36,141 @@ export const RYM_EXTRACTOR_SCRIPT = `(async () => {
     return;
   }
 
-  console.log('[Wavelength] Iniciando extracción de Tags y Wishlist para:', username);
+  console.log('[Wavelength] Usuario detectado:', username);
 
-  const parser = new DOMParser();
   const items = new Map(); // key -> { artist, title, tags: Set, wishlist: boolean }
-
-  const addItem = (artist, title, tags, wishlist) => {
+  const addItem = (artist, title, tag, isWishlist) => {
     const a = (artist || '').replace(/\\s+/g, ' ').trim();
     const t = (title || '').replace(/\\s+/g, ' ').trim();
     if (!t) return;
     const key = (a + '||' + t).toLowerCase();
     const cur = items.get(key) || { artist: a, title: t, tags: new Set(), wishlist: false };
-    for (const tg of tags || []) {
-      const clean = String(tg || '').replace(/^#+/, '').trim().toLowerCase();
+    if (tag) {
+      const clean = String(tag).replace(/^#+/, '').trim().toLowerCase();
       if (clean) cur.tags.add(clean);
     }
-    if (wishlist) cur.wishlist = true;
+    if (isWishlist) cur.wishlist = true;
     items.set(key, cur);
   };
 
-  async function scrapeSection(basePath, isWishlist) {
-    let page = 1;
-    let totalRows = 0;
-    while (page <= 80) {
-      const url = 'https://rateyourmusic.com/collection/' + encodeURIComponent(username) + '/' + basePath + '/' + page;
-      console.log('[Wavelength] Leyendo', url);
-      const res = await fetch(url, { credentials: 'include' });
-      if (!res.ok) {
-        console.warn('[Wavelength] HTTP', res.status, 'en', url);
-        break;
-      }
-      const html = await res.text();
-      const doc = parser.parseFromString(html, 'text/html');
-      const rows = Array.from(doc.querySelectorAll('table.mbgen tr'));
-      let pageAdded = 0;
-
-      for (const tr of rows) {
-        const albumEl = tr.querySelector('a.album, a[href*="/release/"]');
-        if (!albumEl) continue;
-        const artistEls = Array.from(tr.querySelectorAll('a.artist, a[href*="/artist/"]'));
-        const artist = artistEls.map((el) => el.textContent.trim()).filter(Boolean).join(', ');
-        const title = (albumEl.textContent || '').trim();
-        const tagEls = Array.from(tr.querySelectorAll('a[href*="/stag/"], .or_q_tag_td a, .or_q_tags a'));
-        const tags = tagEls
-          .map((el) => (el.textContent || '').trim())
-          .filter((txt) => txt && txt.length <= 60 && !/^edit$/i.test(txt));
-
-        if (isWishlist || tags.length > 0) {
-          addItem(artist, title, tags, isWishlist);
-          pageAdded++;
-        }
-      }
-
-      totalRows += pageAdded;
-      const hasNext = Boolean(doc.querySelector('a.navlinknext'));
-      if (!hasNext || rows.length < 2) break;
-      page++;
-      await sleep(1300);
+  async function fetchDoc(url) {
+    const res = await fetch(url, { credentials: 'include' });
+    if (!res.ok) {
+      console.warn('[Wavelength] HTTP', res.status, 'en', url);
+      return null;
     }
-    return totalRows;
+    const html = await res.text();
+    return parser.parseFromString(html, 'text/html');
   }
 
-  // 1. Recorrer colección completa (250 por página) para capturar todos los Tags
-  await scrapeSection('d.a,a.a,n250', false);
-  await sleep(1200);
-  // 2. Recorrer Wishlist (250 por página)
-  await scrapeSection('wishlist,n250', true);
+  // Extrae álbumes (artista + título) de cualquier página de colección/tag/wishlist de RYM
+  function extractAlbumsFromDoc(doc, tagName, isWishlist) {
+    let found = 0;
+    const releaseLinks = Array.from(doc.querySelectorAll('a.album, a[href*="/release/"]'));
+    const seenContainers = new Set();
 
+    for (const albumEl of releaseLinks) {
+      const href = albumEl.getAttribute('href') || '';
+      if (!href.includes('/release/')) continue;
+      const title = (albumEl.textContent || '').replace(/\\s+/g, ' ').trim();
+      if (!title) continue;
+
+      const row = albumEl.closest('tr') || albumEl.closest('.or_q_albumartist') || albumEl.closest('li') || albumEl.parentElement;
+      if (!row || seenContainers.has(row)) continue;
+      seenContainers.add(row);
+
+      const artistLinks = Array.from(row.querySelectorAll('a.artist, a[href*="/artist/"]'));
+      const artist = Array.from(
+        new Set(artistLinks.map((el) => (el.textContent || '').replace(/\\s+/g, ' ').trim()).filter(Boolean))
+      ).join(', ');
+
+      addItem(artist, title, tagName, isWishlist);
+      found++;
+    }
+    return found;
+  }
+
+  async function crawlPaginated(startUrl, tagName, isWishlist) {
+    let url = startUrl;
+    let page = 1;
+    let total = 0;
+    const visited = new Set();
+
+    while (url && !visited.has(url) && page <= 80) {
+      visited.add(url);
+      console.log('[Wavelength]', isWishlist ? 'Wishlist' : 'Tag #' + tagName, 'pág.', page, '→', url);
+      const doc = await fetchDoc(url);
+      if (!doc) break;
+      const count = extractAlbumsFromDoc(doc, tagName, isWishlist);
+      total += count;
+
+      const nextEl = doc.querySelector('a.navlinknext');
+      const nextHref = nextEl && nextEl.getAttribute('href');
+      if (!nextHref || count === 0) break;
+      url = absUrl(nextHref);
+      page++;
+      await sleep(1200);
+    }
+    return total;
+  }
+
+  // 2. Descubrir todos los tags del usuario (desde la página actual si ya estás en "tags", o cargando /collection/<user>/tags)
+  const tagMap = new Map(); // tagName -> url
+  const collectTagLinks = (doc) => {
+    const links = Array.from(doc.querySelectorAll('a[href*="/stag/"], a[href*="/tag/"], a[href*="/tag."]'));
+    for (const a of links) {
+      const href = a.getAttribute('href') || '';
+      if (!href.toLowerCase().includes('/collection/' + username.toLowerCase() + '/')) continue;
+      const m = href.match(/\\/(?:stag|tag)\\/([^\\/?#]+)|\\/tag\\.([^\\/?#,]+)/i);
+      const rawName = (a.textContent || '').trim() || (m ? decodeURIComponent(m[1] || m[2] || '') : '');
+      const name = rawName.replace(/^#+/, '').trim();
+      if (!name || tagMap.has(name.toLowerCase())) continue;
+      tagMap.set(name.toLowerCase(), { name, url: absUrl(href) });
+    }
+  };
+
+  collectTagLinks(document);
+
+  if (tagMap.size === 0) {
+    // Buscar enlace a la pestaña "tags" en el DOM o usar URL estándar
+    const tagsTab = Array.from(document.querySelectorAll('a[href]')).find((a) =>
+      new RegExp('/collection/' + username + '/tags/?$', 'i').test(a.getAttribute('href') || '')
+    );
+    const tagsUrls = [
+      tagsTab ? absUrl(tagsTab.getAttribute('href')) : null,
+      'https://rateyourmusic.com/collection/' + encodeURIComponent(username) + '/tags',
+      'https://rateyourmusic.com/collection/' + encodeURIComponent(username) + '/tags/',
+    ].filter(Boolean);
+
+    for (const tUrl of Array.from(new Set(tagsUrls))) {
+      console.log('[Wavelength] Buscando tus tags en', tUrl);
+      const tDoc = await fetchDoc(tUrl);
+      if (tDoc) {
+        collectTagLinks(tDoc);
+        if (tagMap.size > 0) break;
+      }
+      await sleep(800);
+    }
+  }
+
+  console.log('[Wavelength] Tags encontrados (' + tagMap.size + '):', Array.from(tagMap.values()).map((t) => t.name));
+
+  // 3. Recorrer cada tag individualmente
+  for (const { name, url } of tagMap.values()) {
+    await crawlPaginated(url, name, false);
+    await sleep(1000);
+  }
+
+  // 4. Recorrer Wishlist
+  const wishTab = Array.from(document.querySelectorAll('a[href]')).find((a) =>
+    new RegExp('/collection/' + username + '/wishlist', 'i').test(a.getAttribute('href') || '')
+  );
+  const wishUrl = wishTab
+    ? absUrl(wishTab.getAttribute('href'))
+    : 'https://rateyourmusic.com/collection/' + encodeURIComponent(username) + '/wishlist';
+  await crawlPaginated(wishUrl, null, true);
+
+  // 5. Generar y descargar CSV
   const lines = ['artist,title,tags,want_to_listen'];
   let withTags = 0;
   let withWish = 0;
