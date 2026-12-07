@@ -258,3 +258,31 @@ export interface ArtistReleaseItem extends SearchResult {
   isNew?: boolean;
   isUpcoming?: boolean;
 }
+
+export interface RecommendedAlbum extends SearchResult {
+  reason: string;
+  seed?: string;
+  category: 'habits' | 'favorites' | 'genres';
+}
+
+export interface RecommendedArtist extends ArtistSearchResult {
+  reason: string;
+  seedArtist: string;
+}
+
+export interface TasteProfileSummary {
+  recentArtists: string[];
+  recentGenres: string[];
+  topRatedArtists: string[];
+  topGenres: string[];
+  totalDiaryAlbums: number;
+  usedSpotify: boolean;
+}
+
+export interface RecommendationsPayload {
+  taste: TasteProfileSummary;
+  habits: RecommendedAlbum[];
+  favorites: RecommendedAlbum[];
+  genres: RecommendedAlbum[];
+  similarArtists: RecommendedArtist[];
+}

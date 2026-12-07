@@ -4,11 +4,31 @@ import {
   fetchArtistProfile,
   fetchArtistsNewReleases,
   fetchLiveFeatured,
+  generateRecommendations,
   searchCatalog,
   searchFastAlbums,
 } from './_lib/music.js';
 
 export default route(async (req: VercelRequest, res: VercelResponse) => {
+  // Motor de recomendaciones personalizadas (POST action: 'recommendations')
+  if (req.method === 'POST' && req.body?.action === 'recommendations') {
+    const strArr = (v: unknown, max: number) =>
+      Array.isArray(v)
+        ? v.map((x) => String(x || '').trim()).filter(Boolean).slice(0, max)
+        : [];
+    const data = await generateRecommendations({
+      recentArtists: strArr(req.body.recentArtists, 12),
+      recentGenres: strArr(req.body.recentGenres, 12),
+      topRatedArtists: strArr(req.body.topRatedArtists, 20),
+      topGenres: strArr(req.body.topGenres, 15),
+      excludeKeys: strArr(req.body.excludeKeys, 4000),
+      excludeMbids: strArr(req.body.excludeMbids, 4000),
+      seedOffset: Number(req.body.seedOffset || 0) || 0,
+    });
+    res.setHeader('Cache-Control', 'private, max-age=120');
+    return res.status(200).json(data);
+  }
+
   // Radar de nuevos lanzamientos de artistas seguidos (POST con lista de artistas o GET ?releaseRadar=1)
   if (req.method === 'POST' && req.body?.action === 'release-radar') {
     const rawArtists = Array.isArray(req.body.artists) ? req.body.artists : [];

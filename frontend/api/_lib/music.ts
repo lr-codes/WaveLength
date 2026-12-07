@@ -2346,3 +2346,283 @@ export async function fetchAlbumDetails(id: string): Promise<AlbumRecordInput> {
   }
   return fetchMusicBrainzAlbumDetails(id);
 }
+
+// =====================================================================
+// Motor de Recomendaciones Personalizadas
+// =====================================================================
+
+export interface RecommendedAlbum extends MusicSearchResult {
+  reason: string;
+  seed?: string;
+  category: 'habits' | 'favorites' | 'genres';
+}
+
+export interface RecommendedArtist extends ArtistSearchResult {
+  reason: string;
+  seedArtist: string;
+}
+
+export interface RecommendationsInput {
+  recentArtists: string[];
+  recentGenres: string[];
+  topRatedArtists: string[];
+  topGenres: string[];
+  excludeKeys: string[];
+  excludeMbids: string[];
+  seedOffset?: number;
+}
+
+export interface RecommendationsOutput {
+  habits: RecommendedAlbum[];
+  favorites: RecommendedAlbum[];
+  genres: RecommendedAlbum[];
+  similarArtists: RecommendedArtist[];
+}
+
+function rotateSlice<T>(arr: T[], count: number, offset = 0): T[] {
+  if (!arr.length) return [];
+  const clean = Array.from(new Set(arr.filter(Boolean)));
+  if (clean.length <= count) return clean;
+  const start = Math.abs(offset) % clean.length;
+  const rotated = [...clean.slice(start), ...clean.slice(0, start)];
+  return rotated.slice(0, count);
+}
+
+async function fetchDeezerRelatedArtists(deezerArtistId: string, limit = 8): Promise<ArtistSearchResult[]> {
+  const numId = deezerArtistId.replace(/^deezer-artist-/, '');
+  if (!numId) return [];
+  try {
+    const data = await fetchJson(
+      `https://api.deezer.com/artist/${encodeURIComponent(numId)}/related?limit=${limit}`,
+      {},
+      3800
+    );
+    return (data.data || [])
+      .filter((a: any) => a.id && a.name)
+      .map((a: any) => ({
+        id: `deezer-artist-${a.id}`,
+        name: String(a.name),
+        image: a.picture_xl || a.picture_big || a.picture_medium || '',
+        fans: typeof a.nb_fan === 'number' ? a.nb_fan : undefined,
+      }));
+  } catch {
+    return [];
+  }
+}
+
+export async function generateRecommendations(
+  input: RecommendationsInput
+): Promise<RecommendationsOutput> {
+  const offset = Number(input.seedOffset || 0) || 0;
+  const excludeMbidSet = new Set((input.excludeMbids || []).filter(Boolean));
+  const excludeKeySet = new Set((input.excludeKeys || []).filter(Boolean));
+  const usedKeys = new Set<string>();
+
+  const isExcluded = (item: MusicSearchResult): boolean => {
+    if (!item?.mbid || !item.title || !item.artist) return true;
+    if (excludeMbidSet.has(item.mbid)) return true;
+    const baseKey = `${norm(item.artist)}|${stripEditionForBaseKey(item.title) || norm(item.title)}`;
+    if (!baseKey || excludeKeySet.has(baseKey) || usedKeys.has(baseKey)) return true;
+    // Evitar recomendar singles sueltos o recopilatorios genéricos
+    const pt = String(item.primaryType || 'Album').toLowerCase();
+    if (pt === 'single' || pt === 'compilation') return true;
+    if (isGenericCompilationArtist(item.artist)) return true;
+    const ed = detectEditionInfo(item.title, item.primaryType, item.secondaryTypes);
+    if (ed.editionType === 'compilation' || ed.editionType === 'remix' || ed.editionType === 'deluxe') {
+      return true;
+    }
+    return false;
+  };
+
+  const claim = (item: MusicSearchResult): boolean => {
+    if (isExcluded(item)) return false;
+    const baseKey = `${norm(item.artist)}|${stripEditionForBaseKey(item.title) || norm(item.title)}`;
+    usedKeys.add(baseKey);
+    return true;
+  };
+
+  const recentArtistSeeds = rotateSlice(input.recentArtists || [], 2, offset);
+  const favArtistSeeds = rotateSlice(
+    (input.topRatedArtists || []).filter((a) => !recentArtistSeeds.some((r) => norm(r) === norm(a))),
+    3,
+    offset
+  );
+  const fallbackFavSeeds =
+    favArtistSeeds.length > 0 ? favArtistSeeds : rotateSlice(input.topRatedArtists || [], 3, offset);
+  const allSeedArtistNames = Array.from(new Set([...recentArtistSeeds, ...fallbackFavSeeds])).slice(0, 5);
+
+  const recentGenreSeeds = rotateSlice(input.recentGenres || [], 2, offset);
+  const topGenreSeeds = rotateSlice(
+    (input.topGenres || []).filter((g) => !recentGenreSeeds.some((r) => cleanGenreKey(r) === cleanGenreKey(g))),
+    3,
+    offset
+  );
+  const finalTopGenres = topGenreSeeds.length > 0 ? topGenreSeeds : rotateSlice(input.topGenres || [], 3, offset);
+
+  // 1. Resolver IDs de Deezer para los artistas semilla + buscar géneros en paralelo
+  const [resolvedSeeds, recentGenreResults, topGenreResults] = await Promise.all([
+    Promise.all(
+      allSeedArtistNames.map(async (name) => {
+        const found = await lookupSingleDeezerArtist(name);
+        return found ? { seedName: name, artist: found } : null;
+      })
+    ),
+    Promise.all(
+      recentGenreSeeds.map(async (g) => {
+        const spec = resolveGenreQuery(g, true);
+        if (!spec) return { genre: g, items: [] as MusicSearchResult[] };
+        const res = await searchByGenre(spec).catch(() => ({ results: [] as MusicSearchResult[], artists: [] }));
+        return { genre: spec.label || g, items: res.results || [] };
+      })
+    ),
+    Promise.all(
+      finalTopGenres.map(async (g) => {
+        const spec = resolveGenreQuery(g, true);
+        if (!spec) return { genre: g, items: [] as MusicSearchResult[] };
+        const res = await searchByGenre(spec).catch(() => ({ results: [] as MusicSearchResult[], artists: [] }));
+        return { genre: spec.label || g, items: res.results || [] };
+      })
+    ),
+  ]);
+
+  const validSeeds = resolvedSeeds.filter(
+    (x): x is { seedName: string; artist: ArtistSearchResult } => Boolean(x)
+  );
+
+  // 2. Pedir álbumes de artistas semilla + artistas relacionados en paralelo
+  const [seedAlbumsList, relatedList] = await Promise.all([
+    Promise.all(
+      validSeeds.map(async ({ seedName, artist }) => {
+        const albums = await fetchDeezerTopAlbumsForArtist(artist.id, artist.name, 8);
+        return { seedName, artist, albums };
+      })
+    ),
+    Promise.all(
+      validSeeds.slice(0, 4).map(async ({ seedName, artist }) => {
+        const related = await fetchDeezerRelatedArtists(artist.id, 8);
+        return { seedName, related };
+      })
+    ),
+  ]);
+
+  // Construir lista deduplicada de artistas similares (excluyendo los artistas semilla)
+  const seedArtistNormSet = new Set(
+    [...(input.recentArtists || []), ...(input.topRatedArtists || [])].map((a) => norm(a))
+  );
+  const seenRelatedNorm = new Set<string>();
+  const similarArtists: RecommendedArtist[] = [];
+
+  for (const { seedName, related } of relatedList) {
+    for (const rel of related) {
+      const nk = norm(rel.name);
+      if (!nk || seedArtistNormSet.has(nk) || seenRelatedNorm.has(nk)) continue;
+      seenRelatedNorm.add(nk);
+      similarArtists.push({
+        ...rel,
+        reason: `Similar a ${seedName}`,
+        seedArtist: seedName,
+      });
+      if (similarArtists.length >= 12) break;
+    }
+    if (similarArtists.length >= 12) break;
+  }
+
+  // 3. Traer los mejores discos de los primeros 5 artistas similares (para la sección "Porque te encantaron tus ≥4★")
+  const relatedAlbumsList = await Promise.all(
+    similarArtists.slice(0, 5).map(async (relArt) => {
+      const albums = await fetchDeezerTopAlbumsForArtist(relArt.id, relArt.name, 4);
+      return { relArt, albums };
+    })
+  );
+
+  // A) Sección: Hábitos recientes (artistas recientes + géneros recientes)
+  const habits: RecommendedAlbum[] = [];
+  const recentSet = new Set(recentArtistSeeds.map((a) => norm(a)));
+  for (const { seedName, albums } of seedAlbumsList) {
+    if (!recentSet.has(norm(seedName))) continue;
+    let added = 0;
+    for (const a of albums) {
+      if (!claim(a)) continue;
+      habits.push({
+        ...a,
+        reason: `Porque últimamente escuchas a ${seedName}`,
+        seed: seedName,
+        category: 'habits',
+      });
+      added += 1;
+      if (added >= 3) break;
+    }
+  }
+  for (const { genre, items } of recentGenreResults) {
+    let added = 0;
+    for (const a of items) {
+      if (!claim(a)) continue;
+      habits.push({
+        ...a,
+        genres: a.genres?.length ? a.genres : [genre],
+        reason: `Porque últimamente escuchas ${genre}`,
+        seed: genre,
+        category: 'habits',
+      });
+      added += 1;
+      if (added >= 4) break;
+    }
+  }
+
+  // B) Sección: Porque te encantaron tus discos ≥ 4★ (discos pendientes de tus favoritos + artistas similares)
+  const favorites: RecommendedAlbum[] = [];
+  for (const { seedName, albums } of seedAlbumsList) {
+    if (recentSet.has(norm(seedName))) continue;
+    let added = 0;
+    for (const a of albums) {
+      if (!claim(a)) continue;
+      favorites.push({
+        ...a,
+        reason: `Más de ${seedName} (tus favoritos ≥ 4★)`,
+        seed: seedName,
+        category: 'favorites',
+      });
+      added += 1;
+      if (added >= 2) break;
+    }
+  }
+  for (const { relArt, albums } of relatedAlbumsList) {
+    let added = 0;
+    for (const a of albums) {
+      if (!claim(a)) continue;
+      favorites.push({
+        ...a,
+        reason: `Similar a ${relArt.seedArtist}`,
+        seed: relArt.seedArtist,
+        category: 'favorites',
+      });
+      added += 1;
+      if (added >= 2) break;
+    }
+  }
+
+  // C) Sección: Joyas en tus géneros favoritos
+  const genres: RecommendedAlbum[] = [];
+  for (const { genre, items } of topGenreResults) {
+    let added = 0;
+    for (const a of items) {
+      if (!claim(a)) continue;
+      genres.push({
+        ...a,
+        genres: a.genres?.length ? a.genres : [genre],
+        reason: `Destacado en ${genre}`,
+        seed: genre,
+        category: 'genres',
+      });
+      added += 1;
+      if (added >= 4) break;
+    }
+  }
+
+  return {
+    habits: habits.slice(0, 12),
+    favorites: favorites.slice(0, 12),
+    genres: genres.slice(0, 12),
+    similarArtists,
+  };
+}

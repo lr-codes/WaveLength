@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import * as api from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
+import { isCreatorAccount } from '../../utils/helpers';
 import type { UserSummary } from '../../types';
 
 interface Props {
@@ -57,7 +58,12 @@ export default function UserRow({ person, onFollowChange, onNavigate }: Props) {
           </span>
         )}
         <div className="user-row__info">
-          <strong className="user-row__name">@{person.username}</strong>
+          <div className="user-row__name-row">
+            <strong className="user-row__name">@{person.username}</strong>
+            {isCreatorAccount(person.username) && (
+              <span className="creator-badge creator-badge--sm">Creador y Desarrollador</span>
+            )}
+          </div>
           {person.currentlyListening ? (
             <span className="user-row__listening">
               🎧 {person.currentlyListening.title} · {person.currentlyListening.artist}

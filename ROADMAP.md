@@ -71,16 +71,16 @@ Documento vivo con el estado actual del proyecto, las funcionalidades ya complet
 
 ---
 
-### 4. ⬜ Página de recomendaciones
-- **Progreso actual:** No iniciada.
-- **Qué falta:**
-  - [ ] Nueva sección/página de **Recomendaciones** accesible desde el menú o Inicio.
-  - [ ] Motor de sugerencias basado en tu historial:
-    - **Detección de hábitos recientes:** si la app nota que estás escuchando mucho un **género** o un **artista** concreto (tanto en tu diario como en Spotify), recomendarte automáticamente más álbumes y artistas de ese mismo tipo.
-    - Álbumes relacionados con tus discos mejor valorados (≥ 4★).
-    - Artistas similares a los que más escuchas.
-    - Descubrimientos dentro de tus géneros más frecuentes que aún no están en tu diario.
-  - [ ] Acciones rápidas desde cada recomendación: *«Quiero escucharlo»* (añadir a pendientes), *«Ya lo escuché»* (valorar) o *«No me interesa»* (descartar).
+### 4. ✅ Página de recomendaciones
+- **Progreso actual:** Completado ([`Recommendations.tsx`](frontend/src/pages/Recommendations.tsx), [`music.ts`](frontend/api/_lib/music.ts), [`search.ts`](frontend/api/search.ts), [`api.ts`](frontend/src/services/api.ts)).
+- **Hecho:**
+  - [x] Nueva página dedicada `/recommendations` accesible desde la barra superior (*«✨ Para ti»*) y desde Inicio.
+  - [x] Motor personalizado basado en tu historial:
+    - **Detección de hábitos recientes (45 días):** combina tu diario y tu actividad reciente de Spotify para recomendarte discos de los géneros y artistas que más escuchas últimamente.
+    - **Afinidad con tus ≥ 4★:** discos pendientes de tus artistas favoritos y álbumes clave de artistas relacionados vía Deezer Related Artists.
+    - **Artistas similares para descubrir:** tarjetas de artistas afines con foto HD, motivo y acceso directo a su perfil.
+    - **Joyas en tus géneros favoritos:** descubrimientos en tus subgéneros más escuchados que aún no están en tu diario ni en Por escuchar.
+  - [x] Acciones rápidas en 1 clic por tarjeta: *«⏱ Quiero»* (Por escuchar), *«✓ Escuchado»* (sin nota), *«★ Valorar»* y *«✕ No me interesa»* (descartado persistente + botón de restaurar y renovar sugerencias).
 
 ---
 

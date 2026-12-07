@@ -44,6 +44,9 @@ export default function Header() {
         <nav className="nav">
           {user ? (
             <>
+              <NavLink to="/recommendations" id="nav-recommendations" className="btn btn--ghost btn--sm">
+                ✨ Para ti
+              </NavLink>
               <NowPlayingWidget />
               <SuggestionsBell />
               <NavLink to={`/u/${user.username}`} id="nav-profile" className="avatar-link" title="Mi perfil">

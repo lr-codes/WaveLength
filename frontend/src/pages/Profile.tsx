@@ -674,7 +674,7 @@ export default function Profile() {
             <h1>@{displayUsername}</h1>
             {isCreator && (
               <span className="creator-badge" title="Creador y Desarrollador de Wavelength">
-                ⚡ Creador y Desarrollador
+                Creador y Desarrollador
               </span>
             )}
           </div>

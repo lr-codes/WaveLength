@@ -15,6 +15,7 @@ import type {
   FollowSummary,
   LogEntry,
   NowPlaying,
+  RecommendationsPayload,
   SearchResult,
   SpotifyAlbum,
   SpotifyRange,
@@ -2386,6 +2387,164 @@ export async function getFollowedArtistsReleases(): Promise<{
   } catch {
     return { artists, releases: [] };
   }
+}
+
+// =====================================================================
+// Recomendaciones personalizadas (Diario + Hábitos recientes + Spotify)
+// =====================================================================
+export async function getPersonalizedRecommendations(
+  username: string,
+  options: {
+    spotifyConnected?: boolean;
+    dismissedMbids?: string[];
+    dismissedKeys?: string[];
+    seedOffset?: number;
+  } = {}
+): Promise<RecommendationsPayload> {
+  const [diaryRes, meUser, spRecent, spTop] = await Promise.all([
+    getAllUserDiary(username).catch(() => ({ entries: [] as LogEntry[], total: 0 })),
+    getMe().catch(() => null),
+    options.spotifyConnected ? getSpotifyRecent().catch(() => [] as SpotifyAlbum[]) : Promise.resolve([] as SpotifyAlbum[]),
+    options.spotifyConnected
+      ? getSpotifyTopAlbums('short_term').catch(() => [] as SpotifyAlbum[])
+      : Promise.resolve([] as SpotifyAlbum[]),
+  ]);
+
+  const entries = diaryRes.entries || [];
+  const watchlist = meUser?.wantToListen || [];
+  const spotifyRecentAlbums = Array.isArray(spRecent) ? spRecent : [];
+  const spotifyTopAlbums = Array.isArray(spTop) ? spTop : [];
+  const usedSpotify = spotifyRecentAlbums.length > 0 || spotifyTopAlbums.length > 0;
+
+  const normText = (s: string) =>
+    s
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/\(.*?\)|\[.*?\]/g, '')
+      .replace(/[^a-z0-9]/g, '');
+
+  const excludeMbids = new Set<string>(options.dismissedMbids || []);
+  const excludeKeys = new Set<string>(options.dismissedKeys || []);
+
+  const now = Date.now();
+  const RECENT_WINDOW_MS = 45 * 24 * 60 * 60 * 1000;
+
+  const recentArtistScore = new Map<string, { name: string; score: number }>();
+  const recentGenreScore = new Map<string, { name: string; score: number }>();
+  const favArtistScore = new Map<string, { name: string; score: number }>();
+  const topGenreScore = new Map<string, { name: string; score: number }>();
+  const uniqueAlbumMbids = new Set<string>();
+
+  const bump = (map: Map<string, { name: string; score: number }>, rawName: string, weight: number) => {
+    const clean = String(rawName || '').trim();
+    if (!clean) return;
+    const k = clean.toLowerCase();
+    const prev = map.get(k);
+    map.set(k, { name: prev?.name || clean, score: (prev?.score || 0) + weight });
+  };
+
+  for (const e of entries) {
+    const alb = e.album;
+    if (!alb) continue;
+    if (alb.mbid) {
+      excludeMbids.add(alb.mbid);
+      uniqueAlbumMbids.add(alb.mbid);
+    }
+    const bk = `${normText(alb.artist)}|${normText(alb.title)}`;
+    if (bk.length > 1) excludeKeys.add(bk);
+
+    const listenedMs = e.listenedAt ? new Date(e.listenedAt).getTime() : 0;
+    const isRecent = Number.isFinite(listenedMs) && now - listenedMs <= RECENT_WINDOW_MS;
+    const r = e.rating ?? 0;
+
+    if (isRecent) {
+      bump(recentArtistScore, alb.artist, r >= 4 ? 3 : 1.5);
+      for (const g of alb.genres || []) {
+        bump(recentGenreScore, g, r >= 4 ? 2.5 : 1.2);
+      }
+    }
+
+    if (r >= 4 || e.liked) {
+      bump(favArtistScore, alb.artist, r >= 4.5 ? 4 : r >= 4 ? 2.5 : 2);
+    }
+
+    for (const g of alb.genres || []) {
+      const w = r >= 4.5 ? 3 : r >= 4 ? 2 : r >= 3 ? 1 : 0.6;
+      bump(topGenreScore, g, w);
+    }
+  }
+
+  for (const w of watchlist) {
+    if (w.mbid) excludeMbids.add(w.mbid);
+    const bk = `${normText(w.artist)}|${normText(w.title)}`;
+    if (bk.length > 1) excludeKeys.add(bk);
+  }
+
+  for (const sa of [...spotifyRecentAlbums, ...spotifyTopAlbums]) {
+    if (sa.artist) bump(recentArtistScore, sa.artist, 2.5);
+    if (sa.mbid) excludeMbids.add(sa.mbid);
+    if (sa.artist && sa.title) {
+      excludeKeys.add(`${normText(sa.artist)}|${normText(sa.title)}`);
+    }
+  }
+
+  const pickTop = (map: Map<string, { name: string; score: number }>, limit: number) =>
+    [...map.values()]
+      .sort((a, b) => b.score - a.score)
+      .slice(0, limit)
+      .map((x) => x.name);
+
+  let recentArtists = pickTop(recentArtistScore, 10);
+  const recentGenres = pickTop(recentGenreScore, 8);
+  let topRatedArtists = pickTop(favArtistScore, 15);
+  const topGenres = pickTop(topGenreScore, 12);
+
+  if (topRatedArtists.length === 0 && entries.length > 0) {
+    const anyArtistMap = new Map<string, { name: string; score: number }>();
+    for (const e of entries) bump(anyArtistMap, e.album?.artist || '', 1);
+    topRatedArtists = pickTop(anyArtistMap, 10);
+  }
+  if (recentArtists.length === 0 && topRatedArtists.length > 0) {
+    recentArtists = topRatedArtists.slice(0, 6);
+  }
+
+  const taste = {
+    recentArtists: recentArtists.slice(0, 6),
+    recentGenres: recentGenres.slice(0, 5),
+    topRatedArtists: topRatedArtists.slice(0, 6),
+    topGenres: topGenres.slice(0, 6),
+    totalDiaryAlbums: uniqueAlbumMbids.size,
+    usedSpotify,
+  };
+
+  if (recentArtists.length === 0 && topRatedArtists.length === 0 && topGenres.length === 0) {
+    return { taste, habits: [], favorites: [], genres: [], similarArtists: [] };
+  }
+
+  const { data } = await http.post<{
+    habits: RecommendationsPayload['habits'];
+    favorites: RecommendationsPayload['favorites'];
+    genres: RecommendationsPayload['genres'];
+    similarArtists: RecommendationsPayload['similarArtists'];
+  }>('/search', {
+    action: 'recommendations',
+    recentArtists,
+    recentGenres,
+    topRatedArtists,
+    topGenres,
+    excludeKeys: Array.from(excludeKeys).slice(0, 4000),
+    excludeMbids: Array.from(excludeMbids).slice(0, 4000),
+    seedOffset: options.seedOffset || 0,
+  });
+
+  return {
+    taste,
+    habits: Array.isArray(data?.habits) ? data.habits : [],
+    favorites: Array.isArray(data?.favorites) ? data.favorites : [],
+    genres: Array.isArray(data?.genres) ? data.genres : [],
+    similarArtists: Array.isArray(data?.similarArtists) ? data.similarArtists : [],
+  };
 }
 
 export default http;
