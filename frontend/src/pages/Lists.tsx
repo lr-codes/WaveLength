@@ -24,7 +24,9 @@ export default function Lists() {
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [newListName, setNewListName] = useState('');
   const [newListDesc, setNewListDesc] = useState('');
+  const [newListPublic, setNewListPublic] = useState(true);
   const [creating, setCreating] = useState(false);
+  const [togglingVisibility, setTogglingVisibility] = useState(false);
 
   const [showAddModal, setShowAddModal] = useState(false);
   const [albumSearchQuery, setAlbumSearchQuery] = useState('');
@@ -106,16 +108,46 @@ export default function Lists() {
       const created = await api.createCustomList({
         name: newListName.trim(),
         description: newListDesc.trim(),
+        isPublic: newListPublic,
       });
       setMyLists((prev) => [created, ...(prev || [])]);
+      if (created.isPublic) {
+        setCommunityLists((prev) => (prev ? [created, ...prev] : prev));
+      }
       setShowCreateModal(false);
       setNewListName('');
       setNewListDesc('');
+      setNewListPublic(true);
       setActiveList(created);
     } catch (err) {
       alert(api.errorMessage(err));
     } finally {
       setCreating(false);
+    }
+  };
+
+  const handleToggleVisibility = async () => {
+    if (!activeList || togglingVisibility) return;
+    const nextPublic = !activeList.isPublic;
+    setTogglingVisibility(true);
+    try {
+      const updated = await api.updateCustomList(activeList._id, { isPublic: nextPublic });
+      setActiveList(updated);
+      setMyLists((prev) => (prev || []).map((l) => (l._id === updated._id ? updated : l)));
+      setCommunityLists((prev) => {
+        if (!prev) return prev;
+        if (nextPublic) {
+          return prev.some((l) => l._id === updated._id)
+            ? prev.map((l) => (l._id === updated._id ? updated : l))
+            : [updated, ...prev];
+        }
+        return prev.filter((l) => l._id !== updated._id);
+      });
+      notifyChange(nextPublic ? 'Lista cambiada a pública' : 'Lista cambiada a privada');
+    } catch (err) {
+      alert(api.errorMessage(err));
+    } finally {
+      setTogglingVisibility(false);
     }
   };
 
@@ -171,13 +203,26 @@ export default function Lists() {
         <div className="list-hero card">
           <div className="section__head">
             <div>
-              <span className="section__label">LISTA PERSONALIZADA</span>
+              <span className="section__label">
+                LISTA PERSONALIZADA · {activeList.isPublic ? '🌐 PÚBLICA' : '🔒 PRIVADA'}
+              </span>
               <h1 className="page-title">{activeList.name}</h1>
-              <p className="muted small">Por @{creatorName || 'usuario'} · {activeList.albums.length} álbumes</p>
+              <p className="muted small">
+                Por @{creatorName || 'usuario'} · {activeList.albums.length} álbumes
+                {!activeList.isPublic ? ' · Solo visible para ti' : ''}
+              </p>
             </div>
             <div className="list-hero__actions">
               {isOwner && (
                 <>
+                  <Button
+                    id="list-visibility-btn"
+                    variant="subtle"
+                    loading={togglingVisibility}
+                    onClick={handleToggleVisibility}
+                  >
+                    {activeList.isPublic ? '🔒 Hacer privada' : '🌐 Hacer pública'}
+                  </Button>
                   <Button onClick={() => setShowAddModal(true)}>
                     ＋ Añadir álbum
                   </Button>
@@ -338,7 +383,12 @@ export default function Lists() {
                     {l.albums.length === 0 && <div className="list-card__empty-cover">Sin discos</div>}
                   </div>
                   <div className="list-card__info">
-                    <h3>{l.name}</h3>
+                    <div className="list-card__title-row">
+                      <h3>{l.name}</h3>
+                      <span className={`list-visibility-badge ${l.isPublic ? 'is-public' : 'is-private'}`}>
+                        {l.isPublic ? '🌐 Pública' : '🔒 Privada'}
+                      </span>
+                    </div>
                     <p className="muted small">{l.albums.length} álbumes</p>
                     {l.description && <p className="list-card__desc">{l.description}</p>}
                   </div>
@@ -501,6 +551,29 @@ export default function Lists() {
                 onChange={(e) => setNewListDesc(e.target.value)}
               />
             </label>
+            <div className="field">
+              <span className="field__label">Visibilidad de la lista</span>
+              <div className="list-visibility-picker" role="radiogroup" aria-label="Visibilidad de la lista">
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={newListPublic}
+                  className={`chip chip--toggle ${newListPublic ? 'chip--on' : ''}`}
+                  onClick={() => setNewListPublic(true)}
+                >
+                  🌐 Pública (visible para todos)
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={!newListPublic}
+                  className={`chip chip--toggle ${!newListPublic ? 'chip--on' : ''}`}
+                  onClick={() => setNewListPublic(false)}
+                >
+                  🔒 Privada (solo tú)
+                </button>
+              </div>
+            </div>
             <div className="modal__actions">
               <Button type="button" variant="ghost" onClick={() => setShowCreateModal(false)}>Cancelar</Button>
               <Button type="submit" loading={creating}>Crear Lista</Button>

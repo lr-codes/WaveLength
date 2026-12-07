@@ -10,7 +10,7 @@ import EntryRow from '../components/music/EntryRow';
 import Button from '../components/common/Button';
 import { EmptyState, SkeletonRows } from '../components/common/Skeleton';
 import { FALLBACK_COVER, formatDate, formatDuration, priorityMeta, WATCHLIST_PRIORITIES } from '../utils/helpers';
-import type { Album, AlbumMe, LogEntry, WatchlistPriority } from '../types';
+import type { Album, AlbumFriendActivity, AlbumMe, LogEntry, WatchlistPriority } from '../types';
 
 type ReviewSort = 'recent' | 'helpful' | 'highest' | 'lowest';
 type ReviewFilter = 'all' | 'high' | 'mid' | 'low';
@@ -39,6 +39,7 @@ export default function AlbumDetail() {
   );
   const [tracksLoading, setTracksLoading] = useState(true);
   const [me, setMe] = useState<AlbumMe | null>(null);
+  const [friendsActivity, setFriendsActivity] = useState<AlbumFriendActivity | null>(null);
   const [reviews, setReviews] = useState<LogEntry[] | null>(null);
   const [error, setError] = useState('');
   const [wlBusy, setWlBusy] = useState(false);
@@ -102,6 +103,21 @@ export default function AlbumDetail() {
   useEffect(() => {
     loadMine();
   }, [loadMine, version]);
+
+  useEffect(() => {
+    if (!user || !mbid) {
+      setFriendsActivity(null);
+      return;
+    }
+    let alive = true;
+    api
+      .getAlbumFriendsActivity(mbid, album?.artist, album?.title)
+      .then((data) => alive && setFriendsActivity(data))
+      .catch(() => alive && setFriendsActivity({ listened: [], wantToListen: [] }));
+    return () => {
+      alive = false;
+    };
+  }, [user, mbid, album?.artist, album?.title, version]);
 
   const toggleListened = async () => {
     if (!user) return navigate('/login');
@@ -408,6 +424,91 @@ export default function AlbumDetail() {
             )}
           </aside>
         </section>
+
+        {user &&
+          friendsActivity &&
+          (friendsActivity.listened.length > 0 || friendsActivity.wantToListen.length > 0) && (
+            <section className="album-friends card" aria-label="Actividad de amigos">
+              {friendsActivity.listened.length > 0 && (
+                <div className="album-friends__group">
+                  <span className="section__label">
+                    ESCUCHADO POR AMIGOS ({friendsActivity.listened.length})
+                  </span>
+                  <div className="album-friends__list">
+                    {friendsActivity.listened.map((f) => (
+                      <Link
+                        key={f.user._id}
+                        to={`/u/${encodeURIComponent(f.user.username)}`}
+                        className="album-friend-pill"
+                      >
+                        {f.user.profilePicture ? (
+                          <img
+                            src={f.user.profilePicture}
+                            alt={`@${f.user.username}`}
+                            className="avatar avatar--xs"
+                          />
+                        ) : (
+                          <span className="avatar avatar--xs avatar--letter">
+                            {f.user.username[0]?.toUpperCase()}
+                          </span>
+                        )}
+                        <div className="album-friend-pill__meta">
+                          <strong>@{f.user.username}</strong>
+                          <span className="album-friend-pill__sub">
+                            {f.rating != null ? (
+                              <>
+                                <StarRating value={f.rating} size={12} />
+                                <span className="album-friend-pill__score">{f.rating.toFixed(1)}</span>
+                              </>
+                            ) : (
+                              <span className="muted small">✓ Escuchado</span>
+                            )}
+                            {f.liked && <span className="album-friend-pill__heart" aria-label="Favorito">♥</span>}
+                          </span>
+                        </div>
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {friendsActivity.wantToListen.length > 0 && (
+                <div className="album-friends__group">
+                  <span className="section__label">
+                    QUIEREN ESCUCHARLO ({friendsActivity.wantToListen.length})
+                  </span>
+                  <div className="album-friends__list">
+                    {friendsActivity.wantToListen.map((f) => (
+                      <Link
+                        key={f.user._id}
+                        to={`/u/${encodeURIComponent(f.user.username)}`}
+                        className="album-friend-pill album-friend-pill--want"
+                      >
+                        {f.user.profilePicture ? (
+                          <img
+                            src={f.user.profilePicture}
+                            alt={`@${f.user.username}`}
+                            className="avatar avatar--xs"
+                          />
+                        ) : (
+                          <span className="avatar avatar--xs avatar--letter">
+                            {f.user.username[0]?.toUpperCase()}
+                          </span>
+                        )}
+                        <div className="album-friend-pill__meta">
+                          <strong>@{f.user.username}</strong>
+                          <span className="muted small">
+                            ⏱ Por escuchar
+                            {f.priority && f.priority >= 3 ? ` · ${priorityMeta(f.priority).label}` : ''}
+                          </span>
+                        </div>
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </section>
+          )}
 
         <div className="two-col">
           <section className="section">

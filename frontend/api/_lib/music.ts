@@ -1544,6 +1544,7 @@ export async function fetchArtistsNewReleases(
   const now = Date.now();
   const DAY_MS = 24 * 60 * 60 * 1000;
   const NEW_WINDOW_MS = 45 * DAY_MS;
+  const MAX_AGE_MS = 60 * DAY_MS; // No mostrar lanzamientos de hace más de 2 meses
 
   const all: ArtistReleaseResult[] = [];
   const batchSize = 6;
@@ -1584,8 +1585,10 @@ export async function fetchArtistsNewReleases(
             seenTitle.add(tk);
 
             const relMs = new Date(`${String(item.release_date).slice(0, 10)}T12:00:00Z`).getTime();
-            const isUpcoming = Number.isFinite(relMs) && relMs > now;
-            const isNew = Number.isFinite(relMs) && !isUpcoming && now - relMs <= NEW_WINDOW_MS;
+            if (!Number.isFinite(relMs)) continue;
+            const isUpcoming = relMs > now;
+            if (!isUpcoming && now - relMs > MAX_AGE_MS) break;
+            const isNew = !isUpcoming && now - relMs <= NEW_WINDOW_MS;
 
             picked.push({
               mbid: `deezer-${item.id}`,

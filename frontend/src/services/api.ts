@@ -2,6 +2,7 @@ import axios from 'axios';
 import { supabase, isSupabaseConfigured } from './supabase';
 import type {
   Album,
+  AlbumFriendActivity,
   AlbumMe,
   ArtistReleaseItem,
   ArtistSearchResult,
@@ -1184,6 +1185,127 @@ export async function toggleReviewLike(entryId: string): Promise<{ liked: boolea
   return { liked, count: count || 0 };
 }
 
+export async function getAlbumFriendsActivity(
+  mbid: string,
+  artist?: string,
+  title?: string
+): Promise<AlbumFriendActivity> {
+  if (!isSupabaseConfigured()) return { listened: [], wantToListen: [] };
+  try {
+    const { data: authData } = await supabase.auth.getUser();
+    const myId = authData?.user?.id;
+    if (!myId) return { listened: [], wantToListen: [] };
+
+    const { data: followRows, error: fErr } = await supabase
+      .from('follows')
+      .select('following_id')
+      .eq('follower_id', myId);
+
+    if (fErr || !followRows?.length) return { listened: [], wantToListen: [] };
+    const followingIds = followRows.map((r: any) => r.following_id).filter(Boolean);
+    if (!followingIds.length) return { listened: [], wantToListen: [] };
+
+    // Buscar el álbum por mbid y también otras ediciones equivalentes (ej. iTunes vs Deezer del mismo disco)
+    const [{ data: exactAlbum }, { data: artistAlbums }] = await Promise.all([
+      supabase.from('albums').select('id, title, artist').eq('mbid', mbid).maybeSingle(),
+      artist && title
+        ? supabase.from('albums').select('id, title, artist').ilike('artist', `%${artist}%`).limit(150)
+        : Promise.resolve({ data: [] as any[] }),
+    ]);
+
+    const albumIdSet = new Set<string>();
+    if (exactAlbum?.id) albumIdSet.add(exactAlbum.id);
+
+    const targetTitle = title || exactAlbum?.title || '';
+    const targetExactKey = targetTitle ? normExactTitle(targetTitle) : '';
+    const targetBaseKey = targetTitle ? normAlbumKey(targetTitle) : '';
+    if (targetBaseKey && Array.isArray(artistAlbums)) {
+      for (const row of artistAlbums) {
+        if (!row?.id || !row?.title) continue;
+        const rkExact = normExactTitle(String(row.title));
+        const rkBase = normAlbumKey(String(row.title));
+        if (rkExact === targetExactKey || (rkBase && rkBase === targetBaseKey)) {
+          albumIdSet.add(row.id);
+        }
+      }
+    }
+
+    const albumIds = Array.from(albumIdSet);
+    if (!albumIds.length) return { listened: [], wantToListen: [] };
+
+    const [logsRes, wlRes] = await Promise.all([
+      supabase
+        .from('log_entries')
+        .select('user_id, rating, liked, listened_at, user:profiles!log_entries_user_id_fkey(id, username, profile_picture)')
+        .in('album_id', albumIds)
+        .in('user_id', followingIds)
+        .order('listened_at', { ascending: false })
+        .limit(100),
+      supabase
+        .from('watchlist')
+        .select('user_id, priority, user:profiles!watchlist_user_id_fkey(id, username, profile_picture)')
+        .in('album_id', albumIds)
+        .in('user_id', followingIds)
+        .limit(100)
+        .then(async (r) => {
+          if (!r.error) return r;
+          return supabase
+            .from('watchlist')
+            .select('user_id, user:profiles!watchlist_user_id_fkey(id, username, profile_picture)')
+            .in('album_id', albumIds)
+            .in('user_id', followingIds)
+            .limit(100);
+        }),
+    ]);
+
+    // Deduplicar por amigo: conservar la entrada más reciente (priorizando la que tiene nota)
+    const listenedMap = new Map<
+      string,
+      { user: { _id: string; username: string; profilePicture?: string }; rating: number | null; liked: boolean; listenedAt: string }
+    >();
+    for (const row of (logsRes.data || []) as any[]) {
+      const u = row.user;
+      if (!u?.id) continue;
+      const rating = row.rating != null ? Number(row.rating) : null;
+      const prev = listenedMap.get(u.id);
+      if (!prev || (prev.rating == null && rating != null)) {
+        listenedMap.set(u.id, {
+          user: { _id: u.id, username: u.username || 'usuario', profilePicture: u.profile_picture },
+          rating,
+          liked: Boolean(row.liked) || Boolean(prev?.liked),
+          listenedAt: row.listened_at || new Date().toISOString(),
+        });
+      }
+    }
+
+    const wantMap = new Map<
+      string,
+      { user: { _id: string; username: string; profilePicture?: string }; priority?: WatchlistPriority }
+    >();
+    for (const row of (wlRes.data || []) as any[]) {
+      const u = row.user;
+      if (!u?.id || wantMap.has(u.id)) continue;
+      wantMap.set(u.id, {
+        user: { _id: u.id, username: u.username || 'usuario', profilePicture: u.profile_picture },
+        priority: row.priority != null ? (Number(row.priority) as WatchlistPriority) : undefined,
+      });
+    }
+
+    const listened = Array.from(listenedMap.values()).sort((a, b) => {
+      if (a.rating != null && b.rating != null && b.rating !== a.rating) return b.rating - a.rating;
+      if ((a.rating != null) !== (b.rating != null)) return a.rating != null ? -1 : 1;
+      return b.listenedAt.localeCompare(a.listenedAt);
+    });
+
+    return {
+      listened,
+      wantToListen: Array.from(wantMap.values()),
+    };
+  } catch {
+    return { listened: [], wantToListen: [] };
+  }
+}
+
 export async function getAlbumReviews(mbid: string): Promise<LogEntry[]> {
   if (isSupabaseConfigured()) {
     const { data: album } = await supabase.from('albums').select('id').eq('mbid', mbid).maybeSingle();
@@ -1518,6 +1640,24 @@ export async function createCustomList(data: {
   }
 
   return http.post<CustomList>('/lists', data).then((r) => r.data);
+}
+
+export async function updateCustomList(
+  id: string,
+  data: { name?: string; description?: string; isPublic?: boolean }
+): Promise<CustomList> {
+  if (isSupabaseConfigured()) {
+    const payload: Record<string, any> = {};
+    if (data.name !== undefined) payload.name = data.name;
+    if (data.description !== undefined) payload.description = data.description || null;
+    if (data.isPublic !== undefined) payload.is_public = data.isPublic;
+
+    const { error } = await supabase.from('lists').update(payload).eq('id', id);
+    if (error) throw new Error(error.message);
+    return getCustomList(id);
+  }
+
+  return http.put<CustomList>(`/lists/${id}`, data).then((r) => r.data);
 }
 
 export async function deleteCustomList(id: string): Promise<{ ok: true }> {

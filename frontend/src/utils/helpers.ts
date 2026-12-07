@@ -83,3 +83,23 @@ export function compressAvatarFile(file: File, size = 256): Promise<string> {
     reader.readAsDataURL(file);
   });
 }
+
+const CREATOR_EMAILS = new Set(['luisruizllamas9@gmail.com']);
+const CREATOR_USERNAMES = new Set(
+  [
+    'lr-codes',
+    'lrcodes',
+    ...(import.meta.env.VITE_CREATOR_USERNAME
+      ? String(import.meta.env.VITE_CREATOR_USERNAME).split(',')
+      : []),
+  ]
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean)
+);
+
+/** Identifica en exclusiva al creador y desarrollador de Wavelength. */
+export function isCreatorAccount(username?: string | null, email?: string | null): boolean {
+  if (email && CREATOR_EMAILS.has(email.trim().toLowerCase())) return true;
+  if (username && CREATOR_USERNAMES.has(username.trim().toLowerCase())) return true;
+  return false;
+}

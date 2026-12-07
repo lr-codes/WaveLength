@@ -136,6 +136,19 @@ export interface AlbumMe {
   watchlistPriority?: WatchlistPriority;
 }
 
+export interface AlbumFriendActivity {
+  listened: {
+    user: PublicUserRef;
+    rating: number | null;
+    liked: boolean;
+    listenedAt: string;
+  }[];
+  wantToListen: {
+    user: PublicUserRef;
+    priority?: WatchlistPriority;
+  }[];
+}
+
 export interface DiaryPayload {
   mbid?: string;
   rating?: number | null;

@@ -16,6 +16,7 @@ import { EmptyState, SkeletonGrid, SkeletonRows } from '../components/common/Ske
 import {
   compressAvatarFile,
   FALLBACK_COVER,
+  isCreatorAccount,
   normalizeTag,
   priorityMeta,
   WATCHLIST_PRIORITIES,
@@ -513,7 +514,7 @@ export default function Profile() {
     'albums',
     'tags',
     'diary',
-    'lists',
+    ...(!isOwn ? (['lists'] as Tab[]) : []),
     'watchlist',
     'stats',
     ...(spotifyOn ? (['spotify'] as Tab[]) : []),
@@ -529,6 +530,14 @@ export default function Profile() {
     spotify: 'Spotify',
   };
 
+  const goToTab = (nextTab: Tab) => {
+    selectTab(nextTab);
+    window.setTimeout(() => {
+      tabsNavRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 30);
+  };
+
+  const isCreator = isCreatorAccount(displayUsername, isOwn ? me?.email : u?.email);
   const currentListeningAlbum: Album | null = u?.currentlyListening || null;
 
   return (
@@ -541,7 +550,14 @@ export default function Profile() {
           <span className="avatar avatar--xl avatar--letter">{displayUsername[0]?.toUpperCase()}</span>
         )}
         <div className="grow">
-          <h1>@{displayUsername}</h1>
+          <div className="profile-hero__name-row">
+            <h1>@{displayUsername}</h1>
+            {isCreator && (
+              <span className="creator-badge" title="Creador y Desarrollador de Wavelength">
+                ⚡ Creador y Desarrollador
+              </span>
+            )}
+          </div>
           {u?.bio ? (
             <p className="muted profile-bio">{u.bio}</p>
           ) : (
@@ -615,22 +631,42 @@ export default function Profile() {
           )}
         </div>
         <div className="profile-stats">
-          <div>
+          <button
+            type="button"
+            className="profile-stat-btn"
+            onClick={() => goToTab('diary')}
+            title="Ver todas tus escuchas en el Diario"
+          >
             <strong>{stats?.total ?? '–'}</strong>
             <span>escuchas</span>
-          </div>
-          <div>
+          </button>
+          <button
+            type="button"
+            className="profile-stat-btn"
+            onClick={() => goToTab('stats')}
+            title="Ver estadísticas de valoraciones"
+          >
             <strong>{stats?.avgRating != null ? stats.avgRating.toFixed(2) : '–'}</strong>
             <span>media</span>
-          </div>
-          <div>
+          </button>
+          <button
+            type="button"
+            className="profile-stat-btn"
+            onClick={() => (isOwn ? navigate('/lists') : goToTab('lists'))}
+            title={isOwn ? 'Ir a tus Listas' : 'Ver listas públicas'}
+          >
             <strong>{lists ? lists.length : '–'}</strong>
             <span>listas</span>
-          </div>
-          <div>
+          </button>
+          <button
+            type="button"
+            className="profile-stat-btn"
+            onClick={() => goToTab('watchlist')}
+            title="Ver álbumes Por escuchar"
+          >
             <strong>{watchlist.length}</strong>
             <span>pendientes</span>
-          </div>
+          </button>
         </div>
       </section>
 
