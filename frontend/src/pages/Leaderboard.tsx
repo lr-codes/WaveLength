@@ -4,12 +4,21 @@ import * as api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { isCreatorAccount } from '../utils/helpers';
 import { EmptyState, SkeletonRows } from '../components/common/Skeleton';
-import type { CommunityLeaderboard, LeaderboardUserRow } from '../types';
+import type { CommunityLeaderboard, LeaderboardPeriod, LeaderboardUserRow } from '../types';
 
 type Mode = 'overall' | 'genre';
 
+const PERIODS: { key: LeaderboardPeriod; label: string; desc: string }[] = [
+  { key: 'all', label: 'Histórico', desc: 'Colección completa' },
+  { key: '1m', label: 'Último mes', desc: 'Diario · 30 días' },
+  { key: '3m', label: '3 meses', desc: 'Diario · 90 días' },
+  { key: '6m', label: '6 meses', desc: 'Diario · 180 días' },
+  { key: '1y', label: 'Último año', desc: 'Diario · 365 días' },
+];
+
 export default function Leaderboard() {
   const { user: me } = useAuth();
+  const [period, setPeriod] = useState<LeaderboardPeriod>('all');
   const [data, setData] = useState<CommunityLeaderboard | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -18,24 +27,26 @@ export default function Leaderboard() {
   const [genreQuery, setGenreQuery] = useState('');
 
   useEffect(() => {
-    document.title = 'Top Global · Wavelength';
+    document.title = 'Top 10 Global · Wavelength';
     let alive = true;
     setLoading(true);
+    setError('');
     api
-      .getCommunityLeaderboard()
+      .getCommunityLeaderboard(period)
       .then((res) => {
         if (!alive) return;
         setData(res);
-        if (res.genres.length > 0) {
-          setSelectedGenre((prev) => prev || res.genres[0].genre);
-        }
+        setSelectedGenre((prev) => {
+          if (prev && res.byGenre[prev]?.length) return prev;
+          return res.genres[0]?.genre || '';
+        });
       })
       .catch((err) => alive && setError(api.errorMessage(err, 'No se pudo cargar el ranking global')))
       .finally(() => alive && setLoading(false));
     return () => {
       alive = false;
     };
-  }, []);
+  }, [period]);
 
   const filteredGenres = useMemo(() => {
     const list = data?.genres || [];
@@ -47,7 +58,8 @@ export default function Leaderboard() {
   const activeRows: LeaderboardUserRow[] = useMemo(() => {
     if (!data) return [];
     if (mode === 'overall') return data.overall;
-    return (selectedGenre && data.byGenre[selectedGenre]) || [];
+    const genreKey = selectedGenre || data.genres[0]?.genre || '';
+    return (genreKey && data.byGenre[genreKey]) || [];
   }, [data, mode, selectedGenre]);
 
   const myRank = useMemo(() => {
@@ -57,9 +69,11 @@ export default function Leaderboard() {
     return { rank: idx + 1, row: activeRows[idx] };
   }, [me, activeRows]);
 
-  const maxCount = activeRows[0]?.albumsCount || 1;
-  const podium = activeRows.slice(0, 3);
-  const rest = activeRows.slice(3);
+  const top10 = activeRows.slice(0, 10);
+  const maxCount = top10[0]?.albumsCount || 1;
+  const podium = top10.slice(0, 3);
+  const rest = top10.slice(3);
+  const periodMeta = PERIODS.find((p) => p.key === period) || PERIODS[0];
 
   return (
     <div className="container page">
@@ -67,9 +81,10 @@ export default function Leaderboard() {
         <div className="lb-hero__head">
           <div>
             <span className="section__label">COMUNIDAD WAVELENGTH · PÚBLICO</span>
-            <h1 className="page-title">🏆 Top Global</h1>
+            <h1 className="page-title">🏆 Top 10 Global</h1>
             <p className="muted small">
-              Ranking público de la comunidad por álbumes únicos escuchados en total y por género musical.
+              Ranking público de la comunidad. Los filtros de 1, 3, 6 meses y 1 año se calculan a partir de las
+              escuchas fechadas en el Diario.
             </p>
           </div>
           {data && (
@@ -91,6 +106,19 @@ export default function Leaderboard() {
             </div>
           )}
         </div>
+
+        <div className="lb-periods" role="group" aria-label="Periodo del ranking">
+          {PERIODS.map((p) => (
+            <button
+              key={p.key}
+              type="button"
+              className={`chip chip--toggle ${period === p.key ? 'chip--on' : ''}`}
+              onClick={() => setPeriod(p.key)}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
       </section>
 
       <nav className="tabs mb-md" role="tablist" aria-label="Tipo de ranking">
@@ -101,7 +129,7 @@ export default function Leaderboard() {
           className={`tab ${mode === 'overall' ? 'tab--active' : ''}`}
           onClick={() => setMode('overall')}
         >
-          🏆 Más álbumes escuchados
+          🏆 Top 10 álbumes escuchados
         </button>
         <button
           type="button"
@@ -110,7 +138,7 @@ export default function Leaderboard() {
           className={`tab ${mode === 'genre' ? 'tab--active' : ''}`}
           onClick={() => setMode('genre')}
         >
-          🎵 Top por género
+          🎵 Top 10 por género
         </button>
       </nav>
 
@@ -127,7 +155,7 @@ export default function Leaderboard() {
             />
           </div>
           <div className="lb-genre-picker__pills">
-            {filteredGenres.slice(0, 28).map((g) => (
+            {filteredGenres.slice(0, 32).map((g) => (
               <button
                 key={g.genre}
                 type="button"
@@ -145,10 +173,21 @@ export default function Leaderboard() {
 
       {loading ? (
         <SkeletonRows count={6} />
-      ) : activeRows.length === 0 ? (
-        <EmptyState>Todavía no hay suficientes escuchas registradas para este ranking.</EmptyState>
+      ) : top10.length === 0 ? (
+        <EmptyState>
+          {period === 'all'
+            ? 'Todavía no hay suficientes escuchas registradas para este ranking.'
+            : `No hay entradas en el Diario en los últimos ${periodMeta.label.toLowerCase()} para esta vista.`}
+        </EmptyState>
       ) : (
-        <>
+        <div key={`${mode}-${period}-${selectedGenre}`}>
+          <div className="lb-section-head">
+            <h2>
+              {mode === 'overall' ? 'Top 10 Global' : `Top 10 · ${selectedGenre}`}
+            </h2>
+            <span className="muted small">{periodMeta.label} · {periodMeta.desc}</span>
+          </div>
+
           {/* Podio Top 3 */}
           <section className="lb-podium" aria-label="Podio Top 3">
             {podium.map((row, idx) => {
@@ -157,7 +196,7 @@ export default function Leaderboard() {
               const isCreator = isCreatorAccount(row.user.username);
               return (
                 <Link
-                  key={row.user._id}
+                  key={`${mode}-${period}-${selectedGenre}-${row.user._id}`}
                   to={`/u/${encodeURIComponent(row.user.username)}`}
                   className={`lb-podium__card card lb-podium__card--${rank} ${isMe ? 'is-me' : ''}`}
                 >
@@ -190,7 +229,7 @@ export default function Leaderboard() {
             })}
           </section>
 
-          {/* Resto del ranking */}
+          {/* Puestos #4 al #10 */}
           {rest.length > 0 && (
             <section className="lb-list card">
               {rest.map((row, i) => {
@@ -200,7 +239,7 @@ export default function Leaderboard() {
                 const pct = Math.max(4, Math.round((row.albumsCount / maxCount) * 100));
                 return (
                   <Link
-                    key={row.user._id}
+                    key={`${mode}-${period}-${selectedGenre}-${row.user._id}`}
                     to={`/u/${encodeURIComponent(row.user.username)}`}
                     className={`lb-row ${isMe ? 'is-me' : ''}`}
                   >
@@ -242,7 +281,7 @@ export default function Leaderboard() {
               })}
             </section>
           )}
-        </>
+        </div>
       )}
     </div>
   );

@@ -14,6 +14,7 @@ import type {
   FollowedArtist,
   FollowingLiveItem,
   FollowSummary,
+  LeaderboardPeriod,
   LeaderboardUserRow,
   LogEntry,
   NowPlaying,
@@ -2747,20 +2748,35 @@ function normalizeLeaderboardGenre(raw: string): string {
   return s;
 }
 
-export async function getCommunityLeaderboard(): Promise<CommunityLeaderboard> {
+export async function getCommunityLeaderboard(
+  period: LeaderboardPeriod = 'all'
+): Promise<CommunityLeaderboard> {
   if (!isSupabaseConfigured()) {
     return { overall: [], genres: [], byGenre: {}, totals: { usersCount: 0, totalAlbumLogs: 0 } };
   }
 
-  const rows = await fetchAllRows<any>((from, to) =>
-    supabase
+  const periodDays: Record<Exclude<LeaderboardPeriod, 'all'>, number> = {
+    '1m': 30,
+    '3m': 90,
+    '6m': 180,
+    '1y': 365,
+  };
+  const cutoffIso =
+    period !== 'all'
+      ? new Date(Date.now() - periodDays[period] * 24 * 60 * 60 * 1000).toISOString()
+      : null;
+
+  const rows = await fetchAllRows<any>((from, to) => {
+    let q = supabase
       .from('log_entries')
       .select(
-        'user_id, album_id, rating, review, user:profiles!log_entries_user_id_fkey(id, username, profile_picture), album:albums!log_entries_album_id_fkey(id, genres)'
-      )
-      .order('id', { ascending: true })
-      .range(from, to)
-  );
+        'user_id, album_id, rating, review, listened_at, tags, user:profiles!log_entries_user_id_fkey(id, username, profile_picture), album:albums!log_entries_album_id_fkey(id, genres)'
+      );
+    if (cutoffIso) {
+      q = q.gte('listened_at', cutoffIso);
+    }
+    return q.order('id', { ascending: true }).range(from, to);
+  });
 
   interface UserBucket {
     user: { _id: string; username: string; profilePicture?: string };
@@ -2772,6 +2788,12 @@ export async function getCommunityLeaderboard(): Promise<CommunityLeaderboard> {
   const users = new Map<string, UserBucket>();
 
   for (const r of rows) {
+    // Para periodos temporales (1m, 3m, 6m, 1y), contar únicamente entradas reales del Diario (excluir colección sin fecha)
+    if (period !== 'all') {
+      const tags: string[] = Array.isArray(r.tags) ? r.tags : [];
+      if (tags.some((t) => String(t).trim().toLowerCase() === '__no_diary')) continue;
+    }
+
     const u = r.user;
     const albumId = r.album_id;
     if (!u?.id || !albumId) continue;

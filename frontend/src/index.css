@@ -6242,6 +6242,30 @@ button, input, textarea, select {
   color: #38bdf8;
 }
 
+.lb-periods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.95rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.lb-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.8rem;
+}
+
+.lb-section-head h2 {
+  font-size: 1.15rem;
+  font-weight: 800;
+  color: var(--text-white);
+}
+
 .lb-genre-picker {
   padding: 0.95rem 1.1rem;
 }

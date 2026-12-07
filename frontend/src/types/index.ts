@@ -288,6 +288,8 @@ export interface RecommendationsPayload {
   similarArtists: RecommendedArtist[];
 }
 
+export type LeaderboardPeriod = 'all' | '1m' | '3m' | '6m' | '1y';
+
 export interface LeaderboardUserRow {
   user: PublicUserRef;
   albumsCount: number;
