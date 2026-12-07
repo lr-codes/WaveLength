@@ -136,21 +136,33 @@ export default function Profile() {
       .catch((e) => setError(api.errorMessage(e, 'Usuario no encontrado')));
   }, [username, version]);
 
+  const lastEntriesUserRef = useRef<string>('');
   useEffect(() => {
-    setEntries(null);
-    setDiaryVisible(PAGE);
+    const userChanged = lastEntriesUserRef.current.toLowerCase() !== username.toLowerCase();
+    lastEntriesUserRef.current = username;
+    if (userChanged) {
+      setEntries(null);
+      setDiaryVisible(PAGE);
+    }
     api
       .getAllUserDiary(username)
       .then((r) => {
         setEntries(r.entries);
       })
-      .catch(() => setEntries([]));
+      .catch(() => {
+        if (userChanged) setEntries([]);
+      });
   }, [username, version]);
 
+  const lastListsUserRef = useRef<string>('');
   useEffect(() => {
-    setLists(null);
+    const userChanged = lastListsUserRef.current.toLowerCase() !== username.toLowerCase();
+    lastListsUserRef.current = username;
+    if (userChanged) setLists(null);
     const loader = isOwn ? api.getMyLists() : api.getUserLists(username);
-    loader.then(setLists).catch(() => setLists([]));
+    loader.then(setLists).catch(() => {
+      if (userChanged) setLists([]);
+    });
   }, [username, isOwn, version]);
 
   const profileUsername = profile?.user?.username;

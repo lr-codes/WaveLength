@@ -10,6 +10,8 @@ interface LogModalCtx {
   openListeningPicker: (onUpdated?: (a: Album | null) => void) => void;
   /** Increments version to trigger refetches across pages and optionally shows a toast. */
   notifyChange: (toastMessage?: string) => void;
+  /** Shows a toast notification without triggering background page refetches. */
+  showToast: (toastMessage: string) => void;
   /** Incremented after every successful save so pages can refetch. */
   version: number;
 }
@@ -46,8 +48,12 @@ export function LogModalProvider({ children }: { children: ReactNode }) {
     if (toastMessage) setToast(toastMessage);
   }, []);
 
+  const showToast = useCallback((toastMessage: string) => {
+    if (toastMessage) setToast(toastMessage);
+  }, []);
+
   return (
-    <Ctx.Provider value={{ openLog, openListeningPicker, notifyChange, version }}>
+    <Ctx.Provider value={{ openLog, openListeningPicker, notifyChange, showToast, version }}>
       {children}
       {target && (
         <LogModal

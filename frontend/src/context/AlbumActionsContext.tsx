@@ -23,7 +23,7 @@ const Ctx = createContext<AlbumActionsCtx | null>(null);
 
 export function AlbumActionsProvider({ children }: { children: ReactNode }) {
   const { user, refreshUser } = useAuth();
-  const { openLog, notifyChange } = useLogModal();
+  const { openLog, notifyChange, showToast } = useLogModal();
   const navigate = useNavigate();
 
   const [album, setAlbum] = useState<QuickAlbumTarget | null>(null);
@@ -37,13 +37,20 @@ export function AlbumActionsProvider({ children }: { children: ReactNode }) {
   const [optPriority, setOptPriority] = useState<WatchlistPriority>(2);
   const [error, setError] = useState('');
   const dirtyRef = useRef(false);
+  const needsSyncRef = useRef(false);
 
   const close = useCallback(() => {
+    const shouldSync = needsSyncRef.current;
+    needsSyncRef.current = false;
+    dirtyRef.current = false;
     setAlbum(null);
     setMeData(null);
     setError('');
-    dirtyRef.current = false;
-  }, []);
+    // Sincronizar silenciosamente una sola vez al cerrar si hubo cambios (sin recargar nada de fondo mientras editas)
+    if (shouldSync) {
+      notifyChange();
+    }
+  }, [notifyChange]);
 
   const openAlbumActions = useCallback(
     (target: QuickAlbumTarget) => {
@@ -161,7 +168,8 @@ export function AlbumActionsProvider({ children }: { children: ReactNode }) {
           watchlistPriority: prev?.watchlistPriority ?? optPriority,
         }));
       }
-      notifyChange(
+      needsSyncRef.current = true;
+      showToast(
         nextRating != null
           ? `Valorado «${album.title}» con ${nextRating}★`
           : `Nota quitada de «${album.title}»`
@@ -182,7 +190,7 @@ export function AlbumActionsProvider({ children }: { children: ReactNode }) {
     const next = !optListened;
     // Si ya tiene valoración o reseña, al pulsar Escuchado no borramos sus datos por accidente
     if (!next && (optRating != null || hasDiaryOrReview)) {
-      notifyChange('Este álbum ya tiene nota o reseña; edítalo desde el diario si quieres quitarlo.');
+      showToast('Este álbum ya tiene nota o reseña; edítalo desde el diario si quieres quitarlo.');
       return;
     }
 
@@ -206,14 +214,16 @@ export function AlbumActionsProvider({ children }: { children: ReactNode }) {
           wantToListen: cur?.wantToListen ?? optWatchlist,
           watchlistPriority: cur?.watchlistPriority ?? optPriority,
         }));
-        notifyChange(`«${album.title}» añadido a tu colección como escuchado`);
+        needsSyncRef.current = true;
+        showToast(`«${album.title}» añadido a tu colección como escuchado`);
       } else {
         const entriesToDel = meData?.entries || [];
         for (const e of entriesToDel) {
           await api.deleteEntry(e._id);
         }
         setMeData((cur) => (cur ? { ...cur, rating: null, entries: [] } : cur));
-        notifyChange(`«${album.title}» quitado de escuchados`);
+        needsSyncRef.current = true;
+        showToast(`«${album.title}» quitado de escuchados`);
       }
     } catch (err) {
       setOptListened(prev);
@@ -248,7 +258,8 @@ export function AlbumActionsProvider({ children }: { children: ReactNode }) {
           };
         });
       }
-      notifyChange(nextLiked ? `♥ Te gusta «${album.title}»` : `Like quitado de «${album.title}»`);
+      needsSyncRef.current = true;
+      showToast(nextLiked ? `♥ Te gusta «${album.title}»` : `Like quitado de «${album.title}»`);
     } catch (err) {
       setOptLiked(prevLiked);
       setOptListened(prevListened);
@@ -272,11 +283,13 @@ export function AlbumActionsProvider({ children }: { children: ReactNode }) {
         setMeData((cur) =>
           cur ? { ...cur, wantToListen: true, watchlistPriority: optPriority } : cur
         );
-        notifyChange(`«${album.title}» añadido a Por escuchar`);
+        needsSyncRef.current = true;
+        showToast(`«${album.title}» añadido a Por escuchar`);
       } else {
         await api.removeFromWatchlist(album.mbid);
         setMeData((cur) => (cur ? { ...cur, wantToListen: false, watchlistPriority: undefined } : cur));
-        notifyChange(`«${album.title}» quitado de Por escuchar`);
+        needsSyncRef.current = true;
+        showToast(`«${album.title}» quitado de Por escuchar`);
       }
       refreshUser().catch(() => undefined);
     } catch (err) {
@@ -301,7 +314,8 @@ export function AlbumActionsProvider({ children }: { children: ReactNode }) {
         await api.addToWatchlist(album.mbid, priority, fallbackMeta);
       }
       setMeData((cur) => (cur ? { ...cur, wantToListen: true, watchlistPriority: priority } : cur));
-      notifyChange(`Prioridad de «${album.title}»: ${priorityMeta(priority).label}`);
+      needsSyncRef.current = true;
+      showToast(`Prioridad de «${album.title}»: ${priorityMeta(priority).label}`);
       refreshUser().catch(() => undefined);
     } catch (err) {
       setOptPriority(prevPrio);
