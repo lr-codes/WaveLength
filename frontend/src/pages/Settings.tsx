@@ -28,7 +28,8 @@ export default function Settings() {
   const [drag, setDrag] = useState(false);
   const [preview, setPreview] = useState<CsvImportResult | null>(null);
   const [result, setResult] = useState<CsvImportResult | null>(null);
-  const [wishlistTagsInput, setWishlistTagsInput] = useState('');
+  const [wishlistTagList, setWishlistTagList] = useState<string[]>([]);
+  const [wishlistTagDraft, setWishlistTagDraft] = useState('');
   const [busy, setBusy] = useState<'' | 'dry' | 'import' | 'export' | 'unlink'>('');
   const [csvProgress, setCsvProgress] = useState<{ done: number; total: number; phase?: string } | null>(null);
   const [spotifyStatus, setSpotifyStatus] = useState<{ configured: boolean; redirectUri: string } | null>(null);
@@ -165,12 +166,24 @@ export default function Settings() {
     }
   };
 
-  const parsedWishlistTags = wishlistTagsInput
-    .split(/[,;\n]+/)
-    .map((s) => s.trim().replace(/^#+/, '').toLowerCase())
-    .filter(Boolean);
+  const parseTagString = (raw: string) =>
+    raw
+      .split(/[,;\n]+/)
+      .map((s) => s.trim().replace(/^#+/, '').toLowerCase())
+      .filter(Boolean);
 
-  const pick = (f: File | undefined, customTags = parsedWishlistTags) => {
+  const commitWishlistTagDraft = (rawValue?: string) => {
+    const tokens = parseTagString(rawValue ?? wishlistTagDraft);
+    if (tokens.length > 0) {
+      setWishlistTagList((prev) => Array.from(new Set([...prev, ...tokens])));
+    }
+    setWishlistTagDraft('');
+  };
+
+  const getEffectiveWishlistTags = () =>
+    Array.from(new Set([...wishlistTagList, ...parseTagString(wishlistTagDraft)]));
+
+  const pick = (f: File | undefined, customTags = getEffectiveWishlistTags()) => {
     if (!f) return;
     setFile(f);
     setPreview(null);
@@ -203,7 +216,7 @@ export default function Settings() {
         file,
         false,
         (done, total, phase) => setCsvProgress({ done, total, phase }),
-        parsedWishlistTags
+        getEffectiveWishlistTags()
       );
       setResult(res);
       setPreview(null);
@@ -468,23 +481,68 @@ export default function Settings() {
 
         <div className="field mb-md">
           <label className="field__label" htmlFor="settings-wishlist-tags">
-            Etiquetas de RYM que quieres enviar a «Por escuchar» (opcional)
+            Etiquetas de RYM que quieres enviar a «Por escuchar» (puedes añadir varias)
           </label>
+          {wishlistTagList.length > 0 && (
+            <div className="tag-active-list">
+              {wishlistTagList.map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  className="chip chip--xs chip--on"
+                  onClick={() => setWishlistTagList((prev) => prev.filter((x) => x !== t))}
+                  title={`Quitar #${t}`}
+                >
+                  #{t} ×
+                </button>
+              ))}
+            </div>
+          )}
           <div className="tag-input-row">
             <input
               id="settings-wishlist-tags"
               className="input"
-              placeholder="Ej: escuchar luego, pendientes-2026, cola…"
-              value={wishlistTagsInput}
-              onChange={(e) => setWishlistTagsInput(e.target.value)}
+              placeholder="Escribe un tag y pulsa Enter o + (ej: escuchar luego, cola, 2026…)"
+              value={wishlistTagDraft}
+              onChange={(e) => {
+                const val = e.target.value;
+                if (val.includes(',') || val.includes(';')) {
+                  commitWishlistTagDraft(val);
+                } else {
+                  setWishlistTagDraft(val);
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  if (wishlistTagDraft.trim()) {
+                    e.preventDefault();
+                    commitWishlistTagDraft();
+                  }
+                } else if (e.key === 'Backspace' && !wishlistTagDraft && wishlistTagList.length > 0) {
+                  setWishlistTagList((prev) => prev.slice(0, -1));
+                }
+              }}
             />
+            <Button
+              type="button"
+              size="sm"
+              variant="subtle"
+              disabled={!wishlistTagDraft.trim()}
+              onClick={() => commitWishlistTagDraft()}
+            >
+              + Añadir
+            </Button>
             {file && (
               <Button
                 type="button"
                 size="sm"
-                variant="subtle"
+                variant="ghost"
                 disabled={busy === 'dry' || busy === 'import'}
-                onClick={() => pick(file)}
+                onClick={() => {
+                  const merged = getEffectiveWishlistTags();
+                  commitWishlistTagDraft();
+                  pick(file, merged);
+                }}
               >
                 Reanalizar
               </Button>
