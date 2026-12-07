@@ -28,6 +28,7 @@ export default function Settings() {
   const [drag, setDrag] = useState(false);
   const [preview, setPreview] = useState<CsvImportResult | null>(null);
   const [result, setResult] = useState<CsvImportResult | null>(null);
+  const [wishlistTagsInput, setWishlistTagsInput] = useState('');
   const [busy, setBusy] = useState<'' | 'dry' | 'import' | 'export' | 'unlink'>('');
   const [csvProgress, setCsvProgress] = useState<{ done: number; total: number; phase?: string } | null>(null);
   const [spotifyStatus, setSpotifyStatus] = useState<{ configured: boolean; redirectUri: string } | null>(null);
@@ -164,7 +165,12 @@ export default function Settings() {
     }
   };
 
-  const pick = (f: File | undefined) => {
+  const parsedWishlistTags = wishlistTagsInput
+    .split(/[,;\n]+/)
+    .map((s) => s.trim().replace(/^#+/, '').toLowerCase())
+    .filter(Boolean);
+
+  const pick = (f: File | undefined, customTags = parsedWishlistTags) => {
     if (!f) return;
     setFile(f);
     setPreview(null);
@@ -172,7 +178,7 @@ export default function Settings() {
     setCsvProgress(null);
     setBusy('dry');
     api
-      .importCsv(f, true, (done, total, phase) => setCsvProgress({ done, total, phase }))
+      .importCsv(f, true, (done, total, phase) => setCsvProgress({ done, total, phase }), customTags)
       .then(setPreview)
       .catch((err) => setToast({ type: 'err', msg: api.errorMessage(err) }))
       .finally(() => {
@@ -193,9 +199,16 @@ export default function Settings() {
     setBusy('import');
     setCsvProgress(null);
     try {
-      setResult(await api.importCsv(file, false, (done, total, phase) => setCsvProgress({ done, total, phase })));
+      const res = await api.importCsv(
+        file,
+        false,
+        (done, total, phase) => setCsvProgress({ done, total, phase }),
+        parsedWishlistTags
+      );
+      setResult(res);
       setPreview(null);
       setFile(null);
+      await refreshUser().catch(() => undefined);
     } catch (err) {
       setToast({ type: 'err', msg: api.errorMessage(err) });
     } finally {
@@ -452,6 +465,37 @@ export default function Settings() {
             </div>
           </div>
         </details>
+
+        <div className="field mb-md">
+          <label className="field__label" htmlFor="settings-wishlist-tags">
+            Etiquetas de RYM que quieres enviar a «Por escuchar» (opcional)
+          </label>
+          <div className="tag-input-row">
+            <input
+              id="settings-wishlist-tags"
+              className="input"
+              placeholder="Ej: escuchar luego, pendientes-2026, cola…"
+              value={wishlistTagsInput}
+              onChange={(e) => setWishlistTagsInput(e.target.value)}
+            />
+            {file && (
+              <Button
+                type="button"
+                size="sm"
+                variant="subtle"
+                disabled={busy === 'dry' || busy === 'import'}
+                onClick={() => pick(file)}
+              >
+                Reanalizar
+              </Button>
+            )}
+          </div>
+          <span className="muted small">
+            Las etiquetas habituales (<code>wishlist</code>, <code>por escuchar</code>, <code>pendientes</code>,{' '}
+            <code>to listen</code>, <code>backlog</code>…) y el Wishlist oficial de RYM ya se envían
+            automáticamente a <strong>Por escuchar</strong> sin añadirlos como escuchados.
+          </span>
+        </div>
 
         <div
           id="settings-dropzone"

@@ -38,6 +38,7 @@ export const RYM_EXTRACTOR_SCRIPT = `(async () => {
 
   console.log('[Wavelength] Usuario detectado:', username);
 
+  const WISHLIST_TAG_RE = /^(wishlist|por[-\\s]?escuchar|para[-\\s]?escuchar|pendientes?|to[-\\s]?listen|listen[-\\s]?later|want[-\\s]?to[-\\s]?listen|backlog|queue|wl)$/i;
   const items = new Map(); // key -> { artist, title, tags: Set, wishlist: boolean }
   const addItem = (artist, title, tag, isWishlist) => {
     const a = (artist || '').replace(/\\s+/g, ' ').trim();
@@ -47,7 +48,10 @@ export const RYM_EXTRACTOR_SCRIPT = `(async () => {
     const cur = items.get(key) || { artist: a, title: t, tags: new Set(), wishlist: false };
     if (tag) {
       const clean = String(tag).replace(/^#+/, '').trim().toLowerCase();
-      if (clean) cur.tags.add(clean);
+      if (clean) {
+        cur.tags.add(clean);
+        if (WISHLIST_TAG_RE.test(clean)) cur.wishlist = true;
+      }
     }
     if (isWishlist) cur.wishlist = true;
     items.set(key, cur);
@@ -161,14 +165,24 @@ export const RYM_EXTRACTOR_SCRIPT = `(async () => {
     await sleep(1000);
   }
 
-  // 4. Recorrer Wishlist
+  // 4. Recorrer Wishlist (probando enlace real en pestañas y URLs estándar de RYM)
   const wishTab = Array.from(document.querySelectorAll('a[href]')).find((a) =>
     new RegExp('/collection/' + username + '/wishlist', 'i').test(a.getAttribute('href') || '')
   );
-  const wishUrl = wishTab
-    ? absUrl(wishTab.getAttribute('href'))
-    : 'https://rateyourmusic.com/collection/' + encodeURIComponent(username) + '/wishlist';
-  await crawlPaginated(wishUrl, null, true);
+  const wishCandidates = Array.from(
+    new Set(
+      [
+        wishTab ? absUrl(wishTab.getAttribute('href')) : null,
+        'https://rateyourmusic.com/collection/' + encodeURIComponent(username) + '/wishlist',
+        'https://rateyourmusic.com/collection/' + encodeURIComponent(username) + '/r0.0-5.0,ss.rd,w',
+      ].filter(Boolean)
+    )
+  );
+  for (const wUrl of wishCandidates) {
+    const foundWish = await crawlPaginated(wUrl, null, true);
+    if (foundWish > 0) break;
+    await sleep(600);
+  }
 
   // 5. Generar y descargar CSV
   const lines = ['artist,title,tags,want_to_listen'];

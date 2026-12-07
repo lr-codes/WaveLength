@@ -30,6 +30,41 @@ const norm = (s: string) =>
 
 const truthy = (v: unknown) => /^(true|1|yes|y|si|sí)$/i.test(String(v ?? '').trim());
 
+export const DEFAULT_WISHLIST_TAGS = [
+  'wishlist',
+  'por escuchar',
+  'por-escuchar',
+  'para escuchar',
+  'para-escuchar',
+  'pendiente',
+  'pendientes',
+  'to listen',
+  'to-listen',
+  'listen later',
+  'listen-later',
+  'want to listen',
+  'want-to-listen',
+  'backlog',
+  'queue',
+  'wl',
+];
+
+const DEFAULT_WISHLIST_TAG_SET = new Set(DEFAULT_WISHLIST_TAGS.map(normalizeTag));
+
+function matchesWishlistTag(tags: string[], customWishlistTags?: string[]): boolean {
+  if (!tags.length) return false;
+  const customSet =
+    customWishlistTags && customWishlistTags.length > 0
+      ? new Set(customWishlistTags.map(normalizeTag).filter(Boolean))
+      : null;
+  return tags.some((t) => {
+    const clean = normalizeTag(t);
+    if (!clean) return false;
+    if (DEFAULT_WISHLIST_TAG_SET.has(clean)) return true;
+    return Boolean(customSet && customSet.has(clean));
+  });
+}
+
 function toRating(raw: unknown, divide = 1): number | null {
   const str = String(raw ?? '').trim().replace(',', '.');
   if (!str || !/^\d+(\.\d+)?$/.test(str)) return null;
@@ -163,8 +198,13 @@ interface PreparedPlan {
 // Caché en memoria entre la Vista Previa (dryRun) y Confirmar Importación: evita repetir TODAS las búsquedas
 const preparedCache = new Map<string, PreparedPlan>();
 
-function fileSignature(file: File, userId: string) {
-  return `${userId}|${file.name}|${file.size}|${file.lastModified}`;
+function fileSignature(file: File, userId: string, wishlistTags?: string[]) {
+  const wt = (wishlistTags || [])
+    .map(normalizeTag)
+    .filter(Boolean)
+    .sort()
+    .join('|');
+  return `${userId}|${file.name}|${file.size}|${file.lastModified}|wt:${wt}`;
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -242,7 +282,8 @@ async function runPool<T>(
 async function buildPlan(
   file: File,
   userId: string,
-  onProgress?: (done: number, total: number, phase: string) => void
+  onProgress?: (done: number, total: number, phase: string) => void,
+  wishlistTags?: string[]
 ): Promise<PreparedPlan> {
   const text = await file.text();
   const { headers, records } = parseRecords(text);
@@ -275,11 +316,13 @@ async function buildPlan(
       const review = pick(r, 'Review') || undefined;
       const listenedAt = toDateIso(pick(r, 'Purchase Date', 'Date'));
       const rawTags = pick(r, 'Tags', 'Tag', 'Etiquetas', 'RYM Tags', 'Labels');
+      const parsedTags = parseTags(rawTags);
       const ownership = pick(r, 'Ownership').toLowerCase();
       const isWishlist =
         ownership === 'w' ||
         ownership === 'wishlist' ||
-        truthy(pick(r, 'want_to_listen', 'wishlist'));
+        truthy(pick(r, 'want_to_listen', 'wishlist')) ||
+        matchesWishlistTag(parsedTags, wishlistTags);
       const wantOnly = isWishlist && rating == null && !review;
       return {
         row: i + 2,
@@ -292,7 +335,7 @@ async function buildPlan(
         listenedAt,
         relisten: false,
         liked: false,
-        tags: parseTags(rawTags),
+        tags: parsedTags,
         wantOnly,
         alsoWatchlist: isWishlist,
       };
@@ -303,7 +346,10 @@ async function buildPlan(
     const review = pick(r, 'review', 'reseña', 'resena') || undefined;
     const listenedAt = toDateIso(pick(r, 'listened_at', 'fecha', 'date'));
     const rawTags = pick(r, 'tags', 'tag', 'etiquetas', 'rym tags', 'labels');
-    const isWishlist = truthy(pick(r, 'want_to_listen', 'wishlist'));
+    const parsedTags = parseTags(rawTags);
+    const isWishlist =
+      truthy(pick(r, 'want_to_listen', 'wishlist')) ||
+      matchesWishlistTag(parsedTags, wishlistTags);
     return {
       row: i + 2,
       mbid: VALID_ID_RE.test(rawMbid) ? rawMbid : null,
@@ -315,7 +361,7 @@ async function buildPlan(
       listenedAt,
       relisten: truthy(pick(r, 'relisten', 'reescucha')),
       liked: truthy(pick(r, 'liked', 'favorito')),
-      tags: parseTags(rawTags),
+      tags: parsedTags,
       wantOnly: isWishlist && rating == null && !review && !listenedAt,
       alsoWatchlist: isWishlist,
     };
@@ -570,7 +616,8 @@ async function buildPlan(
 export async function runCsvImport(
   file: File,
   dryRun: boolean,
-  onProgress?: (done: number, total: number, phase?: string) => void
+  onProgress?: (done: number, total: number, phase?: string) => void,
+  wishlistTags?: string[]
 ): Promise<CsvImportResult> {
   if (!isSupabaseConfigured()) {
     throw new Error('Supabase no está configurado para importar CSV.');
@@ -580,12 +627,12 @@ export async function runCsvImport(
   const userId = authData?.user?.id;
   if (!userId) throw new Error('Inicia sesión para importar tu diario CSV.');
 
-  const sig = fileSignature(file, userId);
+  const sig = fileSignature(file, userId, wishlistTags);
 
   // Reutilizar plan ya resuelto durante la vista previa (evita repetir las búsquedas al confirmar)
   let plan = !dryRun ? preparedCache.get(sig) : undefined;
   if (!plan) {
-    plan = await buildPlan(file, userId, onProgress);
+    plan = await buildPlan(file, userId, onProgress, wishlistTags);
     preparedCache.set(sig, plan);
   }
 

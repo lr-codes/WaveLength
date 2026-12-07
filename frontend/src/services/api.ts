@@ -2120,11 +2120,12 @@ export async function exportCsv(): Promise<Blob> {
 export async function importCsv(
   file: File,
   dryRun: boolean,
-  onProgress?: (done: number, total: number, phase?: string) => void
+  onProgress?: (done: number, total: number, phase?: string) => void,
+  wishlistTags?: string[]
 ): Promise<CsvImportResult> {
   if (isSupabaseConfigured()) {
     const { runCsvImport } = await import('../utils/csvImport');
-    return runCsvImport(file, dryRun, onProgress);
+    return runCsvImport(file, dryRun, onProgress, wishlistTags);
   }
   const fd = new FormData();
   fd.append('file', file);
