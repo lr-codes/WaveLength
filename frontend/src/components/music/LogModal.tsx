@@ -20,7 +20,11 @@ export default function LogModal({ target: initialTarget, onClose, onSaved }: Pr
 
   const initialHasSpoiler = Boolean(edit?.tags?.some((t) => normalizeTag(t) === 'spoiler'));
   const initialTagList = Array.from(
-    new Set((edit?.tags || []).map(normalizeTag).filter((t) => t && t !== 'spoiler'))
+    new Set(
+      (edit?.tags || [])
+        .map(normalizeTag)
+        .filter((t) => t && t !== 'spoiler' && t !== '__no_diary')
+    )
   );
 
   const [target, setTarget] = useState<LogTarget>(initialTarget);

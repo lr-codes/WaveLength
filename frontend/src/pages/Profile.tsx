@@ -16,7 +16,9 @@ import { EmptyState, SkeletonGrid, SkeletonRows } from '../components/common/Ske
 import {
   compressAvatarFile,
   FALLBACK_COVER,
+  isCollectionOnlyEntry,
   isCreatorAccount,
+  isInternalTag,
   normalizeTag,
   priorityMeta,
   WATCHLIST_PRIORITIES,
@@ -245,7 +247,7 @@ export default function Profile() {
     for (const e of uniqueAlbums) {
       for (const rawTag of e.tags || []) {
         const clean = normalizeTag(rawTag);
-        if (!clean || clean === 'spoiler') continue;
+        if (!clean || isInternalTag(clean)) continue;
         const arr = byTag.get(clean) || [];
         arr.push(e);
         byTag.set(clean, arr);
@@ -1393,39 +1395,42 @@ export default function Profile() {
       {tab === 'diary' &&
         (entries === null ? (
           <SkeletonRows />
-        ) : entries.length === 0 ? (
-          <EmptyState>
-            <p>{isOwn ? 'Tu diario está vacío todavía.' : 'Este diario está vacío.'}</p>
-            {isOwn && (
-              <div className="mt">
-                <Button onClick={() => openLog({ mbid: null, title: '', artist: '' })}>
-                  ＋ Registrar mi primer álbum
-                </Button>
-              </div>
-            )}
-          </EmptyState>
-        ) : (
-          <DiaryView
-            entries={entries.slice(0, diaryVisible)}
-            username={displayUsername}
-            isOwn={isOwn}
-            hasMore={diaryVisible < entries.length}
-            onLoadMore={loadMore}
-            onEdit={
-              isOwn
-                ? (entry) =>
-                    openLog({
-                      mbid: entry.album.mbid,
-                      title: entry.album.title,
-                      artist: entry.album.artist,
-                      coverImage: entry.album.coverImage,
-                      editEntry: entry,
-                    })
-                : undefined
-            }
-            onDelete={isOwn ? del : undefined}
-          />
-        ))}
+        ) : (() => {
+            const diaryEntries = entries.filter((e) => !isCollectionOnlyEntry(e));
+            return diaryEntries.length === 0 ? (
+              <EmptyState>
+                <p>{isOwn ? 'Tu diario está vacío todavía.' : 'Este diario está vacío.'}</p>
+                {isOwn && (
+                  <div className="mt">
+                    <Button onClick={() => openLog({ mbid: null, title: '', artist: '' })}>
+                      ＋ Añadir primera entrada al diario
+                    </Button>
+                  </div>
+                )}
+              </EmptyState>
+            ) : (
+              <DiaryView
+                entries={diaryEntries.slice(0, diaryVisible)}
+                username={displayUsername}
+                isOwn={isOwn}
+                hasMore={diaryVisible < diaryEntries.length}
+                onLoadMore={loadMore}
+                onEdit={
+                  isOwn
+                    ? (entry) =>
+                        openLog({
+                          mbid: entry.album.mbid,
+                          title: entry.album.title,
+                          artist: entry.album.artist,
+                          coverImage: entry.album.coverImage,
+                          editEntry: entry,
+                        })
+                    : undefined
+                }
+                onDelete={isOwn ? del : undefined}
+              />
+            );
+          })())}
 
       {tab === 'lists' &&
         (lists === null ? (

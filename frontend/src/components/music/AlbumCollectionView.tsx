@@ -96,7 +96,7 @@ export default function AlbumCollectionView({
     for (const e of items) {
       for (const t of e.tags || []) {
         const clean = normalizeTag(t);
-        if (!clean || clean === 'spoiler') continue;
+        if (!clean || clean === 'spoiler' || clean === '__no_diary') continue;
         counts.set(clean, (counts.get(clean) || 0) + 1);
       }
     }

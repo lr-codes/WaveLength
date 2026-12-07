@@ -1,7 +1,17 @@
 import type { LogEntry, WatchlistPriority } from '../types';
 
+export const NO_DIARY_TAG = '__no_diary';
+
 export const normalizeTag = (raw: string) =>
   raw.trim().replace(/^#+/, '').replace(/\s+/g, ' ').trim().toLowerCase();
+
+export const isInternalTag = (raw: string) => {
+  const c = normalizeTag(raw);
+  return c === 'spoiler' || c === NO_DIARY_TAG;
+};
+
+export const isCollectionOnlyEntry = (entry: { tags?: string[] }) =>
+  Boolean(entry.tags?.some((t) => normalizeTag(t) === NO_DIARY_TAG));
 
 export const parseTagTokens = (raw: string): string[] =>
   Array.from(
@@ -9,7 +19,7 @@ export const parseTagTokens = (raw: string): string[] =>
       raw
         .split(/[,;]+/)
         .map(normalizeTag)
-        .filter((t) => t && t !== 'spoiler')
+        .filter((t) => t && !isInternalTag(t))
     )
   );
 

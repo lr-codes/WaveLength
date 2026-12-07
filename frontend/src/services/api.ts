@@ -462,7 +462,7 @@ export async function getMyTags(): Promise<string[]> {
   for (const r of rows) {
     for (const raw of (r.tags as string[]) || []) {
       const clean = raw.trim().replace(/^#+/, '').toLowerCase();
-      if (!clean || clean === 'spoiler') continue;
+      if (!clean || clean === 'spoiler' || clean === '__no_diary') continue;
       counts.set(clean, (counts.get(clean) || 0) + 1);
     }
   }
@@ -1246,51 +1246,122 @@ export async function ensureAlbumInDb(mbid: string): Promise<Album> {
   return album;
 }
 
+export interface AlbumFallbackMeta {
+  title: string;
+  artist: string;
+  coverImage?: string;
+  releaseDate?: string;
+}
+
+/**
+ * Resuelve el registro de un álbum en Supabase en ~50-80ms sin esperar a MusicBrainz/iTunes
+ * cuando ya tenemos los metadatos básicos de la tarjeta (ideal para acciones rápidas).
+ */
+async function ensureAlbumFastInDb(mbid: string, fallbackMeta?: AlbumFallbackMeta): Promise<Album> {
+  if (isSupabaseConfigured()) {
+    const { data: existing } = await supabase.from('albums').select('*').eq('mbid', mbid).maybeSingle();
+    if (existing) return formatAlbum(existing);
+
+    if (fallbackMeta?.title && fallbackMeta?.artist) {
+      const { data: upserted } = await supabase
+        .from('albums')
+        .upsert(
+          {
+            mbid,
+            title: fallbackMeta.title,
+            artist: fallbackMeta.artist,
+            cover_image: fallbackMeta.coverImage || '',
+            release_date: fallbackMeta.releaseDate || null,
+            primary_type: 'Album',
+          },
+          { onConflict: 'mbid' }
+        )
+        .select('*')
+        .maybeSingle();
+      if (upserted) return formatAlbum(upserted);
+    }
+  }
+  return ensureAlbumInDb(mbid);
+}
+
 export async function getAlbum(mbid: string): Promise<Album> {
   return ensureAlbumInDb(mbid);
 }
 
-export async function getAlbumMe(mbid: string): Promise<AlbumMe> {
+async function findEquivalentAlbumIds(
+  mbid: string,
+  artist?: string,
+  title?: string
+): Promise<string[]> {
+  const [{ data: exactAlbum }, { data: artistAlbums }] = await Promise.all([
+    supabase.from('albums').select('id, title, artist').eq('mbid', mbid).maybeSingle(),
+    artist && title
+      ? supabase.from('albums').select('id, title, artist').ilike('artist', `%${artist}%`).limit(150)
+      : Promise.resolve({ data: [] as any[] }),
+  ]);
+
+  const idSet = new Set<string>();
+  if (exactAlbum?.id) idSet.add(exactAlbum.id);
+
+  const targetTitle = title || exactAlbum?.title || '';
+  const targetExact = targetTitle ? normExactTitle(targetTitle) : '';
+  const targetBase = targetTitle ? normAlbumKey(targetTitle) : '';
+
+  if (targetBase && Array.isArray(artistAlbums)) {
+    for (const row of artistAlbums) {
+      if (!row?.id || !row?.title) continue;
+      const rkExact = normExactTitle(String(row.title));
+      const rkBase = normAlbumKey(String(row.title));
+      if (rkExact === targetExact || (rkBase && rkBase === targetBase)) {
+        idSet.add(row.id);
+      }
+    }
+  }
+  return Array.from(idSet);
+}
+
+export async function getAlbumMe(mbid: string, artist?: string, title?: string): Promise<AlbumMe> {
   if (isSupabaseConfigured()) {
     const { data: authData } = await supabase.auth.getUser();
     if (!authData?.user) return { rating: null, entries: [], wantToListen: false };
 
-    const { data: album } = await supabase.from('albums').select('id').eq('mbid', mbid).maybeSingle();
-    if (!album) return { rating: null, entries: [], wantToListen: false };
+    const albumIds = await findEquivalentAlbumIds(mbid, artist, title);
+    if (!albumIds.length) return { rating: null, entries: [], wantToListen: false };
 
     const [entriesRes, wlRes] = await Promise.all([
       supabase
         .from('log_entries')
         .select('*, user:profiles!log_entries_user_id_fkey(id, username, profile_picture), album:albums!log_entries_album_id_fkey(*)')
         .eq('user_id', authData.user.id)
-        .eq('album_id', album.id)
+        .in('album_id', albumIds)
         .order('listened_at', { ascending: false }),
       supabase
         .from('watchlist')
         .select('album_id, priority')
         .eq('user_id', authData.user.id)
-        .eq('album_id', album.id)
-        .maybeSingle()
+        .in('album_id', albumIds)
+        .limit(1)
         .then(async (r) => {
           if (!r.error) return r;
           return supabase
             .from('watchlist')
             .select('album_id')
             .eq('user_id', authData.user.id)
-            .eq('album_id', album.id)
-            .maybeSingle();
+            .in('album_id', albumIds)
+            .limit(1);
         }),
     ]);
 
     const mappedEntries = (entriesRes.data || []).map(formatLogEntry);
     const rating = mappedEntries.find((e) => e.rating != null)?.rating ?? null;
+    const wlRow = Array.isArray(wlRes.data) ? wlRes.data[0] : wlRes.data;
 
     return {
       rating,
       entries: mappedEntries,
-      wantToListen: Boolean(wlRes.data),
-      watchlistPriority: wlRes.data
-        ? (Number((wlRes.data as any).priority || 2) as WatchlistPriority)
+      wantToListen: Boolean(wlRow),
+      watchlistPriority: wlRow
+        ? (Number((wlRow as any).priority || 2) as WatchlistPriority)
         : undefined,
     };
   }
@@ -1507,12 +1578,75 @@ export async function getAlbumReviews(mbid: string): Promise<LogEntry[]> {
 // =====================================================================
 // Diario
 // =====================================================================
-export async function createEntry(data: DiaryPayload & { mbid: string }): Promise<LogEntry> {
+export async function createEntry(
+  data: DiaryPayload & { mbid: string; fallbackMeta?: AlbumFallbackMeta; collectionOnly?: boolean }
+): Promise<LogEntry> {
   if (isSupabaseConfigured()) {
     const { data: authData } = await supabase.auth.getUser();
     if (!authData?.user) throw new Error('Inicia sesión para registrar');
 
-    const album = await ensureAlbumInDb(data.mbid);
+    const album = await ensureAlbumFastInDb(data.mbid, data.fallbackMeta);
+    const baseTags = (data.tags || []).filter((t) => t && t !== '__no_diary');
+    const desiredTags = data.collectionOnly ? Array.from(new Set([...baseTags, '__no_diary'])) : baseTags;
+
+    // Evitar duplicados entre "valorado" y "escuchado sin nota" (salvo si el usuario marca explícitamente Reescucha)
+    if (!data.relisten) {
+      const equivIds = await findEquivalentAlbumIds(album.mbid, album.artist, album.title);
+      if (equivIds.length > 0) {
+        const { data: existingRows } = await supabase
+          .from('log_entries')
+          .select('*, user:profiles!log_entries_user_id_fkey(id, username, profile_picture), album:albums!log_entries_album_id_fkey(*)')
+          .eq('user_id', authData.user.id)
+          .in('album_id', equivIds)
+          .order('listened_at', { ascending: false });
+
+        const existing = existingRows || [];
+        const isSimpleUnratedListen =
+          (data.rating === undefined || data.rating === null) &&
+          !data.review?.trim() &&
+          !data.liked &&
+          baseTags.length === 0;
+
+        // Si ya existe cualquier registro (valorado o escuchado) y solo se marca "escuchado", no duplicar
+        if (isSimpleUnratedListen && existing.length > 0) {
+          return formatLogEntry(existing[0]);
+        }
+
+        // Si ya había un "escuchado sin nota ni reseña" (o solo colección) y ahora se valora/reseña/añade al diario, actualizar esa entrada
+        const simpleExisting = existing.find(
+          (row: any) => row.rating == null && (!row.review || !String(row.review).trim())
+        );
+        if (simpleExisting && (!isSimpleUnratedListen || !data.collectionOnly)) {
+          const prevCleanTags = (Array.isArray(simpleExisting.tags) ? simpleExisting.tags : []).filter(
+            (t: string) => t && t !== '__no_diary'
+          );
+          const mergedTags = Array.from(
+            new Set([
+              ...prevCleanTags,
+              ...baseTags,
+              ...(data.collectionOnly ? ['__no_diary'] : []),
+            ])
+          );
+          const { data: updated, error: updErr } = await supabase
+            .from('log_entries')
+            .update({
+              rating: data.rating !== undefined ? data.rating : simpleExisting.rating,
+              review: data.review || simpleExisting.review || null,
+              listened_at: data.listenedAt || simpleExisting.listened_at,
+              liked: data.liked !== undefined ? Boolean(data.liked) : Boolean(simpleExisting.liked),
+              tags: mergedTags,
+            })
+            .eq('id', simpleExisting.id)
+            .select('*, user:profiles!log_entries_user_id_fkey(id, username, profile_picture), album:albums!log_entries_album_id_fkey(*)')
+            .single();
+
+          if (!updErr && updated) {
+            return formatLogEntry(updated);
+          }
+        }
+      }
+    }
+
     const { data: entry, error } = await supabase
       .from('log_entries')
       .insert({
@@ -1523,7 +1657,7 @@ export async function createEntry(data: DiaryPayload & { mbid: string }): Promis
         listened_at: data.listenedAt || new Date().toISOString(),
         relisten: Boolean(data.relisten),
         liked: Boolean(data.liked),
-        tags: data.tags || [],
+        tags: desiredTags,
       })
       .select('*, user:profiles!log_entries_user_id_fkey(id, username, profile_picture), album:albums!log_entries_album_id_fkey(*)')
       .single();
@@ -1533,6 +1667,48 @@ export async function createEntry(data: DiaryPayload & { mbid: string }): Promis
   }
 
   return http.post<LogEntry>('/diary', data).then((r) => r.data);
+}
+
+export async function toggleAlbumLike(
+  mbid: string,
+  liked: boolean,
+  fallbackMeta?: AlbumFallbackMeta
+): Promise<LogEntry | null> {
+  if (!isSupabaseConfigured()) throw new Error('Inicia sesión para dar me gusta');
+  const { data: authData } = await supabase.auth.getUser();
+  if (!authData?.user) throw new Error('Inicia sesión para dar me gusta');
+
+  const album = await ensureAlbumFastInDb(mbid, fallbackMeta);
+  const equivIds = await findEquivalentAlbumIds(album.mbid, album.artist, album.title);
+  const targetIds = equivIds.length > 0 ? equivIds : [album._id];
+
+  const { data: existingRows } = await supabase
+    .from('log_entries')
+    .select('*, user:profiles!log_entries_user_id_fkey(id, username, profile_picture), album:albums!log_entries_album_id_fkey(*)')
+    .eq('user_id', authData.user.id)
+    .in('album_id', targetIds)
+    .order('listened_at', { ascending: false });
+
+  if (existingRows && existingRows.length > 0) {
+    const primary = existingRows[0];
+    const { data: updated, error } = await supabase
+      .from('log_entries')
+      .update({ liked })
+      .eq('id', primary.id)
+      .select('*, user:profiles!log_entries_user_id_fkey(id, username, profile_picture), album:albums!log_entries_album_id_fkey(*)')
+      .single();
+    if (error) throw new Error(error.message);
+    return formatLogEntry(updated);
+  }
+
+  if (!liked) return null;
+  return createEntry({
+    mbid: album.mbid,
+    rating: null,
+    liked: true,
+    collectionOnly: true,
+    fallbackMeta,
+  });
 }
 
 export async function updateEntry(id: string, data: DiaryPayload): Promise<LogEntry> {
@@ -1659,13 +1835,14 @@ export async function getRecentActivity(): Promise<LogEntry[]> {
 
 export async function addToWatchlist(
   mbid: string,
-  priority: WatchlistPriority = 2
+  priority: WatchlistPriority = 2,
+  fallbackMeta?: AlbumFallbackMeta
 ): Promise<{ wantToListen: boolean; priority: WatchlistPriority }> {
   if (isSupabaseConfigured()) {
     const { data: authData } = await supabase.auth.getUser();
     if (!authData?.user) throw new Error('Inicia sesión');
 
-    const album = await ensureAlbumInDb(mbid);
+    const album = await ensureAlbumFastInDb(mbid, fallbackMeta);
     const { error } = await supabase.from('watchlist').upsert(
       { user_id: authData.user.id, album_id: album._id, priority },
       { onConflict: 'user_id,album_id' }

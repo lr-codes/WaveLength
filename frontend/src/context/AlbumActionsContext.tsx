@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import StarRating from '../components/common/StarRating';
 import * as api from '../services/api';
@@ -28,22 +28,38 @@ export function AlbumActionsProvider({ children }: { children: ReactNode }) {
 
   const [album, setAlbum] = useState<QuickAlbumTarget | null>(null);
   const [meData, setMeData] = useState<AlbumMe | null>(null);
-  const [busy, setBusy] = useState(false);
+
+  // Estados optimistas instantáneos (0ms al pulsar cualquier botón)
+  const [optRating, setOptRating] = useState<number | null>(null);
+  const [optListened, setOptListened] = useState(false);
+  const [optLiked, setOptLiked] = useState(false);
+  const [optWatchlist, setOptWatchlist] = useState(false);
+  const [optPriority, setOptPriority] = useState<WatchlistPriority>(2);
   const [error, setError] = useState('');
+  const dirtyRef = useRef(false);
 
   const close = useCallback(() => {
     setAlbum(null);
     setMeData(null);
     setError('');
-    setBusy(false);
+    dirtyRef.current = false;
   }, []);
 
-  const openAlbumActions = useCallback((target: QuickAlbumTarget) => {
-    setError('');
-    setBusy(false);
-    setMeData(null);
-    setAlbum(target);
-  }, []);
+  const openAlbumActions = useCallback(
+    (target: QuickAlbumTarget) => {
+      setError('');
+      setMeData(null);
+      dirtyRef.current = false;
+      const cachedWatch = user?.wantToListen?.find((w) => w.mbid === target.mbid);
+      setOptRating(null);
+      setOptListened(false);
+      setOptLiked(false);
+      setOptWatchlist(Boolean(cachedWatch));
+      setOptPriority(cachedWatch?.priority ?? 2);
+      setAlbum(target);
+    },
+    [user?.wantToListen]
+  );
 
   useEffect(() => {
     if (!album) return;
@@ -58,20 +74,24 @@ export function AlbumActionsProvider({ children }: { children: ReactNode }) {
     if (!album || !user) return;
     let alive = true;
     api
-      .getAlbumMe(album.mbid)
-      .then((d) => alive && setMeData(d))
+      .getAlbumMe(album.mbid, album.artist, album.title)
+      .then((d) => {
+        if (!alive) return;
+        setMeData(d);
+        // Solo hidratar estados optimistas si el usuario aún no ha pulsado ningún botón
+        if (!dirtyRef.current) {
+          setOptRating(d.rating ?? null);
+          setOptListened(d.entries.length > 0);
+          setOptLiked(d.entries.some((e) => e.liked));
+          setOptWatchlist(Boolean(d.wantToListen));
+          if (d.watchlistPriority) setOptPriority(d.watchlistPriority);
+        }
+      })
       .catch(() => undefined);
     return () => {
       alive = false;
     };
   }, [album, user]);
-
-  const cachedWatch = album
-    ? user?.wantToListen?.find((w) => w.mbid === album.mbid)
-    : undefined;
-  const inWatchlist = meData ? meData.wantToListen : Boolean(cachedWatch);
-  const currentPriority: WatchlistPriority | undefined =
-    meData?.watchlistPriority ?? cachedWatch?.priority;
 
   const ensureAuth = () => {
     if (!user) {
@@ -82,111 +102,210 @@ export function AlbumActionsProvider({ children }: { children: ReactNode }) {
     return true;
   };
 
-  const handleQuickRate = async (rating: number | null) => {
-    if (!album || rating == null || !ensureAuth() || busy) return;
-    setBusy(true);
-    setError('');
-    try {
-      await api.createEntry({
-        mbid: album.mbid,
-        rating,
-        listenedAt: new Date().toISOString(),
-      });
-      notifyChange(`Valorado «${album.title}» con ${rating}★`);
-      close();
-    } catch (err) {
-      setError(api.errorMessage(err));
-      setBusy(false);
-    }
-  };
+  const fallbackMeta = album
+    ? {
+        title: album.title,
+        artist: album.artist,
+        coverImage: album.coverImage,
+        releaseDate: album.releaseDate,
+      }
+    : undefined;
 
-  const alreadyListened = Boolean(meData && meData.entries.length > 0);
-  const canUnmarkSimpleListened = Boolean(
-    meData &&
-      meData.entries.length > 0 &&
-      meData.entries.every((e) => e.rating == null && !e.review?.trim())
+  const hasDiaryOrReview = Boolean(
+    meData?.entries?.some((e) => Boolean(e.review?.trim()) || e.rating != null)
   );
 
-  const handleMarkListened = async () => {
-    if (!album || !ensureAuth() || busy) return;
-    setBusy(true);
+  // 1. Valoración rápida por estrellas (marca automáticamente como escuchado en colección)
+  const handleQuickRate = async (nextRating: number | null) => {
+    if (!album || !ensureAuth()) return;
+    dirtyRef.current = true;
     setError('');
+    const prevRating = optRating;
+    const prevListened = optListened;
+
+    setOptRating(nextRating);
+    if (nextRating != null) setOptListened(true);
+
     try {
-      if (canUnmarkSimpleListened && meData) {
-        for (const e of meData.entries) {
-          await api.deleteEntry(e._id);
-        }
-        notifyChange(`«${album.title}» quitado de escuchados`);
-      } else {
-        await api.createEntry({
-          mbid: album.mbid,
-          rating: null,
-          listenedAt: new Date().toISOString(),
+      const existing = meData?.entries?.[0];
+      if (existing) {
+        const updated = await api.updateEntry(existing._id, {
+          rating: nextRating,
+          review: existing.review,
+          listenedAt: existing.listenedAt,
+          relisten: existing.relisten,
+          liked: optLiked || existing.liked,
+          tags: existing.tags,
         });
-        notifyChange(`«${album.title}» marcado como escuchado`);
+        setMeData((prev) =>
+          prev
+            ? {
+                ...prev,
+                rating: nextRating,
+                entries: prev.entries.map((e) => (e._id === updated._id ? updated : e)),
+              }
+            : { rating: nextRating, entries: [updated], wantToListen: optWatchlist, watchlistPriority: optPriority }
+        );
+      } else if (nextRating != null) {
+        const created = await api.createEntry({
+          mbid: album.mbid,
+          rating: nextRating,
+          liked: optLiked,
+          collectionOnly: true,
+          fallbackMeta,
+        });
+        setMeData((prev) => ({
+          rating: nextRating,
+          entries: [created, ...(prev?.entries || [])],
+          wantToListen: prev?.wantToListen ?? optWatchlist,
+          watchlistPriority: prev?.watchlistPriority ?? optPriority,
+        }));
       }
-      close();
+      notifyChange(
+        nextRating != null
+          ? `Valorado «${album.title}» con ${nextRating}★`
+          : `Nota quitada de «${album.title}»`
+      );
     } catch (err) {
+      setOptRating(prevRating);
+      setOptListened(prevListened);
       setError(api.errorMessage(err));
-      setBusy(false);
     }
   };
 
-  const handleMarkFavorite = async () => {
-    if (!album || !ensureAuth() || busy) return;
-    setBusy(true);
+  // 2. Toggle rápido: Escuchado (colección sin diario ni nota)
+  const handleToggleListened = async () => {
+    if (!album || !ensureAuth()) return;
+    dirtyRef.current = true;
     setError('');
+
+    const next = !optListened;
+    // Si ya tiene valoración o reseña, al pulsar Escuchado no borramos sus datos por accidente
+    if (!next && (optRating != null || hasDiaryOrReview)) {
+      notifyChange('Este álbum ya tiene nota o reseña; edítalo desde el diario si quieres quitarlo.');
+      return;
+    }
+
+    const prev = optListened;
+    setOptListened(next);
+    if (!next) setOptLiked(false);
+
     try {
-      await api.createEntry({
-        mbid: album.mbid,
-        rating: meData?.rating ?? null,
-        liked: true,
-        listenedAt: new Date().toISOString(),
-      });
-      notifyChange(`«${album.title}» marcado como favorito`);
-      close();
+      if (next) {
+        const created = await api.createEntry({
+          mbid: album.mbid,
+          rating: null,
+          collectionOnly: true,
+          fallbackMeta,
+        });
+        setMeData((cur) => ({
+          rating: cur?.rating ?? null,
+          entries: cur?.entries?.some((e) => e._id === created._id)
+            ? cur.entries
+            : [created, ...(cur?.entries || [])],
+          wantToListen: cur?.wantToListen ?? optWatchlist,
+          watchlistPriority: cur?.watchlistPriority ?? optPriority,
+        }));
+        notifyChange(`«${album.title}» añadido a tu colección como escuchado`);
+      } else {
+        const entriesToDel = meData?.entries || [];
+        for (const e of entriesToDel) {
+          await api.deleteEntry(e._id);
+        }
+        setMeData((cur) => (cur ? { ...cur, rating: null, entries: [] } : cur));
+        notifyChange(`«${album.title}» quitado de escuchados`);
+      }
     } catch (err) {
+      setOptListened(prev);
       setError(api.errorMessage(err));
-      setBusy(false);
+    }
+  };
+
+  // 3. Toggle rápido: Like (♥) al álbum
+  const handleToggleLike = async () => {
+    if (!album || !ensureAuth()) return;
+    dirtyRef.current = true;
+    setError('');
+
+    const prevLiked = optLiked;
+    const prevListened = optListened;
+    const nextLiked = !prevLiked;
+
+    setOptLiked(nextLiked);
+    if (nextLiked) setOptListened(true);
+
+    try {
+      const updated = await api.toggleAlbumLike(album.mbid, nextLiked, fallbackMeta);
+      if (updated) {
+        setMeData((cur) => {
+          const existing = cur?.entries || [];
+          const has = existing.some((e) => e._id === updated._id);
+          return {
+            rating: cur?.rating ?? updated.rating ?? null,
+            entries: has ? existing.map((e) => (e._id === updated._id ? updated : e)) : [updated, ...existing],
+            wantToListen: cur?.wantToListen ?? optWatchlist,
+            watchlistPriority: cur?.watchlistPriority ?? optPriority,
+          };
+        });
+      }
+      notifyChange(nextLiked ? `♥ Te gusta «${album.title}»` : `Like quitado de «${album.title}»`);
+    } catch (err) {
+      setOptLiked(prevLiked);
+      setOptListened(prevListened);
+      setError(api.errorMessage(err));
+    }
+  };
+
+  // 4. Toggle rápido: Lista «Por escuchar» (Watchlist)
+  const handleToggleWatchlist = async () => {
+    if (!album || !ensureAuth()) return;
+    dirtyRef.current = true;
+    setError('');
+
+    const prev = optWatchlist;
+    const next = !prev;
+    setOptWatchlist(next);
+
+    try {
+      if (next) {
+        await api.addToWatchlist(album.mbid, optPriority, fallbackMeta);
+        setMeData((cur) =>
+          cur ? { ...cur, wantToListen: true, watchlistPriority: optPriority } : cur
+        );
+        notifyChange(`«${album.title}» añadido a Por escuchar`);
+      } else {
+        await api.removeFromWatchlist(album.mbid);
+        setMeData((cur) => (cur ? { ...cur, wantToListen: false, watchlistPriority: undefined } : cur));
+        notifyChange(`«${album.title}» quitado de Por escuchar`);
+      }
+      refreshUser().catch(() => undefined);
+    } catch (err) {
+      setOptWatchlist(prev);
+      setError(api.errorMessage(err));
     }
   };
 
   const handleWatchlistPriority = async (priority: WatchlistPriority) => {
-    if (!album || !ensureAuth() || busy) return;
-    setBusy(true);
+    if (!album || !ensureAuth()) return;
+    dirtyRef.current = true;
     setError('');
+
+    const prevPrio = optPriority;
+    setOptPriority(priority);
+    setOptWatchlist(true);
+
     try {
-      if (inWatchlist) {
+      if (optWatchlist) {
         await api.updateWatchlistPriority(album.mbid, priority);
       } else {
-        await api.addToWatchlist(album.mbid, priority);
+        await api.addToWatchlist(album.mbid, priority, fallbackMeta);
       }
-      await refreshUser().catch(() => undefined);
-      const label = priorityMeta(priority).label;
-      notifyChange(
-        inWatchlist
-          ? `Prioridad de «${album.title}» actualizada a ${label}`
-          : `Añadido a «Por escuchar» · Prioridad ${label}`
-      );
-      close();
+      setMeData((cur) => (cur ? { ...cur, wantToListen: true, watchlistPriority: priority } : cur));
+      notifyChange(`Prioridad de «${album.title}»: ${priorityMeta(priority).label}`);
+      refreshUser().catch(() => undefined);
     } catch (err) {
+      setOptPriority(prevPrio);
       setError(api.errorMessage(err));
-      setBusy(false);
-    }
-  };
-
-  const handleRemoveWatchlist = async () => {
-    if (!album || !ensureAuth() || busy) return;
-    setBusy(true);
-    setError('');
-    try {
-      await api.removeFromWatchlist(album.mbid);
-      await refreshUser().catch(() => undefined);
-      notifyChange(`«${album.title}» quitado de «Por escuchar»`);
-      close();
-    } catch (err) {
-      setError(api.errorMessage(err));
-      setBusy(false);
     }
   };
 
@@ -250,7 +369,7 @@ export function AlbumActionsProvider({ children }: { children: ReactNode }) {
             {!user ? (
               <div className="action-sheet__section">
                 <p className="muted small">
-                  Inicia sesión para valorar, registrar en el diario o guardar en tu lista «Por escuchar».
+                  Inicia sesión para valorar, dar me gusta, registrar en el diario o guardar en «Por escuchar».
                 </p>
                 <div className="action-sheet__btns mt-sm">
                   <button
@@ -274,90 +393,87 @@ export function AlbumActionsProvider({ children }: { children: ReactNode }) {
               </div>
             ) : (
               <>
-                {/* Valoración directa */}
+                {/* 1. Valoración directa por estrellas */}
                 <div className="action-sheet__section action-sheet__rate">
                   <span className="action-sheet__label">Valoración rápida</span>
                   <StarRating
-                    value={meData?.rating ?? null}
+                    value={optRating}
                     onChange={handleQuickRate}
-                    size={30}
+                    size={32}
                   />
                 </div>
 
-                {/* Lista Por escuchar con prioridad */}
+                {/* 2. Fila horizontal de 3 acciones instantáneas: Escuchado · Me gusta · Por escuchar */}
                 <div className="action-sheet__section">
-                  <div className="action-sheet__label-row">
-                    <span className="action-sheet__label">
-                      {inWatchlist ? 'En «Por escuchar» · Prioridad' : 'Añadir a «Por escuchar» con prioridad'}
-                    </span>
-                    {inWatchlist && (
-                      <button
-                        type="button"
-                        className="action-sheet__link-danger"
-                        disabled={busy}
-                        onClick={handleRemoveWatchlist}
-                      >
-                        Quitar
-                      </button>
-                    )}
+                  <div className="action-sheet__quick-row" role="group" aria-label="Acciones rápidas">
+                    <button
+                      type="button"
+                      className={`action-quick-btn ${optListened ? 'is-active is-active--listened' : ''}`}
+                      onClick={handleToggleListened}
+                      aria-pressed={optListened}
+                    >
+                      <span className="action-quick-btn__icon">{optListened ? '✓' : '◎'}</span>
+                      <span className="action-quick-btn__label">
+                        {optListened ? 'Escuchado' : 'Escuchado'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      className={`action-quick-btn ${optLiked ? 'is-active is-active--like' : ''}`}
+                      onClick={handleToggleLike}
+                      aria-pressed={optLiked}
+                    >
+                      <span className="action-quick-btn__icon">{optLiked ? '♥' : '♡'}</span>
+                      <span className="action-quick-btn__label">Me gusta</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      className={`action-quick-btn ${optWatchlist ? 'is-active is-active--watch' : ''}`}
+                      onClick={handleToggleWatchlist}
+                      aria-pressed={optWatchlist}
+                    >
+                      <span className="action-quick-btn__icon">{optWatchlist ? '✓' : '⏱'}</span>
+                      <span className="action-quick-btn__label">
+                        {optWatchlist ? 'En lista' : 'Por escuchar'}
+                      </span>
+                    </button>
                   </div>
-                  <div className="priority-selector">
-                    {WATCHLIST_PRIORITIES.map((p) => {
-                      const active = inWatchlist && (currentPriority ?? 2) === p.value;
-                      return (
-                        <button
-                          key={p.value}
-                          type="button"
-                          disabled={busy}
-                          className={`priority-btn priority-btn--p${p.value} ${active ? 'is-active' : ''}`}
-                          onClick={() => handleWatchlistPriority(p.value)}
-                        >
-                          {p.label}
-                        </button>
-                      );
-                    })}
-                  </div>
+
+                  {/* Selector compacto de prioridad cuando está en «Por escuchar» */}
+                  {optWatchlist && (
+                    <div className="action-sheet__prio-inline">
+                      <span className="muted small">Prioridad:</span>
+                      <div className="priority-selector priority-selector--compact">
+                        {WATCHLIST_PRIORITIES.map((p) => (
+                          <button
+                            key={p.value}
+                            type="button"
+                            className={`priority-btn priority-btn--p${p.value} ${optPriority === p.value ? 'is-active' : ''}`}
+                            onClick={() => handleWatchlistPriority(p.value)}
+                          >
+                            {p.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
 
-                {/* Acciones rápidas */}
+                {/* 3. Debajo: Añadir al diario (log completo) y Ver ficha */}
                 <div className="action-sheet__list">
                   <button
                     type="button"
-                    className="action-sheet__item"
-                    disabled={busy}
+                    className="action-sheet__item action-sheet__item--primary"
                     onClick={handleOpenFullLog}
                   >
                     <span className="action-sheet__icon">＋</span>
-                    <span>Registrar en el diario (reseña y etiquetas)</span>
+                    <span>Añadir al diario (reseña, fecha, etiquetas…)</span>
                   </button>
                   <button
                     type="button"
                     className="action-sheet__item"
-                    disabled={busy}
-                    onClick={handleMarkListened}
-                  >
-                    <span className="action-sheet__icon">✓</span>
-                    <span>
-                      {canUnmarkSimpleListened
-                        ? 'Quitar de escuchados'
-                        : alreadyListened
-                          ? 'Registrar otra escucha (sin nota)'
-                          : 'Marcar como escuchado (sin nota)'}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    className="action-sheet__item"
-                    disabled={busy}
-                    onClick={handleMarkFavorite}
-                  >
-                    <span className="action-sheet__icon">♥</span>
-                    <span>Marcar como favorito</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="action-sheet__item"
-                    disabled={busy}
                     onClick={handleOpenAlbum}
                   >
                     <span className="action-sheet__icon">→</span>

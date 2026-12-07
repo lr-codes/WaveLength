@@ -1023,12 +1023,18 @@ async function fetchDeezerTopAlbumsForArtist(
   const id = artistId.replace(/^deezer-artist-/, '');
   try {
     const data = await fetchJson(
-      `https://api.deezer.com/artist/${encodeURIComponent(id)}/albums?limit=16`,
+      `https://api.deezer.com/artist/${encodeURIComponent(id)}/albums?limit=40`,
       {},
-      3000
+      3800
     );
-    const items = (data.data || [])
-      .filter((a: any) => a.id && a.title && String(a.record_type || '').toLowerCase() === 'album')
+    const allItems = (data.data || []).filter((a: any) => {
+      if (!a.id || !a.title) return false;
+      const rt = String(a.record_type || '').toLowerCase();
+      return rt === 'album' || rt === 'ep';
+    });
+    const albumsOnly = allItems.filter((a: any) => String(a.record_type || '').toLowerCase() === 'album');
+    const pool = albumsOnly.length >= take ? albumsOnly : allItems;
+    const items = pool
       .sort((a: any, b: any) => (Number(b.fans) || 0) - (Number(a.fans) || 0))
       .slice(0, take);
 
@@ -1037,7 +1043,7 @@ async function fetchDeezerTopAlbumsForArtist(
       title: item.title,
       artist: artistName,
       releaseDate: item.release_date || undefined,
-      primaryType: 'Album',
+      primaryType: mapDeezerRecordType(item.record_type),
       coverImage: item.cover_xl || item.cover_big || item.cover_medium || '',
       fans: typeof item.fans === 'number' ? item.fans : undefined,
     }));
@@ -1114,7 +1120,7 @@ async function lookupSingleDeezerArtist(name: string): Promise<ArtistSearchResul
       const data = await fetchJson(
         `https://api.deezer.com/search/artist?q=${encodeURIComponent(cand)}&limit=4`,
         {},
-        2400
+        3800
       );
       const list: any[] = data.data || [];
       const clean = norm(cand);
@@ -2428,7 +2434,7 @@ export async function generateRecommendations(
     if (pt === 'single' || pt === 'compilation') return true;
     if (isGenericCompilationArtist(item.artist)) return true;
     const ed = detectEditionInfo(item.title, item.primaryType, item.secondaryTypes);
-    if (ed.editionType === 'compilation' || ed.editionType === 'remix' || ed.editionType === 'deluxe') {
+    if (ed.editionType === 'compilation' || ed.editionType === 'remix') {
       return true;
     }
     return false;
@@ -2444,12 +2450,12 @@ export async function generateRecommendations(
   const recentArtistSeeds = rotateSlice(input.recentArtists || [], 2, offset);
   const favArtistSeeds = rotateSlice(
     (input.topRatedArtists || []).filter((a) => !recentArtistSeeds.some((r) => norm(r) === norm(a))),
-    3,
+    4,
     offset
   );
   const fallbackFavSeeds =
-    favArtistSeeds.length > 0 ? favArtistSeeds : rotateSlice(input.topRatedArtists || [], 3, offset);
-  const allSeedArtistNames = Array.from(new Set([...recentArtistSeeds, ...fallbackFavSeeds])).slice(0, 5);
+    favArtistSeeds.length > 0 ? favArtistSeeds : rotateSlice(input.topRatedArtists || [], 4, offset);
+  const allSeedArtistNames = Array.from(new Set([...recentArtistSeeds, ...fallbackFavSeeds])).slice(0, 6);
 
   const recentGenreSeeds = rotateSlice(input.recentGenres || [], 2, offset);
   const topGenreSeeds = rotateSlice(
@@ -2470,17 +2476,23 @@ export async function generateRecommendations(
     Promise.all(
       recentGenreSeeds.map(async (g) => {
         const spec = resolveGenreQuery(g, true);
-        if (!spec) return { genre: g, items: [] as MusicSearchResult[] };
-        const res = await searchByGenre(spec).catch(() => ({ results: [] as MusicSearchResult[], artists: [] }));
-        return { genre: spec.label || g, items: res.results || [] };
+        if (!spec) return { genre: g, items: [] as MusicSearchResult[], artists: [] as ArtistSearchResult[] };
+        const res = await searchByGenre(spec).catch(() => ({
+          results: [] as MusicSearchResult[],
+          artists: [] as ArtistSearchResult[],
+        }));
+        return { genre: spec.label || g, items: res.results || [], artists: res.artists || [] };
       })
     ),
     Promise.all(
       finalTopGenres.map(async (g) => {
         const spec = resolveGenreQuery(g, true);
-        if (!spec) return { genre: g, items: [] as MusicSearchResult[] };
-        const res = await searchByGenre(spec).catch(() => ({ results: [] as MusicSearchResult[], artists: [] }));
-        return { genre: spec.label || g, items: res.results || [] };
+        if (!spec) return { genre: g, items: [] as MusicSearchResult[], artists: [] as ArtistSearchResult[] };
+        const res = await searchByGenre(spec).catch(() => ({
+          results: [] as MusicSearchResult[],
+          artists: [] as ArtistSearchResult[],
+        }));
+        return { genre: spec.label || g, items: res.results || [], artists: res.artists || [] };
       })
     ),
   ]);
@@ -2493,13 +2505,13 @@ export async function generateRecommendations(
   const [seedAlbumsList, relatedList] = await Promise.all([
     Promise.all(
       validSeeds.map(async ({ seedName, artist }) => {
-        const albums = await fetchDeezerTopAlbumsForArtist(artist.id, artist.name, 8);
+        const albums = await fetchDeezerTopAlbumsForArtist(artist.id, artist.name, 12);
         return { seedName, artist, albums };
       })
     ),
     Promise.all(
-      validSeeds.slice(0, 4).map(async ({ seedName, artist }) => {
-        const related = await fetchDeezerRelatedArtists(artist.id, 8);
+      validSeeds.slice(0, 5).map(async ({ seedName, artist }) => {
+        const related = await fetchDeezerRelatedArtists(artist.id, 10);
         return { seedName, related };
       })
     ),
@@ -2527,10 +2539,28 @@ export async function generateRecommendations(
     if (similarArtists.length >= 12) break;
   }
 
-  // 3. Traer los mejores discos de los primeros 5 artistas similares (para la sección "Porque te encantaron tus ≥4★")
+  // Respaldo para Artistas Similares: si Deezer /related devolvió pocos, completar con artistas destacados de tus géneros favoritos
+  if (similarArtists.length < 8) {
+    for (const { genre, artists } of [...topGenreResults, ...recentGenreResults]) {
+      for (const art of artists) {
+        const nk = norm(art.name);
+        if (!nk || seedArtistNormSet.has(nk) || seenRelatedNorm.has(nk)) continue;
+        seenRelatedNorm.add(nk);
+        similarArtists.push({
+          ...art,
+          reason: `Afín a tu gusto por ${genre}`,
+          seedArtist: genre,
+        });
+        if (similarArtists.length >= 12) break;
+      }
+      if (similarArtists.length >= 12) break;
+    }
+  }
+
+  // 3. Traer los mejores discos de los primeros 6 artistas similares (para la sección "Porque te encantaron tus ≥4★")
   const relatedAlbumsList = await Promise.all(
-    similarArtists.slice(0, 5).map(async (relArt) => {
-      const albums = await fetchDeezerTopAlbumsForArtist(relArt.id, relArt.name, 4);
+    similarArtists.slice(0, 6).map(async (relArt) => {
+      const albums = await fetchDeezerTopAlbumsForArtist(relArt.id, relArt.name, 5);
       return { relArt, albums };
     })
   );
@@ -2538,6 +2568,8 @@ export async function generateRecommendations(
   // A) Sección: Hábitos recientes (artistas recientes + géneros recientes)
   const habits: RecommendedAlbum[] = [];
   const recentSet = new Set(recentArtistSeeds.map((a) => norm(a)));
+  const favSet = new Set(fallbackFavSeeds.map((a) => norm(a)));
+
   for (const { seedName, albums } of seedAlbumsList) {
     if (!recentSet.has(norm(seedName))) continue;
     let added = 0;
@@ -2572,7 +2604,7 @@ export async function generateRecommendations(
   // B) Sección: Porque te encantaron tus discos ≥ 4★ (discos pendientes de tus favoritos + artistas similares)
   const favorites: RecommendedAlbum[] = [];
   for (const { seedName, albums } of seedAlbumsList) {
-    if (recentSet.has(norm(seedName))) continue;
+    if (!favSet.has(norm(seedName))) continue;
     let added = 0;
     for (const a of albums) {
       if (!claim(a)) continue;
@@ -2583,7 +2615,7 @@ export async function generateRecommendations(
         category: 'favorites',
       });
       added += 1;
-      if (added >= 2) break;
+      if (added >= 3) break;
     }
   }
   for (const { relArt, albums } of relatedAlbumsList) {
@@ -2592,7 +2624,7 @@ export async function generateRecommendations(
       if (!claim(a)) continue;
       favorites.push({
         ...a,
-        reason: `Similar a ${relArt.seedArtist}`,
+        reason: relArt.reason,
         seed: relArt.seedArtist,
         category: 'favorites',
       });
@@ -2616,6 +2648,24 @@ export async function generateRecommendations(
       });
       added += 1;
       if (added >= 4) break;
+    }
+  }
+
+  // Si "Porque te encantaron tus ≥ 4★" quedó corto, complementar con joyas afines de tus géneros top
+  if (favorites.length < 4 && topGenreResults.length > 0) {
+    for (const { genre, items } of topGenreResults) {
+      for (const a of items) {
+        if (!claim(a)) continue;
+        favorites.push({
+          ...a,
+          genres: a.genres?.length ? a.genres : [genre],
+          reason: `Afín a tus discos ≥ 4★ de ${genre}`,
+          seed: genre,
+          category: 'favorites',
+        });
+        if (favorites.length >= 6) break;
+      }
+      if (favorites.length >= 6) break;
     }
   }
 

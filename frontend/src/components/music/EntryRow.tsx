@@ -40,7 +40,11 @@ export default function EntryRow({
 
   const isSpoiler = Boolean(entry.tags?.some((t) => normalizeTag(t) === 'spoiler'));
   const visibleTags = Array.from(
-    new Set((entry.tags || []).map(normalizeTag).filter((t) => t && t !== 'spoiler'))
+    new Set(
+      (entry.tags || [])
+        .map(normalizeTag)
+        .filter((t) => t && t !== 'spoiler' && t !== '__no_diary')
+    )
   );
   const tagOwner = username || (typeof entry.user === 'string' && user && entry.user === user._id ? user.username : user?.username || '');
 

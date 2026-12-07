@@ -44,6 +44,7 @@ export default function AlbumDetail() {
   const [error, setError] = useState('');
   const [wlBusy, setWlBusy] = useState(false);
   const [listenedBusy, setListenedBusy] = useState(false);
+  const [likedBusy, setLikedBusy] = useState(false);
 
   const [sortBy, setSortBy] = useState<ReviewSort>('recent');
   const [filterBy, setFilterBy] = useState<ReviewFilter>('all');
@@ -90,7 +91,7 @@ export default function AlbumDetail() {
       .catch(() => setReviews([]));
     if (user) {
       api
-        .getAlbumMe(mbid)
+        .getAlbumMe(mbid, album?.artist, album?.title)
         .then(setMe)
         .catch(() => setMe(null));
     }
@@ -98,7 +99,7 @@ export default function AlbumDetail() {
       .getAlbum(mbid)
       .then(setAlbum)
       .catch(() => undefined);
-  }, [mbid, user]);
+  }, [mbid, user, album?.artist, album?.title]);
 
   useEffect(() => {
     loadMine();
@@ -129,9 +130,15 @@ export default function AlbumDetail() {
         await api.createEntry({
           mbid: album.mbid,
           rating: null,
-          listenedAt: new Date().toISOString(),
+          collectionOnly: true,
+          fallbackMeta: {
+            title: album.title,
+            artist: album.artist,
+            coverImage: album.coverImage,
+            releaseDate: album.releaseDate,
+          },
         });
-        notifyChange(`«${album.title}» marcado como escuchado`);
+        notifyChange(`«${album.title}» añadido a tu colección como escuchado`);
         loadMine();
       } else {
         const simpleOnly = existing.every((e) => e.rating == null && !e.review?.trim());
@@ -150,6 +157,42 @@ export default function AlbumDetail() {
       alert(api.errorMessage(err));
     } finally {
       setListenedBusy(false);
+    }
+  };
+
+  const isAlbumLiked = Boolean(me?.entries?.some((e) => e.liked));
+
+  const toggleAlbumLike = async () => {
+    if (!user) return navigate('/login');
+    if (!album || likedBusy) return;
+    const nextLiked = !isAlbumLiked;
+    setLikedBusy(true);
+    // Actualización optimista inmediata
+    setMe((prev) =>
+      prev
+        ? {
+            ...prev,
+            entries:
+              prev.entries.length > 0
+                ? prev.entries.map((e, idx) => (idx === 0 ? { ...e, liked: nextLiked } : e))
+                : prev.entries,
+          }
+        : prev
+    );
+    try {
+      await api.toggleAlbumLike(album.mbid, nextLiked, {
+        title: album.title,
+        artist: album.artist,
+        coverImage: album.coverImage,
+        releaseDate: album.releaseDate,
+      });
+      notifyChange(nextLiked ? `♥ Te gusta «${album.title}»` : `Like quitado de «${album.title}»`);
+      loadMine();
+    } catch (err) {
+      alert(api.errorMessage(err));
+      loadMine();
+    } finally {
+      setLikedBusy(false);
     }
   };
 
@@ -328,7 +371,7 @@ export default function AlbumDetail() {
                     : navigate('/login')
                 }
               >
-                ＋ Valorar / Diario
+                ＋ Añadir al diario
               </Button>
               <Button
                 id="album-listened-btn"
@@ -340,18 +383,39 @@ export default function AlbumDetail() {
                     ? me.entries.every((e) => e.rating == null && !e.review?.trim())
                       ? 'Pulsa para quitar de escuchados'
                       : 'Ya escuchado (pulsa para editar tu entrada)'
-                    : 'Marcar como escuchado sin poner nota ni reseña'
+                    : 'Añadir a tu colección como escuchado sin nota ni entrada en diario'
                 }
               >
-                {me && me.entries.length > 0 ? '✓ Escuchado' : '✓ Marcar escuchado'}
+                {me && me.entries.length > 0 ? '✓ Escuchado' : '✓ Escuchado'}
+              </Button>
+              <Button
+                id="album-like-btn"
+                variant={isAlbumLiked ? 'subtle' : 'ghost'}
+                className={isAlbumLiked ? 'btn--liked' : undefined}
+                loading={likedBusy}
+                onClick={toggleAlbumLike}
+                title={isAlbumLiked ? 'Quitar me gusta' : 'Dar me gusta a este álbum'}
+              >
+                {isAlbumLiked ? '♥ Me gusta' : '♡ Me gusta'}
               </Button>
               <Button
                 id="album-watchlist-btn"
                 variant={me?.wantToListen ? 'subtle' : 'ghost'}
                 loading={wlBusy}
                 onClick={toggleWatchlist}
+                title={
+                  me?.wantToListen
+                    ? 'Quitar de Por escuchar (tu valoración y diario no se borran)'
+                    : me && me.entries.length > 0
+                      ? 'Añadir a Por escuchar para volver a escucharlo sin perder tu nota'
+                      : 'Guardar en Por escuchar'
+                }
               >
-                {me?.wantToListen ? '✓ En Por escuchar' : '⏱ Por escuchar'}
+                {me?.wantToListen
+                  ? '✓ En Por escuchar'
+                  : me && me.entries.length > 0
+                    ? '⏱ Escuchar de nuevo'
+                    : '⏱ Por escuchar'}
               </Button>
               {me?.wantToListen && (
                 <select
