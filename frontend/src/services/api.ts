@@ -775,7 +775,15 @@ function normExactTitle(title: string): string {
     .replace(/[^a-z0-9]/g, '');
 }
 
-async function enrichDiscographyWithRatings(
+function chunkArray<T>(arr: T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < arr.length; i += size) {
+    out.push(arr.slice(i, i + size));
+  }
+  return out;
+}
+
+export async function enrichDiscographyWithRatings(
   list: SearchResult[],
   artistName: string
 ): Promise<SearchResult[]> {
@@ -784,17 +792,31 @@ async function enrichDiscographyWithRatings(
   // Enriquecer con nota media comunitaria, nota general cacheada, géneros y escuchas/nota personal
   try {
     const resolvedArtist = artistName || list[0]?.artist || '';
-    const mbids = list.map((a) => a.mbid);
+    const uniqueMbids = Array.from(new Set(list.map((a) => a.mbid).filter(Boolean)));
+    const mbidChunks = chunkArray(uniqueMbids, 40);
 
-    const [byMbidRes, byArtistRes, authRes] = await Promise.all([
-      supabase.from('albums').select('*').in('mbid', mbids),
+    const [mbidChunkResults, byArtistRes, authRes] = await Promise.all([
+      Promise.all(
+        mbidChunks.map((chunk) =>
+          supabase
+            .from('albums')
+            .select('id, mbid, title, artist, genres, average_rating, rating_count, external_rating, external_rating_count, external_rating_source')
+            .in('mbid', chunk)
+            .then((r) => r.data || [], () => [] as any[])
+        )
+      ),
       resolvedArtist
-        ? supabase.from('albums').select('*').ilike('artist', resolvedArtist).limit(200)
-        : Promise.resolve({ data: [] as any[] }),
+        ? supabase
+            .from('albums')
+            .select('id, mbid, title, artist, genres, average_rating, rating_count, external_rating, external_rating_count, external_rating_source')
+            .ilike('artist', `%${resolvedArtist}%`)
+            .limit(300)
+            .then((r) => r.data || [], () => [] as any[])
+        : Promise.resolve([] as any[]),
       supabase.auth.getUser(),
     ]);
 
-    const albumRows = [...(byMbidRes.data || []), ...(byArtistRes.data || [])];
+    const albumRows = [...mbidChunkResults.flat(), ...byArtistRes];
     type StatEntry = {
       id: string;
       avg: number;
@@ -807,9 +829,12 @@ async function enrichDiscographyWithRatings(
     const statsByMbid = new Map<string, StatEntry>();
     const statsByExactTitle = new Map<string, StatEntry>();
     const statsByBaseTitle = new Map<string, StatEntry>();
+    const rowById = new Map<string, any>();
     const albumIds: string[] = [];
 
     for (const row of albumRows) {
+      if (!row?.id) continue;
+      rowById.set(row.id, row);
       const avg = Number(row.average_rating) || 0;
       const count = Number(row.rating_count) || 0;
       const extAvg = row.external_rating != null ? Number(row.external_rating) : undefined;
@@ -835,20 +860,23 @@ async function enrichDiscographyWithRatings(
     const myByMbid = new Map<string, number | null>();
     const myByExactTitle = new Map<string, number | null>();
     const myByBaseTitle = new Map<string, number | null>();
-    const rowById = new Map<string, any>();
-    for (const row of albumRows) {
-      if (row.id) rowById.set(row.id, row);
-    }
 
     const userId = authRes?.data?.user?.id;
     if (userId && albumIds.length > 0) {
       const uniqueIds = Array.from(new Set(albumIds));
-      const { data: myLogs } = await supabase
-        .from('log_entries')
-        .select('album_id, rating')
-        .eq('user_id', userId)
-        .in('album_id', uniqueIds)
-        .order('listened_at', { ascending: false });
+      const idChunks = chunkArray(uniqueIds, 50);
+      const logChunks = await Promise.all(
+        idChunks.map((chunk) =>
+          supabase
+            .from('log_entries')
+            .select('album_id, rating')
+            .eq('user_id', userId)
+            .in('album_id', chunk)
+            .order('listened_at', { ascending: false })
+            .then((r) => r.data || [], () => [] as any[])
+        )
+      );
+      const myLogs = logChunks.flat();
 
       const mergeMy = (map: Map<string, number | null>, key: string, rating: number | null) => {
         if (!key) return;
@@ -858,7 +886,7 @@ async function enrichDiscographyWithRatings(
         }
       };
 
-      for (const l of myLogs || []) {
+      for (const l of myLogs) {
         const rating = l.rating != null ? Number(l.rating) : null;
         mergeMy(myByAlbumId, l.album_id, rating);
         const row = rowById.get(l.album_id);
@@ -895,7 +923,7 @@ async function enrichDiscographyWithRatings(
               ? myByAlbumId.get(stat.id) ?? null
               : null;
 
-      if (!stat && !listenedByMe) return item;
+      if (!stat && !listenedByMe) return { ...item, myRating: null, listenedByMe: false };
       const mergedGenres =
         stat?.genres && stat.genres.length > (item.genres?.length || 0)
           ? stat.genres.slice(0, 3)

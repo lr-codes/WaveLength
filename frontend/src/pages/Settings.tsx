@@ -532,7 +532,7 @@ export default function Settings() {
                     <tr key={i}>
                       <td>{p.artist}</td>
                       <td>{p.title}</td>
-                      <td>{p.rating ?? '–'}</td>
+                      <td>{p.rating != null ? p.rating : p.wantOnly ? '–' : 'Sin nota'}</td>
                       <td>{p.tags && p.tags.length > 0 ? p.tags.map((t) => `#${t}`).join(' ') : '–'}</td>
                       <td>
                         {!p.mbid ? (
@@ -541,6 +541,8 @@ export default function Settings() {
                           <span className="ok">✓ Por escuchar</span>
                         ) : p.tagsMergeOnly ? (
                           <span className="ok">✓ Fusionar tags</span>
+                        ) : p.rating == null ? (
+                          <span className="ok">✓ Escuchado</span>
                         ) : (
                           <span className="ok">✓ Encontrado</span>
                         )}

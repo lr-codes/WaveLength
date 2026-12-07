@@ -32,11 +32,14 @@ const truthy = (v: unknown) => /^(true|1|yes|y|si|sí)$/i.test(String(v ?? '').t
 
 function toRating(raw: unknown, divide = 1): number | null {
   const str = String(raw ?? '').trim().replace(',', '.');
-  const n = parseFloat(str);
-  if (!Number.isFinite(n) || n <= 0) return null;
+  if (!str || !/^\d+(\.\d+)?$/.test(str)) return null;
+  const n = Number(str);
+  const maxAllowed = divide === 2 ? 10 : 5;
+  if (!Number.isFinite(n) || n <= 0 || n > maxAllowed) return null;
   const scaled = n / divide;
   const rounded = Math.round(scaled * 2) / 2;
-  return Math.min(5, Math.max(0.5, rounded));
+  if (rounded < 0.5 || rounded > 5) return null;
+  return rounded;
 }
 
 function toDateIso(raw: unknown): string | undefined {
@@ -250,7 +253,15 @@ async function buildPlan(
   const format: 'wavelength' | 'rym' = isRym ? 'rym' : 'wavelength';
 
   const rymMaxRating = isRym
-    ? Math.max(0, ...records.map((r) => parseFloat(pick(r, 'Rating').replace(',', '.')) || 0))
+    ? Math.max(
+        0,
+        ...records.map((r) => {
+          const s = pick(r, 'Rating').replace(',', '.');
+          if (!/^\d+(\.\d+)?$/.test(s)) return 0;
+          const v = Number(s);
+          return Number.isFinite(v) && v > 0 && v <= 10 ? v : 0;
+        })
+      )
     : 5;
   const rymDivide = isRym && rymMaxRating > 5 ? 2 : 1;
 

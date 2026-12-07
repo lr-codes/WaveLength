@@ -119,12 +119,27 @@ export default function ArtistProfile() {
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, name, version]);
+  }, [id, name]);
+
+  // Al marcar como escuchado o valorar desde el perfil del artista, re-enriquecer al instante sin recargar toda la discografía
+  useEffect(() => {
+    if (version === 0 || !albums || !albums.length) return;
+    let alive = true;
+    api
+      .enrichDiscographyWithRatings(albums, artist?.name || '')
+      .then((updated) => {
+        if (alive) setAlbums(updated);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [version]);
 
   const summary = useMemo(() => {
     const list = albums || [];
     let studioCount = 0;
-    let studioListened = 0;
     let epCount = 0;
     let singleCount = 0;
     let liveCount = 0;
@@ -133,6 +148,27 @@ export default function ArtistProfile() {
     let myCount = 0;
     const genreCounts = new Map<string, number>();
 
+    const normBase = (t: string) =>
+      t
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/\(.*?\)|\[.*?\]/g, '')
+        .replace(/[^a-z0-9]/g, '');
+
+    // Si el usuario escuchó una edición Deluxe/Remaster de un álbum/EP, contar también su obra base como escuchada
+    const listenedBaseKeys = new Set<string>();
+    for (const a of list) {
+      const listened = Boolean(a.listenedByMe || a.myRating != null);
+      if (listened) {
+        const bk = normBase(a.title);
+        if (bk) listenedBaseKeys.add(bk);
+      }
+    }
+
+    let mainCount = 0;
+    let mainListened = 0;
+
     for (const a of list) {
       const cat = classifyDiscographyRelease(a);
       const listened = Boolean(a.listenedByMe || a.myRating != null);
@@ -140,9 +176,12 @@ export default function ArtistProfile() {
 
       if (cat === 'albums') {
         studioCount += 1;
-        if (listened) studioListened += 1;
+        mainCount += 1;
+        if (listened || listenedBaseKeys.has(normBase(a.title))) mainListened += 1;
       } else if (cat === 'eps') {
         epCount += 1;
+        mainCount += 1;
+        if (listened || listenedBaseKeys.has(normBase(a.title))) mainListened += 1;
       } else if (cat === 'singles') {
         singleCount += 1;
       } else if (cat === 'live') {
@@ -167,13 +206,20 @@ export default function ArtistProfile() {
             .slice(0, 5)
             .map(([g]) => g);
 
-    const progressTotal = studioCount > 0 ? studioCount : list.length;
-    const progressDone = studioCount > 0 ? studioListened : totalListened;
+    const progressTotal = mainCount > 0 ? mainCount : list.length;
+    const progressDone = mainCount > 0 ? mainListened : totalListened;
     const progressPct = progressTotal > 0 ? Math.round((progressDone / progressTotal) * 100) : 0;
+    const progressLabel =
+      mainCount === 0
+        ? `Has escuchado ${progressDone} de ${progressTotal} lanzamientos`
+        : epCount > 0 && studioCount > 0
+          ? `Has escuchado ${progressDone} de ${progressTotal} álbumes y EPs`
+          : epCount > 0
+            ? `Has escuchado ${progressDone} de ${progressTotal} ${progressTotal === 1 ? 'EP' : 'EPs'}`
+            : `Has escuchado ${progressDone} de ${progressTotal} ${progressTotal === 1 ? 'álbum de estudio' : 'álbumes de estudio'}`;
 
     return {
       studioCount,
-      studioListened,
       epCount,
       singleCount,
       liveCount,
@@ -181,7 +227,7 @@ export default function ArtistProfile() {
       progressTotal,
       progressDone,
       progressPct,
-      progressIsStudio: studioCount > 0,
+      progressLabel,
       heroGenres,
       myAvg: myCount > 0 ? mySum / myCount : null,
       myCount,
@@ -266,11 +312,7 @@ export default function ArtistProfile() {
             {user && albums !== null && summary.progressTotal > 0 && (
               <div className="artist-progress" aria-label="Progreso de escucha del artista">
                 <div className="artist-progress__head">
-                  <span className="artist-progress__label">
-                    {summary.progressIsStudio
-                      ? `Has escuchado ${summary.progressDone} de ${summary.progressTotal} ${summary.progressTotal === 1 ? 'álbum de estudio' : 'álbumes de estudio'}`
-                      : `Has escuchado ${summary.progressDone} de ${summary.progressTotal} lanzamientos`}
-                  </span>
+                  <span className="artist-progress__label">{summary.progressLabel}</span>
                   <strong className="artist-progress__pct">{summary.progressPct}%</strong>
                 </div>
                 <div

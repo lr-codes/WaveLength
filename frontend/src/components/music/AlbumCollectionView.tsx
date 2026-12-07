@@ -521,6 +521,7 @@ export default function AlbumCollectionView({
                   releaseDate={e.album.releaseDate}
                   rating={e.rating}
                   badge={badge}
+                  listened={e.rating == null}
                 />
               );
             })}
