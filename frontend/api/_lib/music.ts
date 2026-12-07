@@ -1,13 +1,30 @@
 import { HttpError } from './http.js';
 
+export type ReleaseEditionType =
+  | 'standard'
+  | 'deluxe'
+  | 'remaster'
+  | 'live'
+  | 'compilation'
+  | 'remix'
+  | 'soundtrack';
+
 export interface MusicSearchResult {
   mbid: string;
   title: string;
   artist: string;
   releaseDate?: string;
+  originalReleaseDate?: string;
   primaryType?: string;
+  secondaryTypes?: string[];
+  editionType?: ReleaseEditionType;
+  editionLabel?: string;
+  genres?: string[];
   coverImage: string;
   fans?: number;
+  externalRating?: number;
+  externalRatingCount?: number;
+  externalRatingSource?: string;
 }
 
 export interface ArtistSearchResult {
@@ -16,6 +33,7 @@ export interface ArtistSearchResult {
   image: string;
   fans?: number;
   genre?: string;
+  genres?: string[];
 }
 
 export interface AlbumRecordInput {
@@ -83,6 +101,175 @@ export function dedupeResults(items: MusicSearchResult[]): MusicSearchResult[] {
     byKey.set(key, copy);
     out.push(copy);
   }
+  return out;
+}
+
+const LIVE_TITLE_RE =
+  /(\(|\[|[-–—:]\s*)[^)\]]*\b(live|en\s+directo|en\s+vivo|ao\s+vivo|unplugged|in\s+concert|bbc\s+sessions?|peel\s+sessions?)\b|\b(live\s+(at|in|from|on|album|sessions?|recording|concert)\b|mtv\s+unplugged|en\s+directo\s+(en|desde)|in\s+concert\b)/i;
+
+const SOUNDTRACK_TITLE_RE =
+  /\b(original\s+(motion\s+picture\s+)?(soundtrack|score)|motion\s+picture\s+soundtrack|music\s+from\s+the\s+(motion\s+picture|film|series)|banda\s+sonora|\bost\b|\bbso\b)\b/i;
+
+const COMPILATION_TITLE_RE =
+  /\b(greatest\s+hits|best\s+of|the\s+very\s+best|essential\s+collection|complete\s+singles|singles\s+collection|ultimate\s+collection|gold\s+collection|lo\s+mejor\s+de|grandes\s+[eé]xitos|recopilatorio|anthology|box\s+set|complete\s+recordings|complete\s+studio\s+albums)\b/i;
+
+const REMIX_TITLE_RE =
+  /(\(|\[|[-–—:]\s*)[^)\]]*\b(remix(es|ed)?|reimagined|instrumental(s)?|karaoke|sped\s+up|slowed|club\s+mix|dub\s+version)\b|\b(the\s+remixes|remix\s+album)\b/i;
+
+const DELUXE_TITLE_RE =
+  /\b(super\s+deluxe|deluxe(\s+(edition|version))?|expanded(\s+(edition|version))?|special\s+edition|collector'?s\s+edition|bonus\s+track(s)?(\s+(edition|version))?|extended(\s+(edition|version))?|complete\s+edition|ultimate\s+edition|platinum\s+edition|tour\s+edition|legacy\s+edition|definitive\s+edition|director'?s\s+cut|\d+(st|nd|rd|th)\s+anniversary|anniversary(\s+(edition|version))?|\b(19|20)\d{2}\s+mix\b|atmos\s+mix|stereo\s+mix|mono\s+mix|reissue|rarities|outtakes)\b/i;
+
+const REMASTER_TITLE_RE =
+  /\b(remaster(ed)?(\s+(edition|version))?|\b(19|20)\d{2}\s+remaster(ed)?)\b/i;
+
+function stripEditionForBaseKey(title: string): string {
+  const cleaned = title
+    .replace(/\(.*?\)|\[.*?\]/g, '')
+    .replace(
+      /\s*[-–—:]\s*(super\s+deluxe|deluxe|remaster(ed)?|anniversary|expanded|extended|special|bonus|collector'?s|complete|ultimate|legacy|definitive|live|en\s+directo|en\s+vivo|unplugged|remix(es|ed)?|instrumental(s)?|ep|single|reissue).*$/i,
+      ''
+    );
+  return norm(cleaned);
+}
+
+function normalizeEditionQualifier(title: string): string {
+  const parts: string[] = [];
+  const parens = title.match(/\(([^)]+)\)|\[([^\]]+)\]/g);
+  if (parens) {
+    for (const p of parens) {
+      const k = p
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/\b(explicit|clean|version|edition|album|digital)\b/g, '')
+        .replace(/[^a-z0-9]/g, '');
+      if (k) parts.push(k);
+    }
+  }
+  const dashMatch = title.match(/\s[-–—:]\s*(.+)$/);
+  if (dashMatch?.[1]) {
+    const k = dashMatch[1]
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/\b(explicit|clean|version|edition|album|digital)\b/g, '')
+      .replace(/[^a-z0-9]/g, '');
+    if (k) parts.push(k);
+  }
+  return parts.join('|') || 'variant';
+}
+
+export function detectEditionInfo(
+  title: string,
+  primaryType?: string,
+  secondaryTypes?: string[]
+): { editionType: ReleaseEditionType; editionLabel?: string; editionKey: string } {
+  const sec = (secondaryTypes || []).map((s) => s.toLowerCase());
+  const pType = String(primaryType || 'Album').toLowerCase();
+
+  if (sec.includes('live') || LIVE_TITLE_RE.test(title)) {
+    return {
+      editionType: 'live',
+      editionLabel: 'En directo',
+      editionKey: `live|${normalizeEditionQualifier(title)}`,
+    };
+  }
+  if (sec.includes('soundtrack') || SOUNDTRACK_TITLE_RE.test(title)) {
+    return {
+      editionType: 'soundtrack',
+      editionLabel: 'BSO',
+      editionKey: `soundtrack|${normalizeEditionQualifier(title)}`,
+    };
+  }
+  if (sec.includes('compilation') || pType === 'compilation' || COMPILATION_TITLE_RE.test(title)) {
+    return {
+      editionType: 'compilation',
+      editionLabel: 'Recopilatorio',
+      editionKey: `compilation|${normalizeEditionQualifier(title)}`,
+    };
+  }
+  if (sec.includes('remix') || REMIX_TITLE_RE.test(title)) {
+    return {
+      editionType: 'remix',
+      editionLabel: /instrumental/i.test(title) ? 'Instrumental' : 'Remix',
+      editionKey: `remix|${normalizeEditionQualifier(title)}`,
+    };
+  }
+  if (DELUXE_TITLE_RE.test(title)) {
+    let label = 'Deluxe';
+    if (/super\s+deluxe/i.test(title)) label = 'Super Deluxe';
+    else if (/anniversary/i.test(title)) label = 'Aniversario';
+    else if (/expanded|extended/i.test(title)) label = 'Expanded';
+    else if (/\b(19|20)\d{2}\s+mix\b|atmos\s+mix|stereo\s+mix|mono\s+mix/i.test(title)) label = 'Mix';
+    else if (/bonus\s+track/i.test(title)) label = 'Bonus Tracks';
+    else if (/collector'?s|special|legacy|definitive|complete|ultimate|platinum|tour|director'?s/i.test(title)) {
+      label = 'Ed. Especial';
+    }
+    return {
+      editionType: 'deluxe',
+      editionLabel: label,
+      editionKey: `deluxe|${normalizeEditionQualifier(title)}`,
+    };
+  }
+  if (REMASTER_TITLE_RE.test(title)) {
+    return {
+      editionType: 'remaster',
+      editionLabel: 'Remaster',
+      editionKey: `remaster|${normalizeEditionQualifier(title)}`,
+    };
+  }
+  return { editionType: 'standard', editionKey: 'standard' };
+}
+
+function isEarlierIsoDate(candidate?: string | null, current?: string | null): boolean {
+  if (!candidate || !/^\d{4}/.test(candidate)) return false;
+  if (!current || !/^\d{4}/.test(current)) return true;
+  const cYear = parseInt(candidate.slice(0, 4), 10);
+  const curYear = parseInt(current.slice(0, 4), 10);
+  if (!Number.isFinite(cYear) || cYear < 1900) return false;
+  if (!Number.isFinite(curYear)) return true;
+  if (cYear !== curYear) return cYear < curYear;
+  return candidate.length >= current.length && candidate < current;
+}
+
+/**
+ * Deduplica lanzamientos dentro de la discografía de un artista preservando la coexistencia
+ * entre el álbum original y sus ediciones Deluxe / Remaster / Aniversario / Directo.
+ */
+export function dedupeArtistDiscography(items: MusicSearchResult[]): MusicSearchResult[] {
+  const byKey = new Map<string, MusicSearchResult>();
+  const out: MusicSearchResult[] = [];
+
+  for (const item of items) {
+    if (!item.mbid || !item.title || !item.artist) continue;
+    const info = detectEditionInfo(item.title, item.primaryType, item.secondaryTypes);
+    const baseKey = stripEditionForBaseKey(item.title) || norm(item.title);
+    const typeKey = String(item.primaryType || 'Album').toLowerCase();
+    const dedupeKey = `${baseKey}|${typeKey}|${info.editionKey}`;
+
+    const existing = byKey.get(dedupeKey);
+    if (existing) {
+      if (typeof item.fans === 'number' && item.fans > (existing.fans || 0)) {
+        existing.fans = item.fans;
+      }
+      if (isEarlierIsoDate(item.releaseDate, existing.releaseDate)) {
+        existing.releaseDate = item.releaseDate;
+      }
+      if (!existing.coverImage && item.coverImage) {
+        existing.coverImage = item.coverImage;
+      }
+      continue;
+    }
+
+    const enriched: MusicSearchResult = {
+      ...item,
+      editionType: item.editionType || info.editionType,
+      editionLabel: item.editionLabel || info.editionLabel,
+    };
+    byKey.set(dedupeKey, enriched);
+    out.push(enriched);
+  }
+
   return out;
 }
 
@@ -177,6 +364,20 @@ export async function fetchArtistAlbums(artistId: string, artistName = ''): Prom
         fetchJson(`https://api.deezer.com/artist/${encodeURIComponent(id)}/albums?limit=100`),
       ]);
       const resolvedName = artistName || artInfo?.name || 'Artista';
+      const rawItems: any[] = [...(data.data || [])];
+
+      // Si el artista tiene más de 100 lanzamientos en Deezer (ej. The Beatles, Bowie, Pink Floyd), pedir una segunda página
+      if (data.next && rawItems.length >= 100) {
+        const page2 = await fetchJson(
+          `https://api.deezer.com/artist/${encodeURIComponent(id)}/albums?limit=100&index=100`,
+          {},
+          4000
+        ).catch(() => null);
+        if (Array.isArray(page2?.data)) {
+          rawItems.push(...page2.data);
+        }
+      }
+
       const typeRank = (t?: string) => {
         const clean = String(t || '').toLowerCase();
         if (clean === 'album') return 0;
@@ -184,7 +385,7 @@ export async function fetchArtistAlbums(artistId: string, artistName = ''): Prom
         if (clean === 'single') return 2;
         return 3;
       };
-      const raw = (data.data || []).filter((a: any) => a.id && a.title);
+      const raw = rawItems.filter((a: any) => a.id && a.title);
       // Orden cronológico ascendente por defecto (primeros lanzamientos primero) para conservar fecha original al deduplicar
       raw.sort((a: any, b: any) => {
         const tr = typeRank(a.record_type) - typeRank(b.record_type);
@@ -193,7 +394,7 @@ export async function fetchArtistAlbums(artistId: string, artistName = ''): Prom
         const db = b.release_date ? String(b.release_date) : '9999-99-99';
         return da.localeCompare(db);
       });
-      return dedupeResults(
+      return dedupeArtistDiscography(
         raw.map((item: any) => ({
           mbid: `deezer-${item.id}`,
           title: item.title,
@@ -1422,6 +1623,266 @@ export async function fetchArtistsNewReleases(
   return deduped.slice(0, 30);
 }
 
+interface MbReleaseGroupInfo {
+  id: string;
+  title: string;
+  baseKey: string;
+  firstReleaseDate: string | null;
+  primaryType: string;
+  secondaryTypes: string[];
+  genres: string[];
+  rating: number | null;
+  votes: number;
+}
+
+interface MbArtistData {
+  artistGenres: string[];
+  releaseGroups: MbReleaseGroupInfo[];
+}
+
+async function fetchMusicBrainzArtistData(artistName: string): Promise<MbArtistData | null> {
+  const cleanName = artistName.replace(/[’‘]/g, "'").replace(/"/g, '').trim();
+  if (!cleanName) return null;
+  const targetNorm = norm(cleanName);
+
+  try {
+    const searchData = await fetchMbJsonWithRetry(
+      `${MB_BASE}/artist?query=${encodeURIComponent(`artist:"${cleanName}"`)}&limit=5&fmt=json`,
+      4000
+    );
+    const artists: any[] = searchData?.artists || [];
+    if (!artists.length) return null;
+
+    const bestArtist =
+      artists.find((a) => norm(String(a?.name || '')) === targetNorm) || artists[0];
+    if (!bestArtist?.id) return null;
+
+    const artistGenres = extractMusicBrainzGenres(bestArtist, 6);
+
+    // Respetar rate-limit de MusicBrainz (1 req/s) antes de pedir los release-groups del artista
+    await sleep(1050);
+    let rgData = await fetchMbJsonWithRetry(
+      `${MB_BASE}/release-group?artist=${encodeURIComponent(bestArtist.id)}&inc=genres+tags+ratings&limit=100&fmt=json`,
+      4500
+    );
+    if (!rgData?.['release-groups']) {
+      rgData = await fetchMbJsonWithRetry(
+        `${MB_BASE}/release-group?artist=${encodeURIComponent(bestArtist.id)}&limit=100&fmt=json`,
+        4000
+      );
+    }
+
+    const rgsRaw: any[] = rgData?.['release-groups'] || [];
+    const releaseGroups: MbReleaseGroupInfo[] = rgsRaw
+      .filter((rg) => rg?.id && rg?.title)
+      .map((rg) => {
+        const val = rg?.rating?.value;
+        const votes = Number(rg?.rating?.['votes-count'] || 0);
+        return {
+          id: String(rg.id),
+          title: String(rg.title),
+          baseKey: stripEditionForBaseKey(String(rg.title)) || norm(String(rg.title)),
+          firstReleaseDate: rg['first-release-date'] ? String(rg['first-release-date']).slice(0, 10) : null,
+          primaryType: String(rg['primary-type'] || 'Album'),
+          secondaryTypes: Array.isArray(rg['secondary-types']) ? rg['secondary-types'].map(String) : [],
+          genres: extractMusicBrainzGenres(rg, 4),
+          rating: val != null && votes > 0 ? Math.round(Number(val) * 100) / 100 : null,
+          votes,
+        };
+      });
+
+    return { artistGenres, releaseGroups };
+  } catch {
+    return null;
+  }
+}
+
+function enrichArtistDiscographyWithMb(
+  artistName: string,
+  items: MusicSearchResult[],
+  mbData: MbArtistData | null
+): { results: MusicSearchResult[]; artistGenres: string[] } {
+  const list = items.map((item) => {
+    const info = detectEditionInfo(item.title, item.primaryType, item.secondaryTypes);
+    return {
+      ...item,
+      editionType: item.editionType || info.editionType,
+      editionLabel: item.editionLabel || info.editionLabel,
+    };
+  });
+
+  // Detectar qué álbumes base ya tienen una versión estándar (sin etiquetas Deluxe/Remaster)
+  const hasStandardByBase = new Set<string>();
+  const deluxeByBase = new Map<string, MusicSearchResult>();
+  for (const item of list) {
+    const baseKey = stripEditionForBaseKey(item.title) || norm(item.title);
+    if (!baseKey) continue;
+    if (item.editionType === 'standard') {
+      hasStandardByBase.add(baseKey);
+    } else if (item.editionType === 'deluxe' && !deluxeByBase.has(baseKey)) {
+      deluxeByBase.set(baseKey, item);
+    }
+  }
+
+  // Indexar release-groups de MusicBrainz por baseKey
+  const mbByBase = new Map<string, MbReleaseGroupInfo[]>();
+  if (mbData) {
+    for (const rg of mbData.releaseGroups) {
+      if (!rg.baseKey) continue;
+      const arr = mbByBase.get(rg.baseKey) || [];
+      arr.push(rg);
+      mbByBase.set(rg.baseKey, arr);
+    }
+  }
+
+  const pickBestMbRg = (item: MusicSearchResult, baseKey: string): MbReleaseGroupInfo | null => {
+    const candidates = mbByBase.get(baseKey);
+    if (!candidates?.length) return null;
+    const itemType = String(item.primaryType || 'Album').toLowerCase();
+    const isSpecialSecondary =
+      item.editionType === 'live' ||
+      item.editionType === 'compilation' ||
+      item.editionType === 'soundtrack' ||
+      item.editionType === 'remix';
+
+    const scored = candidates.map((rg) => {
+      let score = 0;
+      const rgType = rg.primaryType.toLowerCase();
+      const rgSecs = rg.secondaryTypes.map((s) => s.toLowerCase());
+      if (rgType === itemType) score += 30;
+      if (!isSpecialSecondary && rgSecs.length === 0) score += 25;
+      if (item.editionType === 'live' && rgSecs.includes('live')) score += 40;
+      if (item.editionType === 'compilation' && rgSecs.includes('compilation')) score += 40;
+      if (item.editionType === 'soundtrack' && rgSecs.includes('soundtrack')) score += 40;
+      if (item.editionType === 'remix' && rgSecs.includes('remix')) score += 40;
+      if (rg.firstReleaseDate) score += 10;
+      if (rg.votes > 0) score += 5;
+      return { rg, score };
+    });
+    scored.sort((a, b) => b.score - a.score);
+    return scored[0]?.rg || null;
+  };
+
+  // Promover a edición canónica de estudio un "(Remastered)" si no existe versión sin remasterizar
+  const promotedRemasterBase = new Set<string>();
+  const enriched: MusicSearchResult[] = list.map((item) => {
+    const baseKey = stripEditionForBaseKey(item.title) || norm(item.title);
+    const mbRg = baseKey ? pickBestMbRg(item, baseKey) : null;
+    const next: MusicSearchResult = { ...item };
+
+    // Aplicar secondaryTypes oficiales de MusicBrainz cuando el título no reveló directo/recopilatorio/BSO/remix
+    if (mbRg && mbRg.secondaryTypes.length > 0 && next.editionType === 'standard') {
+      const secs = mbRg.secondaryTypes.map((s) => s.toLowerCase());
+      next.secondaryTypes = mbRg.secondaryTypes;
+      if (secs.includes('live')) {
+        next.editionType = 'live';
+        next.editionLabel = 'En directo';
+      } else if (secs.includes('soundtrack')) {
+        next.editionType = 'soundtrack';
+        next.editionLabel = 'BSO';
+      } else if (secs.includes('compilation')) {
+        next.editionType = 'compilation';
+        next.editionLabel = 'Recopilatorio';
+      } else if (secs.includes('remix')) {
+        next.editionType = 'remix';
+        next.editionLabel = 'Remix';
+      }
+    }
+
+    // Si en streaming solo existe la versión "(Remastered)" (ej. The Beatles en Deezer), tratar la primera como álbum principal
+    // conservando su fecha de lanzamiento ORIGINAL (no la del remaster de 2009)
+    const isCanonicalStudioRemaster =
+      next.editionType === 'remaster' &&
+      String(next.primaryType || 'Album').toLowerCase() === 'album' &&
+      baseKey &&
+      !hasStandardByBase.has(baseKey) &&
+      !promotedRemasterBase.has(baseKey);
+
+    if (isCanonicalStudioRemaster) {
+      promotedRemasterBase.add(baseKey);
+      next.editionType = 'standard';
+      next.editionLabel = 'Remaster';
+    }
+
+    if (mbRg?.firstReleaseDate) {
+      if (next.editionType === 'standard' || next.editionType === 'live' || next.editionType === 'compilation' || next.editionType === 'soundtrack') {
+        if (isEarlierIsoDate(mbRg.firstReleaseDate, next.releaseDate)) {
+          next.releaseDate = mbRg.firstReleaseDate;
+        }
+      } else if (next.editionType === 'deluxe' || next.editionType === 'remaster') {
+        // Las ediciones Deluxe/Remaster separadas conservan su propia fecha de edición y guardan la original como referencia
+        if (isEarlierIsoDate(mbRg.firstReleaseDate, next.releaseDate)) {
+          next.originalReleaseDate = mbRg.firstReleaseDate;
+        }
+      }
+    }
+
+    if (mbRg?.genres.length) {
+      next.genres = mbRg.genres.slice(0, 3);
+    }
+
+    if (mbRg?.rating != null && mbRg.votes > 0 && next.editionType === 'standard') {
+      next.externalRating = mbRg.rating;
+      next.externalRatingCount = mbRg.votes;
+      next.externalRatingSource = 'MusicBrainz';
+    }
+
+    return next;
+  });
+
+  // Coexistencia garantizada: si Deezer SOLO devolvió una edición Deluxe/Aniversario de un álbum de estudio
+  // (sustituyendo al original), inyectar el álbum original de MusicBrainz con su fecha real de publicación.
+  const coveredStudioBase = new Set<string>([...hasStandardByBase, ...promotedRemasterBase]);
+  if (mbData) {
+    for (const rg of mbData.releaseGroups) {
+      if (rg.primaryType.toLowerCase() !== 'album') continue;
+      if (rg.secondaryTypes.length > 0) continue;
+      if (!rg.baseKey || coveredStudioBase.has(rg.baseKey)) continue;
+
+      const matchingDeluxe = deluxeByBase.get(rg.baseKey);
+      if (!matchingDeluxe) continue;
+
+      coveredStudioBase.add(rg.baseKey);
+      enriched.push({
+        mbid: rg.id,
+        title: rg.title,
+        artist: artistName,
+        releaseDate: rg.firstReleaseDate || undefined,
+        primaryType: 'Album',
+        secondaryTypes: [],
+        editionType: 'standard',
+        genres: rg.genres.slice(0, 3),
+        coverImage: mbCoverUrl(rg.id, 500),
+        fans: matchingDeluxe.fans,
+        externalRating: rg.rating ?? undefined,
+        externalRatingCount: rg.votes || undefined,
+        externalRatingSource: rg.rating != null ? 'MusicBrainz' : undefined,
+      });
+    }
+  }
+
+  // Calcular géneros principales del artista combinando MusicBrainz artista + géneros frecuentes de sus discos
+  const genreCounts = new Map<string, { label: string; score: number }>();
+  for (const g of mbData?.artistGenres || []) {
+    const k = cleanGenreKey(g);
+    if (!k) continue;
+    genreCounts.set(k, { label: g, score: (genreCounts.get(k)?.score || 0) + 5 });
+  }
+  for (const item of enriched) {
+    for (const g of item.genres || []) {
+      const k = cleanGenreKey(g);
+      if (!k) continue;
+      genreCounts.set(k, { label: g, score: (genreCounts.get(k)?.score || 0) + 1 });
+    }
+  }
+  const artistGenres = [...genreCounts.values()]
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 6)
+    .map((x) => x.label);
+
+  return { results: enriched, artistGenres };
+}
+
 export async function fetchArtistProfile(
   artistId = '',
   artistName = ''
@@ -1430,41 +1891,55 @@ export async function fetchArtistProfile(
 
   if (artistId.startsWith('deezer-artist-')) {
     const id = artistId.replace(/^deezer-artist-/, '');
-    const [info, results] = await Promise.all([
+    const [info, rawResults] = await Promise.all([
       fetchJson(`https://api.deezer.com/artist/${encodeURIComponent(id)}`, {}, 4500).catch(() => null),
       fetchArtistAlbums(artistId, artistName),
     ]);
+    const finalName = info?.name || artistName || rawResults[0]?.artist || 'Artista';
+    const mbData = await fetchMusicBrainzArtistData(finalName);
+    const { results, artistGenres } = enrichArtistDiscographyWithMb(finalName, rawResults, mbData);
+
     resolved = info?.id
       ? {
           id: `deezer-artist-${info.id}`,
-          name: info.name || artistName || 'Artista',
+          name: finalName,
           image: info.picture_xl || info.picture_big || info.picture_medium || '',
           fans: typeof info.nb_fan === 'number' ? info.nb_fan : undefined,
+          genres: artistGenres,
+          genre: artistGenres[0],
         }
       : {
           id: artistId,
-          name: artistName || results[0]?.artist || 'Artista',
+          name: finalName,
           image: results[0]?.coverImage || '',
+          genres: artistGenres,
+          genre: artistGenres[0],
         };
     return { artist: resolved, results };
   }
 
   if (artistName.trim()) {
-    resolved = await lookupSingleDeezerArtist(artistName.trim());
+    const [deezerMatch, mbData] = await Promise.all([
+      lookupSingleDeezerArtist(artistName.trim()),
+      fetchMusicBrainzArtistData(artistName.trim()),
+    ]);
+    resolved = deezerMatch;
     if (resolved) {
       const id = resolved.id.replace(/^deezer-artist-/, '');
-      const [info, results] = await Promise.all([
+      const [info, rawResults] = await Promise.all([
         fetchJson(`https://api.deezer.com/artist/${encodeURIComponent(id)}`, {}, 4000).catch(() => null),
         fetchArtistAlbums(resolved.id, resolved.name),
       ]);
-      if (info?.id) {
-        resolved = {
-          id: `deezer-artist-${info.id}`,
-          name: info.name || resolved.name,
-          image: info.picture_xl || info.picture_big || resolved.image,
-          fans: typeof info.nb_fan === 'number' ? info.nb_fan : resolved.fans,
-        };
-      }
+      const finalName = info?.name || resolved.name;
+      const { results, artistGenres } = enrichArtistDiscographyWithMb(finalName, rawResults, mbData);
+      resolved = {
+        id: info?.id ? `deezer-artist-${info.id}` : resolved.id,
+        name: finalName,
+        image: info?.picture_xl || info?.picture_big || resolved.image,
+        fans: typeof info?.nb_fan === 'number' ? info.nb_fan : resolved.fans,
+        genres: artistGenres,
+        genre: artistGenres[0],
+      };
       return { artist: resolved, results };
     }
 
@@ -1474,17 +1949,20 @@ export async function fetchArtistProfile(
       searchMusicBrainz(`artist:"${artistName.trim().replace(/"/g, '')}"`, 0, 25),
     ]);
     const cleanTarget = norm(artistName);
-    const filtered = dedupeResults([...it, ...mb]).filter((a) => {
+    const filtered = dedupeArtistDiscography([...it, ...mb]).filter((a) => {
       const n = norm(a.artist);
       return n === cleanTarget || n.includes(cleanTarget) || cleanTarget.includes(n);
     });
+    const { results, artistGenres } = enrichArtistDiscographyWithMb(artistName.trim(), filtered, mbData);
     return {
       artist: {
         id: `name-${cleanTarget || 'artist'}`,
         name: artistName.trim(),
-        image: filtered[0]?.coverImage || '',
+        image: results[0]?.coverImage || '',
+        genres: artistGenres,
+        genre: artistGenres[0],
       },
-      results: filtered,
+      results,
     };
   }
 
@@ -1644,6 +2122,8 @@ export interface MusicBrainzMetaResult {
   count: number;
   source: 'MusicBrainz' | null;
   genres: string[];
+  firstReleaseDate?: string | null;
+  secondaryTypes?: string[];
 }
 
 export async function fetchMusicBrainzMetadata(
@@ -1710,6 +2190,12 @@ export async function fetchMusicBrainzMetadata(
     let bestGenres: string[] = extractMusicBrainzGenres(best, 6);
     let bestRating: number | null = null;
     let bestCount = 0;
+    let firstReleaseDate: string | null = best['first-release-date']
+      ? String(best['first-release-date']).slice(0, 10)
+      : null;
+    let secondaryTypes: string[] = Array.isArray(best['secondary-types'])
+      ? best['secondary-types'].map(String)
+      : [];
 
     // Respetar el rate limit de 1 req/s de MusicBrainz antes de pedir ratings + géneros oficiales
     await sleep(1050);
@@ -1727,14 +2213,22 @@ export async function fetchMusicBrainzMetadata(
         bestRating = Math.round(Number(val) * 100) / 100;
         bestCount = count;
       }
+      if (details['first-release-date']) {
+        firstReleaseDate = String(details['first-release-date']).slice(0, 10);
+      }
+      if (Array.isArray(details['secondary-types']) && details['secondary-types'].length > 0) {
+        secondaryTypes = details['secondary-types'].map(String);
+      }
     }
 
-    if (bestRating == null && bestGenres.length === 0) return null;
+    if (bestRating == null && bestGenres.length === 0 && !firstReleaseDate) return null;
     return {
       rating: bestRating,
       count: bestCount,
       source: bestRating != null ? 'MusicBrainz' : null,
       genres: bestGenres,
+      firstReleaseDate,
+      secondaryTypes,
     };
   } catch {
     return null;
@@ -1810,35 +2304,41 @@ export async function fetchMusicBrainzAlbumDetails(mbid: string): Promise<AlbumR
   };
 }
 
+function applyMusicBrainzMetaToAlbum(album: AlbumRecordInput, meta: MusicBrainzMetaResult) {
+  if (meta.genres.length > 0) {
+    album.genres = mergeAlbumGenres(meta.genres, album.genres, 6);
+  }
+  if (meta.rating != null && meta.count > 0) {
+    album.external_rating = meta.rating;
+    album.external_rating_count = meta.count;
+    album.external_rating_source = 'MusicBrainz';
+  }
+  if (meta.secondaryTypes?.length && (!album.secondary_types || album.secondary_types.length === 0)) {
+    album.secondary_types = meta.secondaryTypes;
+  }
+  // Si es la edición estándar o un remaster estándar (NO Deluxe/Aniversario/Expanded/Remix), corregir la fecha
+  // cuando iTunes/Deezer reporta una fecha moderna de resubida/reedición en lugar de la fecha original.
+  const edition = detectEditionInfo(album.title, album.primary_type, album.secondary_types);
+  if (
+    meta.firstReleaseDate &&
+    (edition.editionType === 'standard' || edition.editionType === 'remaster') &&
+    isEarlierIsoDate(meta.firstReleaseDate, album.release_date)
+  ) {
+    album.release_date = meta.firstReleaseDate;
+  }
+}
+
 export async function fetchAlbumDetails(id: string): Promise<AlbumRecordInput> {
   if (id.startsWith('itunes-')) {
     const album = await fetchItunesAlbumDetails(id);
     const meta = await fetchMusicBrainzMetadata(album.artist, album.title);
-    if (meta) {
-      if (meta.genres.length > 0) {
-        album.genres = mergeAlbumGenres(meta.genres, album.genres, 6);
-      }
-      if (meta.rating != null && meta.count > 0) {
-        album.external_rating = meta.rating;
-        album.external_rating_count = meta.count;
-        album.external_rating_source = 'MusicBrainz';
-      }
-    }
+    if (meta) applyMusicBrainzMetaToAlbum(album, meta);
     return album;
   }
   if (id.startsWith('deezer-')) {
     const album = await fetchDeezerAlbumDetails(id);
     const meta = await fetchMusicBrainzMetadata(album.artist, album.title);
-    if (meta) {
-      if (meta.genres.length > 0) {
-        album.genres = mergeAlbumGenres(meta.genres, album.genres, 6);
-      }
-      if (meta.rating != null && meta.count > 0) {
-        album.external_rating = meta.rating;
-        album.external_rating_count = meta.count;
-        album.external_rating_source = 'MusicBrainz';
-      }
-    }
+    if (meta) applyMusicBrainzMetaToAlbum(album, meta);
     return album;
   }
   return fetchMusicBrainzAlbumDetails(id);

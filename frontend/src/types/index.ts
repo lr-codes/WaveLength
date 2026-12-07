@@ -20,12 +20,26 @@ export interface Album {
   externalRatingSource?: string;
 }
 
+export type ReleaseEditionType =
+  | 'standard'
+  | 'deluxe'
+  | 'remaster'
+  | 'live'
+  | 'compilation'
+  | 'remix'
+  | 'soundtrack';
+
 export interface SearchResult {
   mbid: string;
   title: string;
   artist: string;
   releaseDate?: string;
+  originalReleaseDate?: string;
   primaryType?: string;
+  secondaryTypes?: string[];
+  editionType?: ReleaseEditionType;
+  editionLabel?: string;
+  genres?: string[];
   coverImage: string;
   fans?: number;
   averageRating?: number;
@@ -34,6 +48,7 @@ export interface SearchResult {
   externalRatingCount?: number;
   externalRatingSource?: string;
   myRating?: number | null;
+  listenedByMe?: boolean;
 }
 
 export interface ArtistSearchResult {
@@ -42,6 +57,7 @@ export interface ArtistSearchResult {
   image: string;
   fans?: number;
   genre?: string;
+  genres?: string[];
 }
 
 export interface PublicUserRef { _id: string; username: string; profilePicture?: string }

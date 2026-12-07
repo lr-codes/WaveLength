@@ -4,13 +4,13 @@ Documento vivo con el estado actual del proyecto, las funcionalidades ya complet
 
 ---
 
-## ⚠️ RECORDATORIO PENDIENTE EN SUPABASE (SQL Editor)
+## ✅ Configuración de Supabase (Completada)
 
 - [x] [`supabase/migrations/0002_review_likes.sql`](supabase/migrations/0002_review_likes.sql) *(likes / votos útiles en reseñas)*.
 - [x] [`supabase/migrations/0003_profile_listening_favorites.sql`](supabase/migrations/0003_profile_listening_favorites.sql) *(estado «Escuchando ahora», privacidad de Spotify en directo y Top 5 favoritos)*.
-- [ ] [`supabase/migrations/0004_watchlist_priority.sql`](supabase/migrations/0004_watchlist_priority.sql) *(prioridades 1–4 en la lista «Por escuchar»)*.
-- [ ] [`supabase/migrations/0005_external_ratings.sql`](supabase/migrations/0005_external_ratings.sql) *(caché de «Nota media general» desde MusicBrainz)*.
-- [ ] Revisar en **Supabase → Authentication → URL Configuration** que **Site URL** apunte a `https://wave-length-five.vercel.app`.
+- [x] [`supabase/migrations/0004_watchlist_priority.sql`](supabase/migrations/0004_watchlist_priority.sql) *(prioridades 1–4 en la lista «Por escuchar»)*.
+- [x] [`supabase/migrations/0005_external_ratings.sql`](supabase/migrations/0005_external_ratings.sql) *(caché de «Nota media general» desde MusicBrainz)*.
+- [x] Revisado en **Supabase → Authentication → URL Configuration** que **Site URL** apunte a `https://wave-length-five.vercel.app`.
 
 ---
 
@@ -44,10 +44,9 @@ Documento vivo con el estado actual del proyecto, las funcionalidades ya complet
   - [x] Todos los endpoints en Vercel Serverless: `status`, `login`, `callback`, `now-playing`, `recent`, `top-albums`, `saved-albums`, `suggestions` y acciones (`watchlist`, `accept`, `dismiss`).
   - [x] Resolución automática de álbumes de Spotify a IDs del catálogo público (iTunes/Deezer) con caché en `spotify_album_map`.
   - [x] **Detección del 70% (±5% de margen → desde el 65%, ej. 67%):** pop-up automático flotante en móvil y escritorio para añadir el álbum con 1 clic a **«Escuchar más tarde»** (o valorarlo al momento).
+  - [x] App creada en Spotify Developer Dashboard, `SPOTIFY_CLIENT_ID` y `SPOTIFY_CLIENT_SECRET` configurados en Vercel y widget en directo funcionando.
 - **Qué falta:**
   - [ ] **Tabla ligera de escuchas de pistas en Supabase:** guardar las pistas individuales escuchadas en base de datos para ir acumulándolas y detectar el 65% de un álbum aunque se escuche repartido en varios días o con más de 50 canciones entre medias (superando el límite de `recently-played?limit=50` de Spotify).
-  - [ ] Crear la app en Spotify Developer Dashboard y añadir `SPOTIFY_CLIENT_ID` y `SPOTIFY_CLIENT_SECRET` en Vercel (la Redirect URI exacta aparece lista para copiar en Ajustes).
-  - [ ] Probar el flujo real con tu cuenta de Spotify en escritorio y PWA móvil.
 
 ---
 
@@ -61,16 +60,14 @@ Documento vivo con el estado actual del proyecto, las funcionalidades ya complet
 
 ---
 
-### 3. 🟡 Perfiles de artistas (Discografía, Top 3 y Géneros)
-- **Progreso actual:** Perfil dedicado funcional ([`ArtistProfile.tsx`](frontend/src/pages/ArtistProfile.tsx), [`ArtistDiscography.tsx`](frontend/src/components/music/ArtistDiscography.tsx)) accesible desde Buscar, géneros y haciendo clic en el nombre del artista dentro de cualquier álbum.
+### 3. ✅ Perfiles de artistas (Discografía, Top 3, Ediciones y Géneros)
+- **Progreso actual:** Completado ([`ArtistProfile.tsx`](frontend/src/pages/ArtistProfile.tsx), [`ArtistDiscography.tsx`](frontend/src/components/music/ArtistDiscography.tsx), [`music.ts`](frontend/api/_lib/music.ts)).
 - **Hecho:**
-  - [x] Rutas dedicadas `/artist/:id` y `/artist/name/:name` con cabecera propia (foto HD, fans, recuento y tu nota media del artista).
-  - [x] **Discografía separada por tipo** (*Álbumes*, *EPs*, *Singles*, *Recopilatorios y otros*) en orden **cronológico por defecto (primeros primero)** y selector propio por sección (*Más populares*, *Más recientes*, *Mejor/Peor nota media*, *Mi mejor nota*, *Título A–Z*).
-  - [x] Estrellas de valoración mostradas en las portadas ya puntuadas.
-- **Qué falta:**
-  - [ ] Sección destacada con los **3 mejores álbumes del artista** en la parte superior del perfil.
-  - [ ] Mostrar los **géneros principales del artista** en la cabecera y etiquetas de género individuales por álbum.
-  - [ ] Barra/indicador de progreso de cuántos álbumes de ese artista has escuchado.
+  - [x] Rutas dedicadas `/artist/:id` y `/artist/name/:name` con cabecera propia (foto HD, fans, recuento, **géneros principales clicables**, tu nota media y **barra de progreso de escucha**).
+  - [x] Sección destacada con los **Top 3 mejores álbumes del artista** en la parte superior del perfil.
+  - [x] **Discografía separada por formato y edición** (*Álbumes de estudio*, *Ediciones Deluxe y Remasters*, *Álbumes en directo*, *EPs*, *Singles*, *Recopilatorios*, *Remixes, BSO y otros*) en orden **cronológico por defecto (primeros primero)** y selector propio por sección.
+  - [x] **Coexistencia de álbumes originales con sus ediciones Deluxe / Remaster / Aniversario** y corrección automática de **fechas originales** mediante MusicBrainz (`first-release-date`) para evitar que las reediciones modernas sustituyan la fecha real del disco.
+  - [x] Etiquetas de género individuales por álbum y estrellas de valoración en las portadas.
 
 ---
 
@@ -162,12 +159,12 @@ Documento vivo con el estado actual del proyecto, las funcionalidades ya complet
 
 ## 🗂️ Orden sugerido de implementación
 
-1. ✅ **Conectividad completa con Spotify + Pop-up 70% (±5%)** *(pendiente: credenciales en Vercel + tabla ligera de escuchas de pistas en Supabase)*.
+1. ✅ **Conectividad completa con Spotify + Pop-up 70% (±5%)** *(credenciales y widget activos; pendiente solo tabla ligera de escuchas de pistas en Supabase)*.
 2. ✅ **Estrellas deslizables + mejora general de animaciones + interfaz minimalista móvil**.
 3. ✅ **Reviews completas en los álbumes** *(edición, likes, orden, filtros y spoilers)*.
 4. ✅ **Estadísticas mensuales por género, año, década y artista**.
-5. 🟡 **Precisión de géneros y subgéneros (estilo RYM)** ← **En curso**.
-6. 🟡 **Perfiles de artistas** *(página dedicada + discografía cronológica/popularidad hecha; pendiente Top 3, géneros, respaldo MusicBrainz y progreso)*.
+5. ✅ **Perfiles de artistas** *(Top 3, géneros, barra de progreso, separación por formato/edición, coexistencia Original/Deluxe y fechas reales vía MusicBrainz)*.
+6. 🟡 **Precisión de géneros y subgéneros (estilo RYM)** *(árbol de 3 niveles + MusicBrainz hechos; pendiente solo votación comunitaria a futuro)*.
 7. ⬜ **Nuevos lanzamientos añadidos por usuarios + control de veracidad**.
 8. ⬜ **Página de recomendaciones** *(detección de géneros/artistas que más escuchas + sugerencias personalizadas)*.
 9. ⬜ **Posible migración del backend a NestJS** *(cuando se necesiten cron jobs, caché compartida, WebSockets o una API centralizada dedicada)*.

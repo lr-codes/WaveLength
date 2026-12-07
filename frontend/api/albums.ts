@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { assertAlbumId, HttpError, qs, route } from './_lib/http.js';
-import { fetchAlbumDetails, fetchLiveFeatured, fetchMusicBrainzMetadata } from './_lib/music.js';
+import { detectEditionInfo, fetchAlbumDetails, fetchLiveFeatured, fetchMusicBrainzMetadata } from './_lib/music.js';
 import { db } from './_lib/supabase.js';
 
 function formatAlbum(row: any, extOverride?: { rating: number; count: number; source: string } | null) {
@@ -98,6 +98,17 @@ export default route(async (req: VercelRequest, res: VercelResponse) => {
               updates.external_rating = meta.rating;
               updates.external_rating_count = meta.count;
               updates.external_rating_source = 'MusicBrainz';
+            }
+            if (meta.firstReleaseDate) {
+              const ed = detectEditionInfo(existing.title, existing.primary_type, existing.secondary_types);
+              const curDate = existing.release_date ? String(existing.release_date) : '';
+              if (
+                (ed.editionType === 'standard' || ed.editionType === 'remaster') &&
+                (!curDate || meta.firstReleaseDate.slice(0, 4) < curDate.slice(0, 4))
+              ) {
+                existing.release_date = meta.firstReleaseDate;
+                updates.release_date = meta.firstReleaseDate;
+              }
             }
             if (Object.keys(updates).length > 0) {
               const { error: updErr } = await supabase

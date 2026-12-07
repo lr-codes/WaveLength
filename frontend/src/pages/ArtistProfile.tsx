@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import * as api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useLogModal } from '../context/LogModalContext';
-import ArtistDiscography from '../components/music/ArtistDiscography';
+import ArtistDiscography, { classifyDiscographyRelease } from '../components/music/ArtistDiscography';
 import Button from '../components/common/Button';
 import { EmptyState, SkeletonGrid } from '../components/common/Skeleton';
 import { FALLBACK_COVER } from '../utils/helpers';
@@ -124,31 +124,69 @@ export default function ArtistProfile() {
   const summary = useMemo(() => {
     const list = albums || [];
     let studioCount = 0;
+    let studioListened = 0;
     let epCount = 0;
     let singleCount = 0;
+    let liveCount = 0;
+    let totalListened = 0;
     let mySum = 0;
     let myCount = 0;
+    const genreCounts = new Map<string, number>();
 
     for (const a of list) {
-      const t = String(a.primaryType || 'Album').toLowerCase();
-      if (t === 'ep') epCount += 1;
-      else if (t === 'single') singleCount += 1;
-      else if (t === 'album') studioCount += 1;
+      const cat = classifyDiscographyRelease(a);
+      const listened = Boolean(a.listenedByMe || a.myRating != null);
+      if (listened) totalListened += 1;
+
+      if (cat === 'albums') {
+        studioCount += 1;
+        if (listened) studioListened += 1;
+      } else if (cat === 'eps') {
+        epCount += 1;
+      } else if (cat === 'singles') {
+        singleCount += 1;
+      } else if (cat === 'live') {
+        liveCount += 1;
+      }
 
       if (a.myRating != null) {
         mySum += a.myRating;
         myCount += 1;
       }
+
+      for (const g of a.genres || []) {
+        genreCounts.set(g, (genreCounts.get(g) || 0) + 1);
+      }
     }
+
+    const heroGenres =
+      artist?.genres && artist.genres.length > 0
+        ? artist.genres.slice(0, 6)
+        : [...genreCounts.entries()]
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, 5)
+            .map(([g]) => g);
+
+    const progressTotal = studioCount > 0 ? studioCount : list.length;
+    const progressDone = studioCount > 0 ? studioListened : totalListened;
+    const progressPct = progressTotal > 0 ? Math.round((progressDone / progressTotal) * 100) : 0;
 
     return {
       studioCount,
+      studioListened,
       epCount,
       singleCount,
+      liveCount,
+      totalListened,
+      progressTotal,
+      progressDone,
+      progressPct,
+      progressIsStudio: studioCount > 0,
+      heroGenres,
       myAvg: myCount > 0 ? mySum / myCount : null,
       myCount,
     };
-  }, [albums]);
+  }, [albums, artist]);
 
   if (error && !artist) {
     return (
@@ -189,6 +227,11 @@ export default function ArtistProfile() {
                   {summary.studioCount} {summary.studioCount === 1 ? 'álbum' : 'álbumes'}
                 </span>
               )}
+              {albums !== null && summary.liveCount > 0 && (
+                <span>
+                  {summary.liveCount} {summary.liveCount === 1 ? 'en directo' : 'en directo'}
+                </span>
+              )}
               {albums !== null && summary.epCount > 0 && (
                 <span>
                   {summary.epCount} {summary.epCount === 1 ? 'EP' : 'EPs'}
@@ -205,6 +248,46 @@ export default function ArtistProfile() {
                 </span>
               )}
             </div>
+
+            {summary.heroGenres.length > 0 && (
+              <div className="artist-profile-hero__genres" aria-label="Géneros principales">
+                {summary.heroGenres.map((g) => (
+                  <Link
+                    key={g}
+                    to={`/search?genre=${encodeURIComponent(g)}`}
+                    className="chip chip--tag-link chip--sm"
+                  >
+                    {g}
+                  </Link>
+                ))}
+              </div>
+            )}
+
+            {user && albums !== null && summary.progressTotal > 0 && (
+              <div className="artist-progress" aria-label="Progreso de escucha del artista">
+                <div className="artist-progress__head">
+                  <span className="artist-progress__label">
+                    {summary.progressIsStudio
+                      ? `Has escuchado ${summary.progressDone} de ${summary.progressTotal} ${summary.progressTotal === 1 ? 'álbum de estudio' : 'álbumes de estudio'}`
+                      : `Has escuchado ${summary.progressDone} de ${summary.progressTotal} lanzamientos`}
+                  </span>
+                  <strong className="artist-progress__pct">{summary.progressPct}%</strong>
+                </div>
+                <div
+                  className="artist-progress__bar"
+                  role="progressbar"
+                  aria-valuenow={summary.progressPct}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                >
+                  <div
+                    className="artist-progress__fill"
+                    style={{ width: `${summary.progressPct}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
             <div className="artist-profile-hero__actions">
               <Button
                 id="artist-follow-releases-btn"

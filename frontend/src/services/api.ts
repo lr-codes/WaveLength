@@ -767,13 +767,21 @@ function normAlbumKey(title: string): string {
     .replace(/[^a-z0-9]/g, '');
 }
 
+function normExactTitle(title: string): string {
+  return title
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]/g, '');
+}
+
 async function enrichDiscographyWithRatings(
   list: SearchResult[],
   artistName: string
 ): Promise<SearchResult[]> {
   if (!list.length || !isSupabaseConfigured()) return list;
 
-  // Enriquecer con nota media comunitaria, nota general cacheada y nota personal (por mbid o por título normalizado del artista)
+  // Enriquecer con nota media comunitaria, nota general cacheada, géneros y escuchas/nota personal
   try {
     const resolvedArtist = artistName || list[0]?.artist || '';
     const mbids = list.map((a) => a.mbid);
@@ -787,14 +795,18 @@ async function enrichDiscographyWithRatings(
     ]);
 
     const albumRows = [...(byMbidRes.data || []), ...(byArtistRes.data || [])];
-    const statsByMbid = new Map<
-      string,
-      { id: string; avg: number; count: number; extAvg?: number; extCount?: number; extSource?: string }
-    >();
-    const statsByTitle = new Map<
-      string,
-      { id: string; avg: number; count: number; extAvg?: number; extCount?: number; extSource?: string }
-    >();
+    type StatEntry = {
+      id: string;
+      avg: number;
+      count: number;
+      extAvg?: number;
+      extCount?: number;
+      extSource?: string;
+      genres?: string[];
+    };
+    const statsByMbid = new Map<string, StatEntry>();
+    const statsByExactTitle = new Map<string, StatEntry>();
+    const statsByBaseTitle = new Map<string, StatEntry>();
     const albumIds: string[] = [];
 
     for (const row of albumRows) {
@@ -803,17 +815,23 @@ async function enrichDiscographyWithRatings(
       const extAvg = row.external_rating != null ? Number(row.external_rating) : undefined;
       const extCount = Number(row.external_rating_count) || 0;
       const extSource = row.external_rating_source || undefined;
-      const entry = { id: row.id, avg, count, extAvg, extCount, extSource };
+      const genres: string[] = Array.isArray(row.genres) ? row.genres.filter(Boolean) : [];
+      const entry: StatEntry = { id: row.id, avg, count, extAvg, extCount, extSource, genres };
       albumIds.push(row.id);
       if (row.mbid) statsByMbid.set(row.mbid, entry);
-      const tKey = normAlbumKey(String(row.title || ''));
-      if (tKey) {
-        const prev = statsByTitle.get(tKey);
-        if (!prev || count > prev.count || (!prev.extAvg && extAvg)) statsByTitle.set(tKey, entry);
+      const exactKey = normExactTitle(String(row.title || ''));
+      if (exactKey) {
+        const prev = statsByExactTitle.get(exactKey);
+        if (!prev || count > prev.count || (!prev.extAvg && extAvg)) statsByExactTitle.set(exactKey, entry);
+      }
+      const baseKey = normAlbumKey(String(row.title || ''));
+      if (baseKey) {
+        const prev = statsByBaseTitle.get(baseKey);
+        if (!prev || count > prev.count || (!prev.extAvg && extAvg)) statsByBaseTitle.set(baseKey, entry);
       }
     }
 
-    const myByAlbumId = new Map<string, number>();
+    const myByAlbumId = new Map<string, number | null>();
     const userId = authRes?.data?.user?.id;
     if (userId && albumIds.length > 0) {
       const uniqueIds = Array.from(new Set(albumIds));
@@ -822,27 +840,39 @@ async function enrichDiscographyWithRatings(
         .select('album_id, rating')
         .eq('user_id', userId)
         .in('album_id', uniqueIds)
-        .not('rating', 'is', null)
         .order('listened_at', { ascending: false });
       for (const l of myLogs || []) {
-        if (!myByAlbumId.has(l.album_id) && l.rating != null) {
-          myByAlbumId.set(l.album_id, Number(l.rating));
+        const prev = myByAlbumId.get(l.album_id);
+        const rating = l.rating != null ? Number(l.rating) : null;
+        if (prev === undefined || (prev === null && rating !== null)) {
+          myByAlbumId.set(l.album_id, rating);
         }
       }
     }
 
     return list.map((item) => {
-      const stat = statsByMbid.get(item.mbid) || statsByTitle.get(normAlbumKey(item.title));
+      const isStandard = !item.editionType || item.editionType === 'standard';
+      const stat =
+        statsByMbid.get(item.mbid) ||
+        statsByExactTitle.get(normExactTitle(item.title)) ||
+        (isStandard ? statsByBaseTitle.get(normAlbumKey(item.title)) : undefined);
       if (!stat) return item;
-      const myRating = myByAlbumId.has(stat.id) ? myByAlbumId.get(stat.id)! : null;
+      const listenedByMe = myByAlbumId.has(stat.id);
+      const myRating = listenedByMe ? myByAlbumId.get(stat.id) ?? null : null;
+      const mergedGenres =
+        stat.genres && stat.genres.length > (item.genres?.length || 0)
+          ? stat.genres.slice(0, 3)
+          : item.genres;
       return {
         ...item,
         averageRating: stat.avg,
         ratingCount: stat.count,
-        externalRating: stat.extAvg,
-        externalRatingCount: stat.extCount,
-        externalRatingSource: stat.extSource,
+        externalRating: stat.extAvg ?? item.externalRating,
+        externalRatingCount: stat.extCount || item.externalRatingCount,
+        externalRatingSource: stat.extSource || item.externalRatingSource,
+        genres: mergedGenres,
         myRating,
+        listenedByMe,
       };
     });
   } catch {

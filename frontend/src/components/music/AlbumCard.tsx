@@ -16,6 +16,7 @@ interface AlbumCardProps {
   releaseDate?: string;
   rating?: number | null;
   badge?: string;
+  genres?: string[];
   onClick?: () => void;
   id?: string;
 }
@@ -28,6 +29,7 @@ export default function AlbumCard({
   releaseDate,
   rating,
   badge,
+  genres,
   onClick,
   id,
 }: AlbumCardProps) {
@@ -113,6 +115,15 @@ export default function AlbumCard({
           {artist}
           {releaseDate && <span className="muted"> · {yearOf(releaseDate)}</span>}
         </p>
+        {genres && genres.length > 0 && (
+          <div className="album-card__genres" aria-label="Géneros">
+            {genres.slice(0, 2).map((g) => (
+              <span key={g} className="album-card__genre">
+                {g}
+              </span>
+            ))}
+          </div>
+        )}
         {rating != null && <StarRating value={rating} size={14} />}
       </div>
     </>
