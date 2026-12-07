@@ -7,12 +7,14 @@ import type {
   ArtistReleaseItem,
   ArtistSearchResult,
   AuthResponse,
+  CommunityLeaderboard,
   CsvImportResult,
   CustomList,
   DiaryPayload,
   FollowedArtist,
   FollowingLiveItem,
   FollowSummary,
+  LeaderboardUserRow,
   LogEntry,
   NowPlaying,
   RecommendationsPayload,
@@ -1035,10 +1037,10 @@ export async function enrichDiscographyWithRatings(
       }
     }
 
-    const myByAlbumId = new Map<string, number | null>();
-    const myByMbid = new Map<string, number | null>();
-    const myByExactTitle = new Map<string, number | null>();
-    const myByBaseTitle = new Map<string, number | null>();
+    const myByAlbumId = new Map<string, { rating: number | null; liked: boolean }>();
+    const myByMbid = new Map<string, { rating: number | null; liked: boolean }>();
+    const myByExactTitle = new Map<string, { rating: number | null; liked: boolean }>();
+    const myByBaseTitle = new Map<string, { rating: number | null; liked: boolean }>();
 
     const userId = authRes?.data?.user?.id;
     if (userId && albumIds.length > 0) {
@@ -1048,7 +1050,7 @@ export async function enrichDiscographyWithRatings(
         idChunks.map((chunk) =>
           supabase
             .from('log_entries')
-            .select('album_id, rating')
+            .select('album_id, rating, liked')
             .eq('user_id', userId)
             .in('album_id', chunk)
             .order('listened_at', { ascending: false })
@@ -1057,22 +1059,33 @@ export async function enrichDiscographyWithRatings(
       );
       const myLogs = logChunks.flat();
 
-      const mergeMy = (map: Map<string, number | null>, key: string, rating: number | null) => {
+      const mergeMy = (
+        map: Map<string, { rating: number | null; liked: boolean }>,
+        key: string,
+        rating: number | null,
+        liked: boolean
+      ) => {
         if (!key) return;
         const prev = map.get(key);
-        if (prev === undefined || (prev === null && rating !== null)) {
-          map.set(key, rating);
+        if (!prev) {
+          map.set(key, { rating, liked });
+        } else {
+          map.set(key, {
+            rating: prev.rating ?? rating,
+            liked: prev.liked || liked,
+          });
         }
       };
 
       for (const l of myLogs) {
         const rating = l.rating != null ? Number(l.rating) : null;
-        mergeMy(myByAlbumId, l.album_id, rating);
+        const liked = Boolean(l.liked);
+        mergeMy(myByAlbumId, l.album_id, rating, liked);
         const row = rowById.get(l.album_id);
         if (row) {
-          if (row.mbid) mergeMy(myByMbid, row.mbid, rating);
-          mergeMy(myByExactTitle, normExactTitle(String(row.title || '')), rating);
-          mergeMy(myByBaseTitle, normAlbumKey(String(row.title || '')), rating);
+          if (row.mbid) mergeMy(myByMbid, row.mbid, rating, liked);
+          mergeMy(myByExactTitle, normExactTitle(String(row.title || '')), rating, liked);
+          mergeMy(myByBaseTitle, normAlbumKey(String(row.title || '')), rating, liked);
         }
       }
     }
@@ -1086,23 +1099,17 @@ export async function enrichDiscographyWithRatings(
         statsByExactTitle.get(exactKey) ||
         (isStandard ? statsByBaseTitle.get(baseKey) : undefined);
 
-      const listenedByMe =
-        myByMbid.has(item.mbid) ||
-        myByExactTitle.has(exactKey) ||
-        (isStandard && myByBaseTitle.has(baseKey)) ||
-        (stat ? myByAlbumId.has(stat.id) : false);
+      const mine =
+        myByMbid.get(item.mbid) ||
+        myByExactTitle.get(exactKey) ||
+        (isStandard ? myByBaseTitle.get(baseKey) : undefined) ||
+        (stat ? myByAlbumId.get(stat.id) : undefined);
 
-      const myRating = myByMbid.has(item.mbid)
-        ? myByMbid.get(item.mbid) ?? null
-        : myByExactTitle.has(exactKey)
-          ? myByExactTitle.get(exactKey) ?? null
-          : isStandard && myByBaseTitle.has(baseKey)
-            ? myByBaseTitle.get(baseKey) ?? null
-            : stat && myByAlbumId.has(stat.id)
-              ? myByAlbumId.get(stat.id) ?? null
-              : null;
+      const listenedByMe = Boolean(mine);
+      const myRating = mine?.rating ?? null;
+      const likedByMe = Boolean(mine?.liked);
 
-      if (!stat && !listenedByMe) return { ...item, myRating: null, listenedByMe: false };
+      if (!stat && !listenedByMe) return { ...item, myRating: null, listenedByMe: false, likedByMe: false };
       const mergedGenres =
         stat?.genres && stat.genres.length > (item.genres?.length || 0)
           ? stat.genres.slice(0, 3)
@@ -1117,6 +1124,7 @@ export async function enrichDiscographyWithRatings(
         genres: mergedGenres,
         myRating,
         listenedByMe,
+        likedByMe,
       };
     });
   } catch {
@@ -2721,6 +2729,181 @@ export async function getPersonalizedRecommendations(
     favorites: Array.isArray(data?.favorites) ? data.favorites : [],
     genres: Array.isArray(data?.genres) ? data.genres : [],
     similarArtists: Array.isArray(data?.similarArtists) ? data.similarArtists : [],
+  };
+}
+
+// =====================================================================
+// Top Global de la Comunidad (Álbumes totales y por Género)
+// =====================================================================
+function normalizeLeaderboardGenre(raw: string): string {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  const low = s.toLowerCase();
+  if (low === 'hip-hop' || low === 'hip hop' || low === 'hip-hop/rap' || low === 'rap') return 'Hip-Hop';
+  if (low === 'r&b/soul' || low === 'r&b' || low === 'contemporary r&b') return 'R&B';
+  if (low === 'alt-rock' || low === 'alternative' || low === 'alternativa') return 'Alternative Rock';
+  if (low === 'electrónica' || low === 'electronic' || low === 'electronica') return 'Electronic';
+  if (low === 'música latina' || low === 'urbano latino' || low === 'latin') return 'Latin';
+  return s;
+}
+
+export async function getCommunityLeaderboard(): Promise<CommunityLeaderboard> {
+  if (!isSupabaseConfigured()) {
+    return { overall: [], genres: [], byGenre: {}, totals: { usersCount: 0, totalAlbumLogs: 0 } };
+  }
+
+  const rows = await fetchAllRows<any>((from, to) =>
+    supabase
+      .from('log_entries')
+      .select(
+        'user_id, album_id, rating, review, user:profiles!log_entries_user_id_fkey(id, username, profile_picture), album:albums!log_entries_album_id_fkey(id, genres)'
+      )
+      .order('id', { ascending: true })
+      .range(from, to)
+  );
+
+  interface UserBucket {
+    user: { _id: string; username: string; profilePicture?: string };
+    albumRatings: Map<string, number | null>;
+    reviewsAlbums: Set<string>;
+    genreAlbums: Map<string, Map<string, number | null>>;
+  }
+
+  const users = new Map<string, UserBucket>();
+
+  for (const r of rows) {
+    const u = r.user;
+    const albumId = r.album_id;
+    if (!u?.id || !albumId) continue;
+
+    let bucket = users.get(u.id);
+    if (!bucket) {
+      bucket = {
+        user: {
+          _id: u.id,
+          username: u.username || 'usuario',
+          profilePicture: u.profile_picture || undefined,
+        },
+        albumRatings: new Map(),
+        reviewsAlbums: new Set(),
+        genreAlbums: new Map(),
+      };
+      users.set(u.id, bucket);
+    }
+
+    const rating = r.rating != null ? Number(r.rating) : null;
+    const prevRating = bucket.albumRatings.get(albumId);
+    if (prevRating === undefined || (prevRating === null && rating !== null)) {
+      bucket.albumRatings.set(albumId, rating);
+    }
+    if (r.review && String(r.review).trim().length > 0) {
+      bucket.reviewsAlbums.add(albumId);
+    }
+
+    const rawGenres: string[] = Array.isArray(r.album?.genres) ? r.album.genres : [];
+    const seenG = new Set<string>();
+    for (const rg of rawGenres) {
+      const g = normalizeLeaderboardGenre(rg);
+      if (!g || seenG.has(g)) continue;
+      seenG.add(g);
+      let gMap = bucket.genreAlbums.get(g);
+      if (!gMap) {
+        gMap = new Map();
+        bucket.genreAlbums.set(g, gMap);
+      }
+      const prevGR = gMap.get(albumId);
+      if (prevGR === undefined || (prevGR === null && rating !== null)) {
+        gMap.set(albumId, rating);
+      }
+    }
+  }
+
+  const overall: LeaderboardUserRow[] = [];
+  const genreTotals = new Map<string, { totalAlbums: number; users: LeaderboardUserRow[] }>();
+
+  for (const b of users.values()) {
+    const albumsCount = b.albumRatings.size;
+    if (albumsCount === 0) continue;
+
+    let sum = 0;
+    let ratedCount = 0;
+    for (const v of b.albumRatings.values()) {
+      if (v != null) {
+        sum += v;
+        ratedCount += 1;
+      }
+    }
+
+    let topGenre: string | undefined;
+    let topGenreCount = 0;
+    for (const [g, gMap] of b.genreAlbums.entries()) {
+      const gCount = gMap.size;
+      if (gCount > topGenreCount) {
+        topGenreCount = gCount;
+        topGenre = g;
+      }
+
+      let gSum = 0;
+      let gRated = 0;
+      for (const v of gMap.values()) {
+        if (v != null) {
+          gSum += v;
+          gRated += 1;
+        }
+      }
+      const entry = genreTotals.get(g) || { totalAlbums: 0, users: [] };
+      entry.totalAlbums += gCount;
+      entry.users.push({
+        user: b.user,
+        albumsCount: gCount,
+        ratedCount: gRated,
+        reviewsCount: 0,
+        avgRating: gRated > 0 ? gSum / gRated : null,
+      });
+      genreTotals.set(g, entry);
+    }
+
+    overall.push({
+      user: b.user,
+      albumsCount,
+      ratedCount,
+      reviewsCount: b.reviewsAlbums.size,
+      avgRating: ratedCount > 0 ? sum / ratedCount : null,
+      topGenre,
+    });
+  }
+
+  overall.sort(
+    (a, b) =>
+      b.albumsCount - a.albumsCount ||
+      b.ratedCount - a.ratedCount ||
+      (b.avgRating ?? 0) - (a.avgRating ?? 0)
+  );
+
+  const byGenre: Record<string, LeaderboardUserRow[]> = {};
+  const genres: { genre: string; totalAlbums: number; usersCount: number }[] = [];
+
+  for (const [g, info] of genreTotals.entries()) {
+    info.users.sort(
+      (a, b) =>
+        b.albumsCount - a.albumsCount ||
+        b.ratedCount - a.ratedCount ||
+        (b.avgRating ?? 0) - (a.avgRating ?? 0)
+    );
+    byGenre[g] = info.users.slice(0, 50);
+    genres.push({ genre: g, totalAlbums: info.totalAlbums, usersCount: info.users.length });
+  }
+
+  genres.sort((a, b) => b.totalAlbums - a.totalAlbums || b.usersCount - a.usersCount);
+
+  return {
+    overall: overall.slice(0, 100),
+    genres: genres.slice(0, 40),
+    byGenre,
+    totals: {
+      usersCount: overall.length,
+      totalAlbumLogs: overall.reduce((acc, u) => acc + u.albumsCount, 0),
+    },
   };
 }
 

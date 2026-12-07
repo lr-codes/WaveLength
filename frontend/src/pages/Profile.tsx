@@ -1083,6 +1083,8 @@ export default function Profile() {
                       coverImage={e.album.coverImage}
                       releaseDate={e.album.releaseDate}
                       rating={e.rating}
+                      listened
+                      liked={Boolean(e.liked)}
                     />
                   ))}
                 </div>
@@ -1126,6 +1128,8 @@ export default function Profile() {
                     coverImage={e.album.coverImage}
                     releaseDate={e.album.releaseDate}
                     rating={e.rating}
+                    listened
+                    liked={Boolean(e.liked)}
                   />
                 ))}
               </div>

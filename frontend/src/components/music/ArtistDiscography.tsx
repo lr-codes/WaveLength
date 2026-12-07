@@ -418,6 +418,7 @@ export default function ArtistDiscography({
                           badge={popBadge || editionBadge}
                           genres={r.genres}
                           listened={Boolean(r.listenedByMe || r.myRating != null)}
+                          liked={Boolean(r.likedByMe)}
                         />
                       );
                     })}

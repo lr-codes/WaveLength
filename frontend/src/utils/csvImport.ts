@@ -1,6 +1,6 @@
 import api, { fetchAllRows } from '../services/api';
 import { supabase, isSupabaseConfigured } from '../services/supabase';
-import { normalizeTag } from './helpers';
+import { NO_DIARY_TAG, normalizeTag } from './helpers';
 import type { CsvImportResult, SearchResult } from '../types';
 
 function parseTags(raw: string): string[] {
@@ -646,11 +646,16 @@ export async function runCsvImport(
     onProgress?.(completed, totalSteps, 'Guardando álbumes en lote');
   }
 
-  // 2. BULK INSERT de todas las entradas de diario en bloques de 100
+  // 2. BULK INSERT de todas las entradas en bloques de 100
+  // Si la fila NO trae fecha concreta de escucha, se guarda en colección (con nota, reseña y etiquetas)
+  // pero marcada con NO_DIARY_TAG para no saturar el diario ni distorsionar las estadísticas mensuales/anuales.
   const logPayload: any[] = [];
   for (const { item, meta } of plan.toInsert) {
     const albumUuid = mbidToUuid.get(meta.mbid);
     if (!albumUuid) continue;
+    const finalTags = item.listenedAt
+      ? item.tags
+      : Array.from(new Set([...item.tags, NO_DIARY_TAG]));
     logPayload.push({
       user_id: userId,
       album_id: albumUuid,
@@ -659,7 +664,7 @@ export async function runCsvImport(
       listened_at: item.listenedAt || new Date().toISOString(),
       relisten: item.relisten,
       liked: item.liked,
-      tags: item.tags,
+      tags: finalTags,
     });
   }
 

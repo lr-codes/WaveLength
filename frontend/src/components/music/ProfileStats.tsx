@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import RatingDistribution, { BarChart } from './RatingDistribution';
 import { useAlbumTransition } from '../../context/AlbumTransitionContext';
 import { EmptyState } from '../common/Skeleton';
-import { FALLBACK_COVER } from '../../utils/helpers';
+import { FALLBACK_COVER, isCollectionOnlyEntry } from '../../utils/helpers';
 import type { LogEntry, UserStats } from '../../types';
 
 interface Props {
@@ -38,15 +38,21 @@ function releaseYearOf(iso?: string): number | null {
 export default function ProfileStats({ entries, stats }: Props) {
   const { openAlbum } = useAlbumTransition();
 
+  // Solo las entradas con fecha real de diario cuentan para gráficos mensuales/anuales
+  const datedEntries = useMemo(
+    () => entries.filter((e) => !isCollectionOnlyEntry(e)),
+    [entries]
+  );
+
   const availableYears = useMemo(() => {
     const ys = new Set<number>();
-    for (const e of entries) {
+    for (const e of datedEntries) {
       if (!e.listenedAt) continue;
       const y = new Date(e.listenedAt).getFullYear();
       if (Number.isFinite(y)) ys.add(y);
     }
     return [...ys].sort((a, b) => b - a);
-  }, [entries]);
+  }, [datedEntries]);
 
   const [selectedYear, setSelectedYear] = useState<number | 'all'>(() =>
     availableYears[0] ?? new Date().getFullYear()
@@ -151,7 +157,7 @@ export default function ProfileStats({ entries, stats }: Props) {
       ratingCount: 0,
     }));
 
-    for (const e of entries) {
+    for (const e of datedEntries) {
       if (!e.listenedAt) continue;
       const d = new Date(e.listenedAt);
       if (Number.isNaN(d.getTime())) continue;
@@ -181,7 +187,7 @@ export default function ProfileStats({ entries, stats }: Props) {
         .sort((a, b) => b[1] - a[1])
         .map(([genre, count]) => ({ genre, count })),
     }));
-  }, [entries, selectedYear]);
+  }, [datedEntries, selectedYear]);
 
   // Mes activo por defecto: el último mes con escuchas del año seleccionado
   const effectiveMonthIdx = useMemo(() => {

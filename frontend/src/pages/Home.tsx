@@ -210,19 +210,31 @@ export default function Home() {
           </div>
         </section>
 
-        {/* Acceso directo a Recomendaciones personalizadas */}
-        {user && (
-          <Link to="/recommendations" id="home-recommendations-cta" className="rec-home-cta card">
+        {/* Accesos directos: Recomendaciones + Top Global */}
+        <div className="home-hub-grid">
+          {user && (
+            <Link to="/recommendations" id="home-recommendations-cta" className="rec-home-cta card">
+              <div className="rec-home-cta__body">
+                <span className="section__label">MOTOR PERSONALIZADO</span>
+                <strong>✨ Recomendaciones para ti</strong>
+                <p className="muted small">
+                  Álbumes y artistas similares según tus hábitos recientes, discos ≥ 4★ y géneros favoritos.
+                </p>
+              </div>
+              <span className="btn btn--primary btn--sm">Descubrir →</span>
+            </Link>
+          )}
+          <Link to="/leaderboard" id="home-leaderboard-cta" className="rec-home-cta card">
             <div className="rec-home-cta__body">
-              <span className="section__label">MOTOR PERSONALIZADO</span>
-              <strong>✨ Recomendaciones para ti</strong>
+              <span className="section__label">COMUNIDAD WAVELENGTH</span>
+              <strong>🏆 Top Global de la Comunidad</strong>
               <p className="muted small">
-                Álbumes y artistas similares elegidos según tus hábitos recientes, discos ≥ 4★ y géneros favoritos.
+                Descubre quién ha escuchado más álbumes en total y quién lidera cada género musical.
               </p>
             </div>
-            <span className="btn btn--primary btn--sm">Descubrir →</span>
+            <span className="btn btn--subtle btn--sm">Ver ranking →</span>
           </Link>
-        )}
+        </div>
 
         {/* Radar de nuevos lanzamientos de tus artistas seguidos */}
         {user && followedArtists.length > 0 && (

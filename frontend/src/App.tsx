@@ -12,6 +12,7 @@ import Home from './pages/Home';
 import Search from './pages/Search';
 import Lists from './pages/Lists';
 import Recommendations from './pages/Recommendations';
+import Leaderboard from './pages/Leaderboard';
 import AlbumDetail from './pages/AlbumDetail';
 import ArtistProfile from './pages/ArtistProfile';
 import Profile from './pages/Profile';
@@ -35,6 +36,7 @@ function AnimatedRoutes() {
         <Route path="/search" element={<Search />} />
         <Route path="/lists" element={<Lists />} />
         <Route path="/recommendations" element={<ProtectedRoute><Recommendations /></ProtectedRoute>} />
+        <Route path="/leaderboard" element={<Leaderboard />} />
         <Route path="/album/:mbid" element={<AlbumDetail />} />
         <Route path="/artist/name/:name" element={<ArtistProfile />} />
         <Route path="/artist/:id" element={<ArtistProfile />} />

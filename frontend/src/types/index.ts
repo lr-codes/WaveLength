@@ -49,6 +49,7 @@ export interface SearchResult {
   externalRatingSource?: string;
   myRating?: number | null;
   listenedByMe?: boolean;
+  likedByMe?: boolean;
 }
 
 export interface ArtistSearchResult {
@@ -285,4 +286,23 @@ export interface RecommendationsPayload {
   favorites: RecommendedAlbum[];
   genres: RecommendedAlbum[];
   similarArtists: RecommendedArtist[];
+}
+
+export interface LeaderboardUserRow {
+  user: PublicUserRef;
+  albumsCount: number;
+  ratedCount: number;
+  reviewsCount: number;
+  avgRating: number | null;
+  topGenre?: string;
+}
+
+export interface CommunityLeaderboard {
+  overall: LeaderboardUserRow[];
+  genres: { genre: string; totalAlbums: number; usersCount: number }[];
+  byGenre: Record<string, LeaderboardUserRow[]>;
+  totals: {
+    usersCount: number;
+    totalAlbumLogs: number;
+  };
 }

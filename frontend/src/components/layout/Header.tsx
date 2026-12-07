@@ -42,6 +42,9 @@ export default function Header() {
         </form>
 
         <nav className="nav">
+          <NavLink to="/leaderboard" id="nav-leaderboard" className="btn btn--ghost btn--sm">
+            🏆 Top
+          </NavLink>
           {user ? (
             <>
               <NavLink to="/recommendations" id="nav-recommendations" className="btn btn--ghost btn--sm">
