@@ -17,6 +17,7 @@ interface AlbumCardProps {
   rating?: number | null;
   badge?: string;
   genres?: string[];
+  listened?: boolean;
   onClick?: () => void;
   id?: string;
 }
@@ -30,6 +31,7 @@ export default function AlbumCard({
   rating,
   badge,
   genres,
+  listened,
   onClick,
   id,
 }: AlbumCardProps) {
@@ -106,6 +108,11 @@ export default function AlbumCard({
           }}
         />
         {badge && <span className="album-card__badge">{badge}</span>}
+        {listened && (
+          <span className="album-card__listened" title="Ya escuchado" aria-label="Ya escuchado">
+            ✓
+          </span>
+        )}
       </div>
       <div className="album-card__meta">
         <h3 className="album-card__title" title={title}>

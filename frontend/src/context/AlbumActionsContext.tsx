@@ -100,17 +100,31 @@ export function AlbumActionsProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  const alreadyListened = Boolean(meData && meData.entries.length > 0);
+  const canUnmarkSimpleListened = Boolean(
+    meData &&
+      meData.entries.length > 0 &&
+      meData.entries.every((e) => e.rating == null && !e.review?.trim())
+  );
+
   const handleMarkListened = async () => {
     if (!album || !ensureAuth() || busy) return;
     setBusy(true);
     setError('');
     try {
-      await api.createEntry({
-        mbid: album.mbid,
-        rating: null,
-        listenedAt: new Date().toISOString(),
-      });
-      notifyChange(`«${album.title}» marcado como ya escuchado`);
+      if (canUnmarkSimpleListened && meData) {
+        for (const e of meData.entries) {
+          await api.deleteEntry(e._id);
+        }
+        notifyChange(`«${album.title}» quitado de escuchados`);
+      } else {
+        await api.createEntry({
+          mbid: album.mbid,
+          rating: null,
+          listenedAt: new Date().toISOString(),
+        });
+        notifyChange(`«${album.title}» marcado como escuchado`);
+      }
       close();
     } catch (err) {
       setError(api.errorMessage(err));
@@ -323,7 +337,13 @@ export function AlbumActionsProvider({ children }: { children: ReactNode }) {
                     onClick={handleMarkListened}
                   >
                     <span className="action-sheet__icon">✓</span>
-                    <span>Marcar como ya escuchado hoy</span>
+                    <span>
+                      {canUnmarkSimpleListened
+                        ? 'Quitar de escuchados'
+                        : alreadyListened
+                          ? 'Registrar otra escucha (sin nota)'
+                          : 'Marcar como escuchado (sin nota)'}
+                    </span>
                   </button>
                   <button
                     type="button"

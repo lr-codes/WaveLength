@@ -259,7 +259,7 @@ export default function LogModal({ target: initialTarget, onClose, onSaved }: Pr
                 </label>
               )}
               <div className="field">
-                <span className="field__label">Tu valoración (desliza o pulsa)</span>
+                <span className="field__label">Tu valoración (opcional · desliza o pulsa)</span>
                 <StarRating id="log-rating" value={rating} onChange={setRating} size={32} />
               </div>
             </div>
@@ -384,7 +384,11 @@ export default function LogModal({ target: initialTarget, onClose, onSaved }: Pr
             Cancelar
           </Button>
           <Button type="submit" loading={saving} disabled={!mbid && !target.suggestionId && !isEditing}>
-            {isEditing ? 'Guardar cambios' : 'Guardar valoración'}
+            {isEditing
+              ? 'Guardar cambios'
+              : rating != null
+                ? 'Guardar valoración'
+                : 'Guardar como escuchado'}
           </Button>
         </div>
       </form>

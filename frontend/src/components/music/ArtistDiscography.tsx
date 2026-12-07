@@ -322,7 +322,11 @@ export default function ArtistDiscography({
                         </strong>
                         <span className="muted small">
                           {item.releaseDate ? yearOf(item.releaseDate) : 'Álbum'}
-                          {item.myRating != null ? ` · Tu nota: ★ ${item.myRating.toFixed(1)}` : ''}
+                          {item.myRating != null
+                            ? ` · Tu nota: ★ ${item.myRating.toFixed(1)}`
+                            : item.listenedByMe
+                              ? ' · ✓ Escuchado'
+                              : ''}
                         </span>
                         {shownRating != null && (
                           <div className="artist-top3__rating">
@@ -413,6 +417,7 @@ export default function ArtistDiscography({
                           rating={shownRating}
                           badge={popBadge || editionBadge}
                           genres={r.genres}
+                          listened={Boolean(r.listenedByMe || r.myRating != null)}
                         />
                       );
                     })}

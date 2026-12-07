@@ -832,6 +832,14 @@ async function enrichDiscographyWithRatings(
     }
 
     const myByAlbumId = new Map<string, number | null>();
+    const myByMbid = new Map<string, number | null>();
+    const myByExactTitle = new Map<string, number | null>();
+    const myByBaseTitle = new Map<string, number | null>();
+    const rowById = new Map<string, any>();
+    for (const row of albumRows) {
+      if (row.id) rowById.set(row.id, row);
+    }
+
     const userId = authRes?.data?.user?.id;
     if (userId && albumIds.length > 0) {
       const uniqueIds = Array.from(new Set(albumIds));
@@ -841,35 +849,64 @@ async function enrichDiscographyWithRatings(
         .eq('user_id', userId)
         .in('album_id', uniqueIds)
         .order('listened_at', { ascending: false });
-      for (const l of myLogs || []) {
-        const prev = myByAlbumId.get(l.album_id);
-        const rating = l.rating != null ? Number(l.rating) : null;
+
+      const mergeMy = (map: Map<string, number | null>, key: string, rating: number | null) => {
+        if (!key) return;
+        const prev = map.get(key);
         if (prev === undefined || (prev === null && rating !== null)) {
-          myByAlbumId.set(l.album_id, rating);
+          map.set(key, rating);
+        }
+      };
+
+      for (const l of myLogs || []) {
+        const rating = l.rating != null ? Number(l.rating) : null;
+        mergeMy(myByAlbumId, l.album_id, rating);
+        const row = rowById.get(l.album_id);
+        if (row) {
+          if (row.mbid) mergeMy(myByMbid, row.mbid, rating);
+          mergeMy(myByExactTitle, normExactTitle(String(row.title || '')), rating);
+          mergeMy(myByBaseTitle, normAlbumKey(String(row.title || '')), rating);
         }
       }
     }
 
     return list.map((item) => {
       const isStandard = !item.editionType || item.editionType === 'standard';
+      const exactKey = normExactTitle(item.title);
+      const baseKey = normAlbumKey(item.title);
       const stat =
         statsByMbid.get(item.mbid) ||
-        statsByExactTitle.get(normExactTitle(item.title)) ||
-        (isStandard ? statsByBaseTitle.get(normAlbumKey(item.title)) : undefined);
-      if (!stat) return item;
-      const listenedByMe = myByAlbumId.has(stat.id);
-      const myRating = listenedByMe ? myByAlbumId.get(stat.id) ?? null : null;
+        statsByExactTitle.get(exactKey) ||
+        (isStandard ? statsByBaseTitle.get(baseKey) : undefined);
+
+      const listenedByMe =
+        myByMbid.has(item.mbid) ||
+        myByExactTitle.has(exactKey) ||
+        (isStandard && myByBaseTitle.has(baseKey)) ||
+        (stat ? myByAlbumId.has(stat.id) : false);
+
+      const myRating = myByMbid.has(item.mbid)
+        ? myByMbid.get(item.mbid) ?? null
+        : myByExactTitle.has(exactKey)
+          ? myByExactTitle.get(exactKey) ?? null
+          : isStandard && myByBaseTitle.has(baseKey)
+            ? myByBaseTitle.get(baseKey) ?? null
+            : stat && myByAlbumId.has(stat.id)
+              ? myByAlbumId.get(stat.id) ?? null
+              : null;
+
+      if (!stat && !listenedByMe) return item;
       const mergedGenres =
-        stat.genres && stat.genres.length > (item.genres?.length || 0)
+        stat?.genres && stat.genres.length > (item.genres?.length || 0)
           ? stat.genres.slice(0, 3)
           : item.genres;
       return {
         ...item,
-        averageRating: stat.avg,
-        ratingCount: stat.count,
-        externalRating: stat.extAvg ?? item.externalRating,
-        externalRatingCount: stat.extCount || item.externalRatingCount,
-        externalRatingSource: stat.extSource || item.externalRatingSource,
+        averageRating: stat?.avg ?? item.averageRating,
+        ratingCount: stat?.count ?? item.ratingCount,
+        externalRating: stat?.extAvg ?? item.externalRating,
+        externalRatingCount: stat?.extCount || item.externalRatingCount,
+        externalRatingSource: stat?.extSource || item.externalRatingSource,
         genres: mergedGenres,
         myRating,
         listenedByMe,

@@ -42,6 +42,7 @@ export default function AlbumDetail() {
   const [reviews, setReviews] = useState<LogEntry[] | null>(null);
   const [error, setError] = useState('');
   const [wlBusy, setWlBusy] = useState(false);
+  const [listenedBusy, setListenedBusy] = useState(false);
 
   const [sortBy, setSortBy] = useState<ReviewSort>('recent');
   const [filterBy, setFilterBy] = useState<ReviewFilter>('all');
@@ -101,6 +102,40 @@ export default function AlbumDetail() {
   useEffect(() => {
     loadMine();
   }, [loadMine, version]);
+
+  const toggleListened = async () => {
+    if (!user) return navigate('/login');
+    if (!album || listenedBusy) return;
+    setListenedBusy(true);
+    try {
+      const existing = me?.entries || [];
+      if (existing.length === 0) {
+        await api.createEntry({
+          mbid: album.mbid,
+          rating: null,
+          listenedAt: new Date().toISOString(),
+        });
+        notifyChange(`«${album.title}» marcado como escuchado`);
+        loadMine();
+      } else {
+        const simpleOnly = existing.every((e) => e.rating == null && !e.review?.trim());
+        if (simpleOnly) {
+          for (const e of existing) {
+            await api.deleteEntry(e._id);
+          }
+          notifyChange(`«${album.title}» quitado de escuchados`);
+          loadMine();
+        } else {
+          // Ya tiene nota o reseña: abrir el modal para editar en lugar de borrar accidentalmente
+          openEdit(existing[0]);
+        }
+      }
+    } catch (err) {
+      alert(api.errorMessage(err));
+    } finally {
+      setListenedBusy(false);
+    }
+  };
 
   const toggleWatchlist = async () => {
     if (!user) return navigate('/login');
@@ -277,7 +312,22 @@ export default function AlbumDetail() {
                     : navigate('/login')
                 }
               >
-                ＋ Registrar escucha
+                ＋ Valorar / Diario
+              </Button>
+              <Button
+                id="album-listened-btn"
+                variant={me && me.entries.length > 0 ? 'subtle' : 'ghost'}
+                loading={listenedBusy}
+                onClick={toggleListened}
+                title={
+                  me && me.entries.length > 0
+                    ? me.entries.every((e) => e.rating == null && !e.review?.trim())
+                      ? 'Pulsa para quitar de escuchados'
+                      : 'Ya escuchado (pulsa para editar tu entrada)'
+                    : 'Marcar como escuchado sin poner nota ni reseña'
+                }
+              >
+                {me && me.entries.length > 0 ? '✓ Escuchado' : '✓ Marcar escuchado'}
               </Button>
               <Button
                 id="album-watchlist-btn"
@@ -349,8 +399,10 @@ export default function AlbumDetail() {
                 <p className="eyebrow">Tu valoración</p>
                 {me.rating != null ? (
                   <StarRating value={me.rating} size={20} />
+                ) : me.entries.length > 0 ? (
+                  <span className="album-listened-pill">✓ Escuchado (sin nota)</span>
                 ) : (
-                  <span className="muted small">Aún no lo has puntuado</span>
+                  <span className="muted small">Aún no lo has escuchado</span>
                 )}
               </div>
             )}
