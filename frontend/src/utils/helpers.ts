@@ -84,11 +84,10 @@ export function compressAvatarFile(file: File, size = 256): Promise<string> {
   });
 }
 
-const CREATOR_EMAILS = new Set(['luisruizllamas9@gmail.com']);
+const CREATOR_EMAILS = new Set(['ruizllamasluis@gmail.com']);
 const CREATOR_USERNAMES = new Set(
   [
-    'lr-codes',
-    'lrcodes',
+    'lucho_luchez',
     ...(import.meta.env.VITE_CREATOR_USERNAME
       ? String(import.meta.env.VITE_CREATOR_USERNAME).split(',')
       : []),
