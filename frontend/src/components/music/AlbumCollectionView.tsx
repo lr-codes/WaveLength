@@ -25,6 +25,8 @@ interface Props {
   myRatings?: Record<string, number>;
   hideTagFilter?: boolean;
   emptyMessage?: string;
+  onRemoveItem?: (entry: LogEntry) => void;
+  removeItemTitle?: string;
 }
 
 const DECADE_RANGES: Record<Exclude<DecadeFilter, 'all'>, [number, number]> = {
@@ -53,6 +55,8 @@ export default function AlbumCollectionView({
   myRatings = {},
   hideTagFilter = false,
   emptyMessage = 'No hay álbumes en esta colección.',
+  onRemoveItem,
+  removeItemTitle = 'Quitar',
 }: Props) {
   const [query, setQuery] = useState('');
   const [sortBy, setSortBy] = useState<AlbumSort>('their_desc');
@@ -511,7 +515,7 @@ export default function AlbumCollectionView({
               else if (sortBy === 'avg_desc' && e.album.ratingCount > 0) {
                 badge = `Media: ${e.album.averageRating.toFixed(1)}★`;
               }
-              return (
+              const card = (
                 <AlbumCard
                   key={e.album.mbid}
                   mbid={e.album.mbid}
@@ -523,6 +527,21 @@ export default function AlbumCollectionView({
                   badge={badge}
                   listened={e.rating == null}
                 />
+              );
+              if (!onRemoveItem) return card;
+              return (
+                <div key={e.album.mbid} className="list-album-item">
+                  {card}
+                  <button
+                    type="button"
+                    className="list-album-item__remove"
+                    title={removeItemTitle}
+                    aria-label={removeItemTitle}
+                    onClick={() => onRemoveItem(e)}
+                  >
+                    ✕
+                  </button>
+                </div>
               );
             })}
           </div>

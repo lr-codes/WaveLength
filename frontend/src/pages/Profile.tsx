@@ -95,9 +95,16 @@ export default function Profile() {
   const [selectedFavGenre, setSelectedFavGenre] = useState<string>('');
   const [editingFavSlot, setEditingFavSlot] = useState<number | null>(null);
 
-  // Mini-lista de etiqueta abierta + mapa de mis notas para comparar
+  // Mini-lista de etiqueta abierta + mapa de mis notas para comparar + gestor de etiquetas
   const [activeTag, setActiveTag] = useState<string | null>(null);
   const [myRatings, setMyRatings] = useState<Record<string, number>>({});
+  const [tagModalMode, setTagModalMode] = useState<'create' | 'add-albums' | 'rename' | null>(null);
+  const [tagModalSource, setTagModalSource] = useState('');
+  const [tagModalName, setTagModalName] = useState('');
+  const [tagAlbumQuery, setTagAlbumQuery] = useState('');
+  const [tagSelectedIds, setTagSelectedIds] = useState<string[]>([]);
+  const [tagBusy, setTagBusy] = useState(false);
+  const [tagError, setTagError] = useState('');
 
   // Spotify personal (pestaña Spotify en perfil propio)
   const [range, setRange] = useState<SpotifyRange>('medium_term');
@@ -536,6 +543,119 @@ export default function Profile() {
       tabsNavRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }, 30);
   };
+
+  const openCreateTagModal = () => {
+    setTagModalSource('');
+    setTagModalName('');
+    setTagAlbumQuery('');
+    setTagSelectedIds([]);
+    setTagError('');
+    setTagModalMode('create');
+  };
+
+  const openAddAlbumsToTagModal = (tagName: string) => {
+    setTagModalSource(tagName);
+    setTagModalName(tagName);
+    setTagAlbumQuery('');
+    setTagSelectedIds([]);
+    setTagError('');
+    setTagModalMode('add-albums');
+  };
+
+  const openRenameTagModal = (tagName: string) => {
+    setTagModalSource(tagName);
+    setTagModalName(tagName);
+    setTagError('');
+    setTagModalMode('rename');
+  };
+
+  const handleDeleteTag = async (tagName: string, count: number) => {
+    if (
+      !confirm(
+        `¿Eliminar la etiqueta #${tagName} de ${count} ${count === 1 ? 'álbum' : 'álbumes'}? Los álbumes seguirán en tu diario.`
+      )
+    ) {
+      return;
+    }
+    try {
+      await api.deleteUserTag(tagName);
+      if (activeTag === tagName) setActiveTag(null);
+      notifyChange(`Etiqueta #${tagName} eliminada`);
+    } catch (err) {
+      alert(api.errorMessage(err));
+    }
+  };
+
+  const handleRemoveAlbumFromTag = async (tagName: string, entry: LogEntry) => {
+    try {
+      await api.removeTagFromAlbum(tagName, entry.album._id);
+      notifyChange(`«${entry.album.title}» quitado de #${tagName}`);
+    } catch (err) {
+      alert(api.errorMessage(err));
+    }
+  };
+
+  const handleSaveTagModal = async (e: FormEvent) => {
+    e.preventDefault();
+    setTagError('');
+    const clean = normalizeTag(tagModalName);
+    if (!clean) {
+      setTagError('Escribe un nombre válido para la etiqueta.');
+      return;
+    }
+    if (clean === 'spoiler') {
+      setTagError('El nombre «spoiler» está reservado.');
+      return;
+    }
+
+    setTagBusy(true);
+    try {
+      if (tagModalMode === 'rename') {
+        if (clean === tagModalSource) {
+          setTagModalMode(null);
+          return;
+        }
+        await api.renameUserTag(tagModalSource, clean);
+        if (activeTag === tagModalSource) setActiveTag(clean);
+        notifyChange(`Etiqueta #${tagModalSource} renombrada a #${clean}`);
+        setTagModalMode(null);
+      } else {
+        if (tagSelectedIds.length === 0) {
+          setTagError('Selecciona al menos un álbum de tu colección.');
+          setTagBusy(false);
+          return;
+        }
+        await api.addTagToEntries(clean, tagSelectedIds);
+        notifyChange(
+          tagModalMode === 'create'
+            ? `Etiqueta #${clean} creada con ${tagSelectedIds.length} ${tagSelectedIds.length === 1 ? 'álbum' : 'álbumes'}`
+            : `Añadidos ${tagSelectedIds.length} ${tagSelectedIds.length === 1 ? 'álbum' : 'álbumes'} a #${clean}`
+        );
+        setActiveTag(clean);
+        setTagModalMode(null);
+      }
+    } catch (err) {
+      setTagError(api.errorMessage(err));
+    } finally {
+      setTagBusy(false);
+    }
+  };
+
+  const tagCandidateAlbums = useMemo(() => {
+    if (tagModalMode !== 'create' && tagModalMode !== 'add-albums') return [];
+    const targetTag = tagModalMode === 'add-albums' ? normalizeTag(tagModalSource) : '';
+    const q = tagAlbumQuery.trim().toLowerCase();
+    return uniqueAlbums
+      .filter((e) => {
+        if (targetTag && (e.tags || []).some((t) => normalizeTag(t) === targetTag)) return false;
+        if (!q) return true;
+        return (
+          e.album.title.toLowerCase().includes(q) ||
+          e.album.artist.toLowerCase().includes(q)
+        );
+      })
+      .slice(0, 60);
+  }, [uniqueAlbums, tagModalMode, tagModalSource, tagAlbumQuery]);
 
   const isCreator = isCreatorAccount(displayUsername, isOwn ? me?.email : u?.email);
   const currentListeningAlbum: Album | null = u?.currentlyListening || null;
@@ -1096,14 +1216,14 @@ export default function Profile() {
         </section>
       )}
 
-      {/* PESTAÑA ETIQUETAS (Mini-listas automáticas con multi-filtros combinables + ordenación) */}
+      {/* PESTAÑA ETIQUETAS (Mini-listas automáticas con multi-filtros combinables + gestión completa) */}
       {tab === 'tags' && (
         <section className="section">
           {entries === null ? (
             <SkeletonGrid count={4} />
           ) : activeTagList ? (
             <>
-              <div className="section__head">
+              <div className="section__head tag-head-bar">
                 <div>
                   <span className="section__label">MINI-LISTA DE ETIQUETA</span>
                   <h2>
@@ -1115,13 +1235,42 @@ export default function Profile() {
                     </span>
                   </h2>
                 </div>
-                <button
-                  type="button"
-                  className="btn btn--ghost btn--sm"
-                  onClick={() => setActiveTag(null)}
-                >
-                  ← Todas las etiquetas
-                </button>
+                <div className="tag-head-bar__actions">
+                  {isOwn && (
+                    <>
+                      <Button
+                        id="tag-add-albums-btn"
+                        size="sm"
+                        onClick={() => openAddAlbumsToTagModal(activeTagList.tag)}
+                      >
+                        ＋ Añadir álbumes
+                      </Button>
+                      <Button
+                        id="tag-rename-btn"
+                        size="sm"
+                        variant="subtle"
+                        onClick={() => openRenameTagModal(activeTagList.tag)}
+                      >
+                        ✏️ Renombrar
+                      </Button>
+                      <Button
+                        id="tag-delete-btn"
+                        size="sm"
+                        variant="danger"
+                        onClick={() => handleDeleteTag(activeTagList.tag, activeTagList.entries.length)}
+                      >
+                        🗑️ Eliminar
+                      </Button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn--ghost btn--sm"
+                    onClick={() => setActiveTag(null)}
+                  >
+                    ← Todas
+                  </button>
+                </div>
               </div>
 
               <AlbumCollectionView
@@ -1130,58 +1279,113 @@ export default function Profile() {
                 hasMe={!!me}
                 myRatings={myRatings}
                 hideTagFilter
+                onRemoveItem={
+                  isOwn ? (entry) => handleRemoveAlbumFromTag(activeTagList.tag, entry) : undefined
+                }
+                removeItemTitle={`Quitar de #${activeTagList.tag}`}
                 emptyMessage={`No hay álbumes en #${activeTagList.tag}.`}
               />
             </>
-          ) : tagMiniLists.length === 0 ? (
-            <EmptyState>
-              <p>
-                {isOwn
-                  ? 'Aún no has puesto etiquetas a ningún álbum.'
-                  : 'Este usuario todavía no ha creado etiquetas.'}
-              </p>
-              <p className="muted small mt-xs">
-                Cuando añades etiquetas (ej. <code>#noche</code>, <code>#vinilo</code>, <code>#favorito</code>) al
-                valorar un álbum, se crea automáticamente aquí su mini-lista filtrable.
-              </p>
-            </EmptyState>
           ) : (
-            <div className="tag-minilists-grid">
-              {tagMiniLists.map((ml) => (
-                <button
-                  key={ml.tag}
-                  type="button"
-                  className="card tag-minilist-card"
-                  onClick={() => setActiveTag(ml.tag)}
-                >
-                  <div className="list-card__covers">
-                    {[0, 1, 2, 3].map((i) => {
-                      const item = ml.entries[i];
-                      return item ? (
-                        <img
-                          key={i}
-                          src={item.album.coverImage || FALLBACK_COVER}
-                          alt=""
-                          className="list-card__thumb"
-                          onError={(e) => {
-                            e.currentTarget.src = FALLBACK_COVER;
-                          }}
-                        />
-                      ) : (
-                        <div key={i} className="list-card__thumb list-card__thumb--empty" />
-                      );
-                    })}
+            <>
+              {isOwn && (
+                <div className="section__head mb-sm">
+                  <div>
+                    <span className="section__label">ORGANIZACIÓN PERSONAL</span>
+                    <h2>Tus etiquetas ({tagMiniLists.length})</h2>
                   </div>
-                  <div className="tag-minilist-card__body">
-                    <strong>#{ml.tag}</strong>
-                    <span className="muted small">
-                      {ml.entries.length} {ml.entries.length === 1 ? 'álbum' : 'álbumes'}
-                      {ml.avgRating != null ? ` · ★ ${ml.avgRating.toFixed(1)}` : ''}
-                    </span>
-                  </div>
-                </button>
-              ))}
-            </div>
+                  <Button
+                    id="tag-create-btn"
+                    size="sm"
+                    disabled={uniqueAlbums.length === 0}
+                    onClick={openCreateTagModal}
+                  >
+                    ＋ Nueva etiqueta
+                  </Button>
+                </div>
+              )}
+
+              {tagMiniLists.length === 0 ? (
+                <EmptyState>
+                  <p>
+                    {isOwn
+                      ? 'Aún no has puesto etiquetas a ningún álbum.'
+                      : 'Este usuario todavía no ha creado etiquetas.'}
+                  </p>
+                  <p className="muted small mt-xs">
+                    {isOwn
+                      ? 'Pulsa «＋ Nueva etiqueta» arriba o añade etiquetas (ej. #noche, #vinilo, #favorito) al valorar un álbum.'
+                      : 'Cuando añada etiquetas a sus álbumes aparecerán aquí.'}
+                  </p>
+                </EmptyState>
+              ) : (
+                <div className="tag-minilists-grid">
+                  {tagMiniLists.map((ml) => (
+                    <div key={ml.tag} className="card tag-minilist-card tag-minilist-card--wrap">
+                      <button
+                        type="button"
+                        className="tag-minilist-card__main"
+                        onClick={() => setActiveTag(ml.tag)}
+                      >
+                        <div className="list-card__covers">
+                          {[0, 1, 2, 3].map((i) => {
+                            const item = ml.entries[i];
+                            return item ? (
+                              <img
+                                key={i}
+                                src={item.album.coverImage || FALLBACK_COVER}
+                                alt=""
+                                className="list-card__thumb"
+                                onError={(e) => {
+                                  e.currentTarget.src = FALLBACK_COVER;
+                                }}
+                              />
+                            ) : (
+                              <div key={i} className="list-card__thumb list-card__thumb--empty" />
+                            );
+                          })}
+                        </div>
+                        <div className="tag-minilist-card__body">
+                          <strong>#{ml.tag}</strong>
+                          <span className="muted small">
+                            {ml.entries.length} {ml.entries.length === 1 ? 'álbum' : 'álbumes'}
+                            {ml.avgRating != null ? ` · ★ ${ml.avgRating.toFixed(1)}` : ''}
+                          </span>
+                        </div>
+                      </button>
+                      {isOwn && (
+                        <div className="tag-minilist-card__actions">
+                          <button
+                            type="button"
+                            className="btn btn--ghost btn--sm"
+                            title={`Añadir álbumes a #${ml.tag}`}
+                            onClick={() => openAddAlbumsToTagModal(ml.tag)}
+                          >
+                            ＋
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn--ghost btn--sm"
+                            title={`Renombrar #${ml.tag}`}
+                            onClick={() => openRenameTagModal(ml.tag)}
+                          >
+                            ✏️
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn--ghost btn--sm tag-minilist-card__del"
+                            title={`Eliminar #${ml.tag}`}
+                            onClick={() => handleDeleteTag(ml.tag, ml.entries.length)}
+                          >
+                            🗑️
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
           )}
         </section>
       )}
@@ -1586,6 +1790,118 @@ export default function Profile() {
               </Button>
               <Button type="submit" loading={savingEdit}>
                 Guardar cambios
+              </Button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Modal de gestión de etiquetas (crear, renombrar, añadir álbumes) */}
+      {tagModalMode && (
+        <div
+          className="modal-backdrop"
+          onMouseDown={(e) => e.target === e.currentTarget && !tagBusy && setTagModalMode(null)}
+        >
+          <form className="modal glass" onSubmit={handleSaveTagModal} role="dialog" aria-modal="true">
+            <button
+              type="button"
+              className="modal__close"
+              onClick={() => !tagBusy && setTagModalMode(null)}
+              aria-label="Cerrar"
+            >
+              ×
+            </button>
+            <span className="eyebrow eyebrow--green">GESTIÓN DE ETIQUETAS</span>
+            <h2 className="mb-sm">
+              {tagModalMode === 'rename'
+                ? `Renombrar #${tagModalSource}`
+                : tagModalMode === 'add-albums'
+                  ? `Añadir álbumes a #${tagModalSource}`
+                  : 'Crear nueva etiqueta'}
+            </h2>
+
+            {tagModalMode !== 'add-albums' && (
+              <Input
+                id="tag-modal-name"
+                label={tagModalMode === 'rename' ? 'Nuevo nombre de la etiqueta' : 'Nombre de la etiqueta'}
+                placeholder="Ej: vinilo, noche, favoritos-90s…"
+                autoFocus
+                required
+                value={tagModalName}
+                onChange={(e) => setTagModalName(e.target.value)}
+              />
+            )}
+
+            {tagModalMode === 'rename' && (
+              <p className="muted small">
+                Se actualizará en todos tus álbumes con #{tagModalSource}. Si ya existe otra etiqueta con el nuevo
+                nombre, se fusionarán automáticamente.
+              </p>
+            )}
+
+            {(tagModalMode === 'create' || tagModalMode === 'add-albums') && (
+              <div className="field mt-sm">
+                <span className="field__label">
+                  Selecciona álbumes de tu colección ({tagSelectedIds.length} seleccionados)
+                </span>
+                <input
+                  type="search"
+                  className="input"
+                  placeholder="Filtrar tus álbumes por título o artista…"
+                  value={tagAlbumQuery}
+                  onChange={(e) => setTagAlbumQuery(e.target.value)}
+                />
+                <div className="tag-album-picker">
+                  {tagCandidateAlbums.length === 0 ? (
+                    <p className="muted small">No hay álbumes disponibles para añadir.</p>
+                  ) : (
+                    tagCandidateAlbums.map((entry) => {
+                      const checked = tagSelectedIds.includes(entry._id);
+                      return (
+                        <button
+                          key={entry._id}
+                          type="button"
+                          className={`tag-album-option ${checked ? 'is-selected' : ''}`}
+                          onClick={() =>
+                            setTagSelectedIds((prev) =>
+                              prev.includes(entry._id)
+                                ? prev.filter((x) => x !== entry._id)
+                                : [...prev, entry._id]
+                            )
+                          }
+                        >
+                          <img
+                            src={entry.album.coverImage || FALLBACK_COVER}
+                            alt=""
+                            onError={(e) => {
+                              e.currentTarget.src = FALLBACK_COVER;
+                            }}
+                          />
+                          <span className="tag-album-option__info">
+                            <strong>{entry.album.title}</strong>
+                            <small>{entry.album.artist}</small>
+                          </span>
+                          <span className="tag-album-option__check">{checked ? '✓' : '+'}</span>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            )}
+
+            {tagError && <p className="error mt-xs">{tagError}</p>}
+
+            <div className="modal__actions">
+              <Button type="button" variant="ghost" disabled={tagBusy} onClick={() => setTagModalMode(null)}>
+                Cancelar
+              </Button>
+              <Button type="submit" loading={tagBusy}>
+                {tagModalMode === 'rename'
+                  ? 'Guardar nombre'
+                  : tagModalMode === 'add-albums'
+                    ? `Añadir (${tagSelectedIds.length})`
+                    : `Crear etiqueta (${tagSelectedIds.length})`}
               </Button>
             </div>
           </form>

@@ -468,6 +468,183 @@ export async function getMyTags(): Promise<string[]> {
   return [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([t]) => t);
 }
 
+function cleanUserTag(raw: string): string {
+  return raw.trim().replace(/^#+/, '').replace(/\s+/g, ' ').toLowerCase();
+}
+
+export async function renameUserTag(oldTag: string, newTag: string): Promise<{ updated: number }> {
+  if (!isSupabaseConfigured()) throw new Error('Requiere conexión con Supabase');
+  const { data: authData } = await supabase.auth.getUser();
+  if (!authData?.user) throw new Error('Inicia sesión para gestionar tus etiquetas');
+
+  const cleanOld = cleanUserTag(oldTag);
+  const cleanNew = cleanUserTag(newTag);
+  if (!cleanOld || !cleanNew) throw new Error('Introduce un nombre de etiqueta válido');
+  if (cleanNew === 'spoiler') throw new Error('El nombre «spoiler» está reservado');
+  if (cleanOld === cleanNew) return { updated: 0 };
+
+  const rows = await fetchAllRows<{ id: string; tags: string[] | null }>((from, to) =>
+    supabase
+      .from('log_entries')
+      .select('id, tags')
+      .eq('user_id', authData.user.id)
+      .order('id', { ascending: true })
+      .range(from, to)
+  );
+
+  const targets: { id: string; nextTags: string[] }[] = [];
+  for (const r of rows) {
+    const rawTags = Array.isArray(r.tags) ? r.tags : [];
+    const hasOld = rawTags.some((t) => cleanUserTag(t) === cleanOld);
+    if (!hasOld) continue;
+    const nextSet = new Set<string>();
+    for (const t of rawTags) {
+      const c = cleanUserTag(t);
+      if (!c) continue;
+      nextSet.add(c === cleanOld ? cleanNew : c);
+    }
+    targets.push({ id: r.id, nextTags: Array.from(nextSet) });
+  }
+
+  for (let i = 0; i < targets.length; i += 10) {
+    const batch = targets.slice(i, i + 10);
+    await Promise.all(
+      batch.map(async (item) => {
+        const { error } = await supabase
+          .from('log_entries')
+          .update({ tags: item.nextTags })
+          .eq('id', item.id)
+          .eq('user_id', authData.user.id);
+        if (error) throw new Error(error.message);
+      })
+    );
+  }
+
+  return { updated: targets.length };
+}
+
+export async function deleteUserTag(tag: string): Promise<{ updated: number }> {
+  if (!isSupabaseConfigured()) throw new Error('Requiere conexión con Supabase');
+  const { data: authData } = await supabase.auth.getUser();
+  if (!authData?.user) throw new Error('Inicia sesión para gestionar tus etiquetas');
+
+  const cleanTarget = cleanUserTag(tag);
+  if (!cleanTarget) return { updated: 0 };
+
+  const rows = await fetchAllRows<{ id: string; tags: string[] | null }>((from, to) =>
+    supabase
+      .from('log_entries')
+      .select('id, tags')
+      .eq('user_id', authData.user.id)
+      .order('id', { ascending: true })
+      .range(from, to)
+  );
+
+  const targets: { id: string; nextTags: string[] }[] = [];
+  for (const r of rows) {
+    const rawTags = Array.isArray(r.tags) ? r.tags : [];
+    const hasTag = rawTags.some((t) => cleanUserTag(t) === cleanTarget);
+    if (!hasTag) continue;
+    const nextTags = rawTags
+      .map((t) => cleanUserTag(t))
+      .filter((c) => c && c !== cleanTarget);
+    targets.push({ id: r.id, nextTags: Array.from(new Set(nextTags)) });
+  }
+
+  for (let i = 0; i < targets.length; i += 10) {
+    const batch = targets.slice(i, i + 10);
+    await Promise.all(
+      batch.map(async (item) => {
+        const { error } = await supabase
+          .from('log_entries')
+          .update({ tags: item.nextTags })
+          .eq('id', item.id)
+          .eq('user_id', authData.user.id);
+        if (error) throw new Error(error.message);
+      })
+    );
+  }
+
+  return { updated: targets.length };
+}
+
+export async function addTagToEntries(tag: string, entryIds: string[]): Promise<{ updated: number }> {
+  if (!isSupabaseConfigured()) throw new Error('Requiere conexión con Supabase');
+  const { data: authData } = await supabase.auth.getUser();
+  if (!authData?.user) throw new Error('Inicia sesión para gestionar tus etiquetas');
+
+  const cleanTag = cleanUserTag(tag);
+  if (!cleanTag) throw new Error('Introduce un nombre de etiqueta válido');
+  if (cleanTag === 'spoiler') throw new Error('El nombre «spoiler» está reservado');
+  if (!entryIds.length) return { updated: 0 };
+
+  const uniqueIds = Array.from(new Set(entryIds));
+  const idChunks = chunkArray(uniqueIds, 50);
+  const fetched = await Promise.all(
+    idChunks.map((chunk) =>
+      supabase
+        .from('log_entries')
+        .select('id, tags')
+        .eq('user_id', authData.user.id)
+        .in('id', chunk)
+        .then((r) => r.data || [], () => [] as any[])
+    )
+  );
+  const rows = fetched.flat();
+
+  const targets: { id: string; nextTags: string[] }[] = [];
+  for (const r of rows) {
+    const cur = (Array.isArray(r.tags) ? r.tags : []).map((t: string) => cleanUserTag(t)).filter(Boolean);
+    if (cur.includes(cleanTag)) continue;
+    targets.push({ id: r.id, nextTags: Array.from(new Set([...cur, cleanTag])) });
+  }
+
+  for (let i = 0; i < targets.length; i += 10) {
+    const batch = targets.slice(i, i + 10);
+    await Promise.all(
+      batch.map(async (item) => {
+        const { error } = await supabase
+          .from('log_entries')
+          .update({ tags: item.nextTags })
+          .eq('id', item.id)
+          .eq('user_id', authData.user.id);
+        if (error) throw new Error(error.message);
+      })
+    );
+  }
+
+  return { updated: targets.length };
+}
+
+export async function removeTagFromAlbum(tag: string, albumId: string): Promise<void> {
+  if (!isSupabaseConfigured()) throw new Error('Requiere conexión con Supabase');
+  const { data: authData } = await supabase.auth.getUser();
+  if (!authData?.user) throw new Error('Inicia sesión para gestionar tus etiquetas');
+
+  const cleanTarget = cleanUserTag(tag);
+  if (!cleanTarget || !albumId) return;
+
+  const { data: rows } = await supabase
+    .from('log_entries')
+    .select('id, tags')
+    .eq('user_id', authData.user.id)
+    .eq('album_id', albumId);
+
+  for (const r of rows || []) {
+    const rawTags = Array.isArray(r.tags) ? r.tags : [];
+    if (!rawTags.some((t: string) => cleanUserTag(t) === cleanTarget)) continue;
+    const nextTags = Array.from(
+      new Set(rawTags.map((t: string) => cleanUserTag(t)).filter((c: string) => c && c !== cleanTarget))
+    );
+    const { error } = await supabase
+      .from('log_entries')
+      .update({ tags: nextTags })
+      .eq('id', r.id)
+      .eq('user_id', authData.user.id);
+    if (error) throw new Error(error.message);
+  }
+}
+
 async function loadProfileExtras(profile: any): Promise<{
   currentlyListening: Album | null;
   currentlyListeningUpdatedAt: string | null;
