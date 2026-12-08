@@ -995,6 +995,7 @@ button, input, textarea, select {
   display: flex;
   gap: 2.5rem;
   align-items: flex-start;
+  padding-top: 2.4rem;
   padding-bottom: 2.5rem;
   border-bottom: 1px solid var(--border-subtle);
 }
@@ -7072,10 +7073,10 @@ button, input, textarea, select {
     transform: translateY(-3px) rotate(-0.9deg);
   }
 
-  /* En la ficha del álbum sale hacia ARRIBA para no tapar nunca el título ni el artista */
+  /* En la ficha del álbum sale hacia ARRIBA con espacio seguro bajo el header */
   .album-hero__sleeve:hover .album-vinyl--hero {
     opacity: 1;
-    transform: translateY(-24%) scale(1);
+    transform: translateY(-20%) scale(1);
   }
 
   .album-hero__sleeve:hover .album-vinyl__disc {
@@ -7089,7 +7090,7 @@ button, input, textarea, select {
 
 .album-hero__sleeve.is-vinyl-out .album-vinyl--hero {
   opacity: 1;
-  transform: translateY(-24%) scale(1);
+  transform: translateY(-20%) scale(1);
 }
 
 .album-hero__sleeve.is-vinyl-out .album-vinyl__disc {
@@ -7110,12 +7111,16 @@ button, input, textarea, select {
 }
 
 @media (max-width: 768px) {
+  .album-hero {
+    padding-top: 2.2rem;
+  }
+
   .album-hero__sleeve {
     width: min(210px, 62vw);
     height: min(210px, 62vw);
   }
 
   .album-hero__sleeve.is-vinyl-out .album-vinyl--hero {
-    transform: translateY(-22%) scale(0.98);
+    transform: translateY(-19%) scale(0.98);
   }
 }
