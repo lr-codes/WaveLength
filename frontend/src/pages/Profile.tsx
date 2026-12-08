@@ -1119,7 +1119,7 @@ export default function Profile() {
               </EmptyState>
             ) : (
               <div className="poster-row">
-                {uniqueAlbums.slice(0, 8).map((e) => (
+                {uniqueAlbums.slice(0, 12).map((e) => (
                   <AlbumCard
                     key={e.album.mbid}
                     mbid={e.album.mbid}
