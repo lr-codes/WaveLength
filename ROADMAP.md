@@ -160,6 +160,29 @@ Documento vivo con el estado actual del proyecto, las funcionalidades ya complet
 
 ---
 
+### 11. ⬜ Publicación en tiendas móviles (Google Play y Apple App Store)
+- **Progreso actual:** Base inicial preparada ([`frontend/capacitor.config.json`](frontend/capacitor.config.json) y assets PWA en `frontend/public/`), pero aún sin paquetes de Capacitor instalados ni proyectos nativos `android/` / `ios/`.
+- **Preparación técnica común (Capacitor):**
+  - [ ] Instalar `@capacitor/core`, `@capacitor/cli`, `@capacitor/android` y `@capacitor/ios` en `frontend/` y generar proyectos nativos tras `npm run build`.
+  - [ ] Definir un `appId` único definitivo (revisar si `com.wavelength.app` está libre), eliminar `"cleartext": true` en producción y asegurar llamadas 100% HTTPS.
+  - [ ] Configurar **Deep Links / URL Schemes** para redirecciones de autenticación (Supabase / Spotify OAuth) de vuelta a la app.
+  - [ ] Adaptar `safe-area-inset` (notch y barra inferior en iOS), iconos adaptativos y splash screens nativos.
+  - [ ] Implementar **eliminación de cuenta in-app** (y enlace web), obligatorio en ambas tiendas al permitir registro de usuarios.
+  - [ ] Publicar una **Política de privacidad** en URL pública.
+- **Google Play (Android):**
+  - [ ] Crear cuenta en **Google Play Console** ($25 USD pago único) y completar verificación de identidad.
+  - [ ] Compilar y firmar el **Android App Bundle (`.aab`)** con **Android Studio** (compatible con Windows) y Play App Signing.
+  - [ ] Superar la **prueba cerrada obligatoria** para cuentas personales nuevas: mínimo **12 testers activos durante 14 días consecutivos**.
+  - [ ] Completar ficha de tienda (icono `512×512`, gráfico `1024×500`, capturas, clasificación IARC y formulario de Seguridad de datos).
+- **Apple App Store (iOS):**
+  - [ ] Suscribirse al **Apple Developer Program** ($99 USD/año).
+  - [ ] Configurar entorno de compilación en **macOS + Xcode** (Mac físico/en la nube o CI/CD con runners macOS como GitHub Actions, Codemagic o Ionic Appflow) para generar y subir el `.ipa`.
+  - [ ] Pulir la experiencia nativa para cumplir la **Guideline 4.2** (evitar rechazo por "web envuelta": navegación fluida, soporte móvil cuidado y funciones nativas como háptica, compartir nativo o notificaciones push).
+  - [ ] Añadir **Sign in with Apple** si se ofrece cualquier otro inicio de sesión social (Google, etc.).
+  - [ ] Completar pruebas en **TestFlight**, etiquetas de privacidad (*App Privacy*), capturas para iPhone y cuenta demo para los revisores de Apple.
+
+---
+
 ## 🗂️ Orden sugerido de implementación
 
 1. ✅ **Conectividad completa con Spotify + Pop-up 70% (±5%)** *(credenciales y widget activos; pendiente solo tabla ligera de escuchas de pistas en Supabase)*.
@@ -171,3 +194,4 @@ Documento vivo con el estado actual del proyecto, las funcionalidades ya complet
 7. ⬜ **Nuevos lanzamientos añadidos por usuarios + control de veracidad**.
 8. ⬜ **Página de recomendaciones** *(detección de géneros/artistas que más escuchas + sugerencias personalizadas)*.
 9. ⬜ **Posible migración del backend a NestJS** *(cuando se necesiten cron jobs, caché compartida, WebSockets o una API centralizada dedicada)*.
+10. ⬜ **Publicación en Google Play y Apple App Store** *(empaquetado con Capacitor, requisitos legales/técnicos y despliegue Android/iOS)*.
