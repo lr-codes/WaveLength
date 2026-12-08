@@ -376,6 +376,7 @@ export default function AlbumDetail() {
               <Button
                 id="album-listened-btn"
                 variant={me && me.entries.length > 0 ? 'subtle' : 'ghost'}
+                className={me && me.entries.length > 0 ? 'btn--listened' : undefined}
                 loading={listenedBusy}
                 onClick={toggleListened}
                 title={
@@ -386,7 +387,7 @@ export default function AlbumDetail() {
                     : 'Añadir a tu colección como escuchado sin nota ni entrada en diario'
                 }
               >
-                {me && me.entries.length > 0 ? '✓ Escuchado' : '✓ Escuchado'}
+                {me && me.entries.length > 0 ? '✓ Escuchado' : '○ No escuchado'}
               </Button>
               <Button
                 id="album-like-btn"

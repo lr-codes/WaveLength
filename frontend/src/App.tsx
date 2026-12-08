@@ -3,6 +3,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { LogModalProvider } from './context/LogModalContext';
 import { AlbumActionsProvider } from './context/AlbumActionsContext';
 import { SpotifySuggestionsProvider } from './context/SpotifySuggestionsContext';
+import { NowPlayingProvider } from './context/NowPlayingContext';
 import { AlbumTransitionProvider } from './context/AlbumTransitionContext';
 import Header from './components/layout/Header';
 import Footer from './components/layout/Footer';
@@ -59,14 +60,16 @@ export default function App() {
           <LogModalProvider>
             <AlbumActionsProvider>
               <SpotifySuggestionsProvider>
-                <div className="app">
-                  <Header />
-                  <main className="main">
-                    <AnimatedRoutes />
-                  </main>
-                  <Footer />
-                  <BottomNav />
-                </div>
+                <NowPlayingProvider>
+                  <div className="app">
+                    <Header />
+                    <main className="main">
+                      <AnimatedRoutes />
+                    </main>
+                    <Footer />
+                    <BottomNav />
+                  </div>
+                </NowPlayingProvider>
               </SpotifySuggestionsProvider>
             </AlbumActionsProvider>
           </LogModalProvider>

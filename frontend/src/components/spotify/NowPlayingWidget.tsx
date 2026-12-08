@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import * as api from '../../services/api';
-import { useAuth } from '../../context/AuthContext';
+import { useNowPlaying } from '../../context/NowPlayingContext';
 import { useLogModal } from '../../context/LogModalContext';
 import { useAlbumTransition } from '../../context/AlbumTransitionContext';
 import { FALLBACK_COVER, formatDuration } from '../../utils/helpers';
-import type { NowPlaying, Track } from '../../types';
+import type { Track } from '../../types';
 
 interface AnchorPos {
-  top: number;
+  top?: number;
+  bottom?: number;
   left: number;
   width: number;
   originX: string;
+  originY: 'top' | 'bottom';
 }
 
 const normTrack = (s: string) =>
@@ -23,23 +25,33 @@ const normTrack = (s: string) =>
 
 /**
  * Widget "Escuchando ahora" de Spotify:
- * - Pill animado en la barra superior con progreso en vivo.
- * - Al pulsarlo, despliega una ventana flotante Liquid Glass justo debajo del propio widget,
+ * - Pill animado en la barra superior con progreso en vivo (visible en escritorio; en móvil se mueve al botón ＋ inferior).
+ * - Al pulsarlo (o desde el menú del botón ＋ en móvil), despliega una ventana flotante Liquid Glass
  *   con portada a la izquierda y lista completa con scroll centrada en la canción actual a la derecha.
  * - Al pulsar «Hacer grande» (o la portada), se agranda suavemente hasta abrir la ficha del álbum.
  */
 export default function NowPlayingWidget() {
-  const { user } = useAuth();
+  const {
+    np,
+    liveProgress,
+    pct,
+    refresh: fetchLatestNowPlaying,
+    sheetOpen: open,
+    openSheet,
+    closeSheet: closeSheetContext,
+    sheetFromBottom,
+  } = useNowPlaying();
   const { openLog } = useLogModal();
   const { openAlbum } = useAlbumTransition();
 
-  const [np, setNp] = useState<NowPlaying | null>(null);
-  const [liveProgress, setLiveProgress] = useState(0);
-  const [disabled, setDisabled] = useState(false);
-
-  const [open, setOpen] = useState(false);
   const [closing, setClosing] = useState(false);
-  const [anchor, setAnchor] = useState<AnchorPos>({ top: 64, left: 16, width: 460, originX: '50%' });
+  const [anchor, setAnchor] = useState<AnchorPos>({
+    top: 64,
+    left: 16,
+    width: 460,
+    originX: '50%',
+    originY: 'top',
+  });
   const [fallbackTracks, setFallbackTracks] = useState<Track[]>([]);
   const [expandingBusy, setExpandingBusy] = useState(false);
 
@@ -48,55 +60,11 @@ export default function NowPlayingWidget() {
   const tracksListRef = useRef<HTMLDivElement>(null);
   const activeTrackRef = useRef<HTMLDivElement>(null);
 
-  const connected = !!user?.spotify?.connected;
-
-  const fetchLatestNowPlaying = useCallback(async (): Promise<NowPlaying | null> => {
-    if (!connected || disabled) return null;
-    try {
-      const d = await api.getNowPlaying();
-      setNp(d);
-      if (d.playing) setLiveProgress(d.progressMs);
-      return d;
-    } catch (err) {
-      setNp(null);
-      const s = api.errorStatus(err);
-      if (s === 503 || s === 400 || s === 401 || s === 403) setDisabled(true);
-      return null;
-    }
-  }, [connected, disabled]);
-
-  // Polling de Spotify (cada 8s mientras el pop-up está abierto, cada 15s cerrado) + al volver a la app
-  useEffect(() => {
-    if (!connected || disabled) {
-      setNp(null);
-      return;
-    }
-    fetchLatestNowPlaying();
-    const t = window.setInterval(fetchLatestNowPlaying, open ? 8_000 : 15_000);
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') fetchLatestNowPlaying();
-    };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => {
-      window.clearInterval(t);
-      document.removeEventListener('visibilitychange', onVisible);
-    };
-  }, [connected, disabled, open, fetchLatestNowPlaying]);
-
   // Limpiar tracklist de respaldo si cambia el álbum que está sonando
   const currentSpotifyAlbumId = np && np.playing ? np.album.spotifyId : '';
   useEffect(() => {
     setFallbackTracks([]);
   }, [currentSpotifyAlbumId]);
-
-  // Avance suave segundo a segundo de la barra de progreso
-  useEffect(() => {
-    if (!np || !np.playing || np.isPaused) return;
-    const t = window.setInterval(() => {
-      setLiveProgress((p) => Math.min(np.durationMs || p, p + 1000));
-    }, 1000);
-    return () => window.clearInterval(t);
-  }, [np]);
 
   // Cargar tracklist del catálogo como respaldo si Spotify no devolvió pistas
   useEffect(() => {
@@ -118,14 +86,33 @@ export default function NowPlayingWidget() {
     };
   }, [open, np]);
 
-  // Calcular posición anclada justo debajo del pill sin salirse de la pantalla
+  // Calcular posición anclada debajo del pill (escritorio) o encima de la barra inferior (móvil)
   const computeAnchor = useCallback(() => {
     const vw = window.innerWidth;
     const margin = 12;
     const width = Math.min(470, vw - margin * 2);
+
+    if (sheetFromBottom) {
+      const clampedLeft = Math.max(margin, (vw - width) / 2);
+      setAnchor({
+        bottom: 84,
+        left: Math.round(clampedLeft),
+        width: Math.round(width),
+        originX: '50%',
+        originY: 'bottom',
+      });
+      return;
+    }
+
     const rect = pillRef.current?.getBoundingClientRect();
-    if (!rect) {
-      setAnchor({ top: 64, left: Math.max(margin, (vw - width) / 2), width, originX: '50%' });
+    if (!rect || rect.width === 0) {
+      setAnchor({
+        top: 64,
+        left: Math.max(margin, (vw - width) / 2),
+        width,
+        originX: '50%',
+        originY: 'top',
+      });
       return;
     }
     const pillCenterX = rect.left + rect.width / 2;
@@ -137,25 +124,30 @@ export default function NowPlayingWidget() {
       left: Math.round(clampedLeft),
       width: Math.round(width),
       originX,
+      originY: 'top',
     });
-  }, []);
+  }, [sheetFromBottom]);
+
+  useEffect(() => {
+    if (open) {
+      computeAnchor();
+    }
+  }, [open, computeAnchor]);
 
   const closeSheet = useCallback(() => {
     if (!open || closing) return;
     setClosing(true);
     window.setTimeout(() => {
-      setOpen(false);
+      closeSheetContext();
       setClosing(false);
     }, 210);
-  }, [open, closing]);
+  }, [open, closing, closeSheetContext]);
 
   const toggleSheet = () => {
     if (open) {
       closeSheet();
     } else {
-      computeAnchor();
-      setOpen(true);
-      fetchLatestNowPlaying();
+      openSheet(false);
     }
   };
 
@@ -252,7 +244,7 @@ export default function NowPlayingWidget() {
     }
 
     const sourceEl = sheetRef.current;
-    setOpen(false);
+    closeSheetContext();
     setClosing(false);
     setExpandingBusy(false);
 
@@ -280,11 +272,9 @@ export default function NowPlayingWidget() {
 
   if (!np || !np.playing) return null;
 
-  const pct = np.durationMs ? Math.min(100, (liveProgress / np.durationMs) * 100) : 0;
-
   return (
     <>
-      {/* Pill interactivo en la barra superior */}
+      {/* Pill interactivo en la barra superior (oculto en móvil donde se muestra en el botón ＋ inferior) */}
       <button
         ref={pillRef}
         type="button"
@@ -314,17 +304,19 @@ export default function NowPlayingWidget() {
         <span className="now-playing__progress" style={{ width: `${pct}%` }} />
       </button>
 
-      {/* Ventana flotante Liquid Glass anclada justo debajo del widget (sin oscurecer toda la pantalla) */}
+      {/* Ventana flotante Liquid Glass anclada justo debajo del widget o encima del BottomNav en móvil */}
       {open &&
         createPortal(
           <div
             ref={sheetRef}
             className={`np-sheet ${closing ? 'np-sheet--closing' : ''}`}
             style={{
-              top: `${anchor.top}px`,
+              ...(anchor.bottom !== undefined
+                ? { bottom: `calc(${anchor.bottom}px + var(--safe-bottom))` }
+                : { top: `${anchor.top ?? 64}px` }),
               left: `${anchor.left}px`,
               width: `${anchor.width}px`,
-              transformOrigin: `${anchor.originX} top`,
+              transformOrigin: `${anchor.originX} ${anchor.originY}`,
             }}
             role="dialog"
             aria-label={`Escuchando ${np.album.title}`}

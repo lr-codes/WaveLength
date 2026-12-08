@@ -428,7 +428,7 @@ export function AlbumActionsProvider({ children }: { children: ReactNode }) {
                     >
                       <span className="action-quick-btn__icon">{optListened ? '✓' : '◎'}</span>
                       <span className="action-quick-btn__label">
-                        {optListened ? 'Escuchado' : 'Escuchado'}
+                        {optListened ? 'Escuchado' : 'No escuchado'}
                       </span>
                     </button>
 

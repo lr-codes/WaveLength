@@ -2,14 +2,24 @@ import { useEffect, useRef, useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useLogModal } from '../../context/LogModalContext';
+import { useNowPlaying } from '../../context/NowPlayingContext';
+import { FALLBACK_COVER } from '../../utils/helpers';
+
+const HALO_RADIUS = 26;
+const HALO_CIRCUMFERENCE = 2 * Math.PI * HALO_RADIUS;
 
 export default function BottomNav() {
   const { user } = useAuth();
   const { openLog, openListeningPicker } = useLogModal();
+  const { np, pct, openSheet } = useNowPlaying();
   const navigate = useNavigate();
 
   const [menuOpen, setMenuOpen] = useState(false);
   const fabWrapRef = useRef<HTMLDivElement>(null);
+
+  const isPlaying = Boolean(np && np.playing);
+  const isPaused = Boolean(np && np.playing && np.isPaused);
+  const haloOffset = HALO_CIRCUMFERENCE * (1 - pct / 100);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -46,6 +56,11 @@ export default function BottomNav() {
     openListeningPicker();
   };
 
+  const handleOpenNowPlayingSheet = () => {
+    setMenuOpen(false);
+    openSheet(true);
+  };
+
   const profilePath = user ? `/u/${user.username}` : '/login';
 
   return (
@@ -77,10 +92,44 @@ export default function BottomNav() {
         <span>Buscar</span>
       </NavLink>
 
-      {/* 3. Centro: Botón ＋ con mini-menú Liquid Glass (Valorar/buscar álbum o Escuchando ahora) */}
+      {/* 3. Centro: Botón ＋ con mini-menú Liquid Glass (en móvil muestra portada + halo de progreso cuando suena música) */}
       <div className="bottom-nav__fab-wrap" ref={fabWrapRef}>
         {menuOpen && (
           <div className="fab-menu" role="menu" aria-label="Acciones rápidas">
+            {isPlaying && np && np.playing && (
+              <button
+                type="button"
+                role="menuitem"
+                id="fab-action-now-playing"
+                className="fab-menu__item fab-menu__np"
+                onClick={handleOpenNowPlayingSheet}
+              >
+                <span className="fab-menu__np-cover">
+                  <img
+                    src={np.album.coverImage || FALLBACK_COVER}
+                    alt={np.album.title}
+                    onError={(e) => {
+                      e.currentTarget.src = FALLBACK_COVER;
+                    }}
+                  />
+                  <span className={`eq ${isPaused ? 'eq--paused' : ''}`} aria-hidden>
+                    <i />
+                    <i />
+                    <i />
+                  </span>
+                </span>
+                <span className="fab-menu__text">
+                  <span className="fab-menu__np-badge">
+                    {isPaused ? 'En pausa · Spotify' : 'Sonando en Spotify'}
+                  </span>
+                  <strong>{np.track}</strong>
+                  <small>{np.artist}</small>
+                </span>
+                <span className="fab-menu__np-chev" aria-hidden>›</span>
+                <span className="fab-menu__np-progress" style={{ width: `${pct}%` }} />
+              </button>
+            )}
+
             <button
               type="button"
               role="menuitem"
@@ -112,18 +161,74 @@ export default function BottomNav() {
 
         <button
           type="button"
-          className={`bottom-nav__fab ${menuOpen ? 'bottom-nav__fab--open' : ''}`}
+          className={`bottom-nav__fab ${menuOpen ? 'bottom-nav__fab--open' : ''} ${isPlaying ? 'bottom-nav__fab--playing' : ''} ${isPaused ? 'bottom-nav__fab--paused' : ''}`}
           onClick={handleFabClick}
           id="nav-tab-rate"
           aria-expanded={menuOpen}
           aria-haspopup="menu"
-          aria-label="Abrir acciones rápidas"
+          aria-label={
+            isPlaying && np && np.playing
+              ? `Sonando ${np.track} de ${np.artist}. Abrir acciones rápidas`
+              : 'Abrir acciones rápidas'
+          }
         >
           <span className="bottom-nav__fab-inner">
-            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+            <svg
+              className="bottom-nav__fab-plus"
+              viewBox="0 0 24 24"
+              width="26"
+              height="26"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
               <line x1="12" y1="5" x2="12" y2="19" />
               <line x1="5" y1="12" x2="19" y2="12" />
             </svg>
+
+            {isPlaying && np && np.playing && (
+              <span className="bottom-nav__fab-np" aria-hidden="true">
+                <svg className="bottom-nav__fab-halo" viewBox="0 0 56 56">
+                  <defs>
+                    <linearGradient id="fab-halo-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stopColor="#1db954" />
+                      <stop offset="100%" stopColor="#4ade80" />
+                    </linearGradient>
+                  </defs>
+                  <circle
+                    className="bottom-nav__fab-halo-track"
+                    cx="28"
+                    cy="28"
+                    r={HALO_RADIUS}
+                  />
+                  <circle
+                    className="bottom-nav__fab-halo-fill"
+                    cx="28"
+                    cy="28"
+                    r={HALO_RADIUS}
+                    strokeDasharray={HALO_CIRCUMFERENCE}
+                    strokeDashoffset={haloOffset}
+                    transform="rotate(-90 28 28)"
+                  />
+                </svg>
+                <img
+                  src={np.album.coverImage || FALLBACK_COVER}
+                  alt=""
+                  className="bottom-nav__fab-cover"
+                  onError={(e) => {
+                    e.currentTarget.src = FALLBACK_COVER;
+                  }}
+                />
+                <span className="bottom-nav__fab-badge">
+                  <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                    <line x1="12" y1="5" x2="12" y2="19" />
+                    <line x1="5" y1="12" x2="19" y2="12" />
+                  </svg>
+                </span>
+              </span>
+            )}
           </span>
         </button>
       </div>

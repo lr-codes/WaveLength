@@ -3097,11 +3097,13 @@ button, input, textarea, select {
   justify-content: center;
 }
 
-.bottom-nav__fab--open .bottom-nav__fab-inner svg {
+.bottom-nav__fab--open .bottom-nav__fab-plus,
+.bottom-nav__fab--open .bottom-nav__fab-badge svg {
   transform: rotate(45deg);
 }
 
-.bottom-nav__fab-inner svg {
+.bottom-nav__fab-plus,
+.bottom-nav__fab-badge svg {
   transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -6186,6 +6188,13 @@ button, input, textarea, select {
   background: rgba(244, 63, 94, 0.16) !important;
 }
 
+.btn--listened {
+  color: #7dd3fc !important;
+  border-color: rgba(56, 189, 248, 0.72) !important;
+  background: rgba(56, 189, 248, 0.16) !important;
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.2);
+}
+
 /* Home 2-card hub & Community Leaderboard */
 .home-hub-grid {
   display: grid;
@@ -6471,5 +6480,183 @@ button, input, textarea, select {
   .lb-genre-picker__search {
     max-width: 100%;
     width: 100%;
+  }
+}
+
+/* ==========================================================================
+   MOBILE NOW PLAYING ON BOTTOM FAB (+) WITH ALBUM COVER & PROGRESS HALO
+   ========================================================================== */
+.bottom-nav__fab-np,
+.fab-menu__np {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  /* Ocultar pill superior de Spotify en móvil para dejar espacio a Top y Para ti */
+  .header #now-playing-widget {
+    display: none;
+  }
+
+  /* Botón ＋ con portada de álbum y halo de progreso circular */
+  .bottom-nav__fab--playing .bottom-nav__fab-plus {
+    display: none;
+  }
+
+  .bottom-nav__fab--playing .bottom-nav__fab-inner {
+    position: relative;
+    width: 54px;
+    height: 54px;
+    background-color: var(--bg-canvas);
+    border: none;
+    transform: translateY(-13px);
+    box-shadow:
+      0 4px 16px rgba(0, 0, 0, 0.55),
+      0 0 0 3px var(--bg-canvas);
+  }
+
+  .bottom-nav__fab--playing:hover .bottom-nav__fab-inner {
+    background-color: var(--bg-canvas);
+    transform: translateY(-14px);
+    box-shadow:
+      0 6px 20px rgba(0, 0, 0, 0.6),
+      0 0 0 3px var(--bg-canvas);
+  }
+
+  .bottom-nav__fab--playing:active .bottom-nav__fab-inner {
+    transform: translateY(-12px) scale(0.96);
+  }
+
+  .bottom-nav__fab-np {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    width: 100%;
+    height: 100%;
+  }
+
+  .bottom-nav__fab-halo {
+    position: absolute;
+    inset: -1px;
+    width: calc(100% + 2px);
+    height: calc(100% + 2px);
+    overflow: visible;
+    pointer-events: none;
+  }
+
+  .bottom-nav__fab-halo-track {
+    fill: none;
+    stroke: rgba(255, 255, 255, 0.14);
+    stroke-width: 3;
+  }
+
+  .bottom-nav__fab-halo-fill {
+    fill: none;
+    stroke: url(#fab-halo-grad);
+    stroke-width: 3.2;
+    stroke-linecap: round;
+    transition: stroke-dashoffset 0.9s linear;
+    filter: drop-shadow(0 0 5px rgba(29, 185, 84, 0.6));
+  }
+
+  .bottom-nav__fab--paused .bottom-nav__fab-halo-fill {
+    stroke: rgba(148, 163, 184, 0.65);
+    filter: none;
+  }
+
+  .bottom-nav__fab-cover {
+    width: 44px;
+    height: 44px;
+    border-radius: var(--radius-full);
+    object-fit: cover;
+    display: block;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+    transition: filter 0.2s ease;
+  }
+
+  .bottom-nav__fab--paused .bottom-nav__fab-cover {
+    filter: brightness(0.78);
+  }
+
+  .bottom-nav__fab-badge {
+    position: absolute;
+    right: -1px;
+    bottom: -1px;
+    width: 19px;
+    height: 19px;
+    border-radius: var(--radius-full);
+    background-color: var(--rym-blue);
+    color: #ffffff;
+    border: 2px solid var(--bg-canvas);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+  }
+
+  /* Fila compacta "Sonando en Spotify" en la parte superior del menú del ＋ en móvil */
+  .fab-menu__np {
+    display: flex;
+    position: relative;
+    overflow: hidden;
+    padding-bottom: 0.72rem;
+    margin-bottom: 0.15rem;
+    border-bottom: 1px solid var(--border-subtle);
+    border-radius: 12px 12px 8px 8px;
+    background: rgba(29, 185, 84, 0.08);
+  }
+
+  .fab-menu__np:hover {
+    background: rgba(29, 185, 84, 0.15);
+  }
+
+  .fab-menu__np-cover {
+    position: relative;
+    width: 36px;
+    height: 36px;
+    border-radius: 8px;
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+
+  .fab-menu__np-cover img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  .fab-menu__np-badge {
+    font-size: 0.64rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--spotify-green);
+    line-height: 1.1;
+    margin-bottom: 2px;
+  }
+
+  .fab-menu__np .fab-menu__text strong,
+  .fab-menu__np .fab-menu__text small {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .fab-menu__np-chev {
+    margin-left: auto;
+    color: var(--text-muted);
+    font-size: 1.15rem;
+    line-height: 1;
+    flex-shrink: 0;
+  }
+
+  .fab-menu__np-progress {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    height: 2px;
+    background: linear-gradient(90deg, var(--spotify-green), #4ade80);
+    transition: width 0.9s linear;
   }
 }
