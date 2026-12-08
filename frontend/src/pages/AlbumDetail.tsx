@@ -46,9 +46,11 @@ export default function AlbumDetail() {
   const [wlBusy, setWlBusy] = useState(false);
   const [listenedBusy, setListenedBusy] = useState(false);
   const [likedBusy, setLikedBusy] = useState(false);
+  const [listeningBusy, setListeningBusy] = useState(false);
   const [likeAnim, setLikeAnim] = useState(false);
   const [listenedAnim, setListenedAnim] = useState(false);
   const [watchAnim, setWatchAnim] = useState(false);
+  const [listeningAnim, setListeningAnim] = useState(false);
 
   const pulseAnim = (setter: (v: boolean) => void) => {
     setter(false);
@@ -207,6 +209,27 @@ export default function AlbumDetail() {
       loadMine();
     } finally {
       setLikedBusy(false);
+    }
+  };
+
+  const isCurrentlyListening = Boolean(album && user?.currentlyListening?.mbid === album.mbid);
+
+  const toggleCurrentlyListening = async () => {
+    if (!user) return navigate('/login');
+    if (!album || listeningBusy) return;
+    const next = !isCurrentlyListening;
+    if (next) pulseAnim(setListeningAnim);
+    setListeningBusy(true);
+    try {
+      await api.setCurrentlyListening(next ? album.mbid : null);
+      await refreshUser().catch(() => undefined);
+      notifyChange(
+        next ? `Ahora escuchando: «${album.title}»` : `«${album.title}» quitado de Escuchando ahora`
+      );
+    } catch (err) {
+      alert(api.errorMessage(err));
+    } finally {
+      setListeningBusy(false);
     }
   };
 
@@ -419,6 +442,23 @@ export default function AlbumDetail() {
                   <HeartIcon size={17} filled={isAlbumLiked} />
                 </span>
                 <span>Me gusta</span>
+              </Button>
+              <Button
+                id="album-listening-now-btn"
+                variant={isCurrentlyListening ? 'subtle' : 'ghost'}
+                className={`btn--anim-target ${isCurrentlyListening ? 'btn--listening' : ''} ${listeningAnim ? 'is-anim-watch' : ''}`}
+                loading={listeningBusy}
+                onClick={toggleCurrentlyListening}
+                title={
+                  isCurrentlyListening
+                    ? 'Quitar de Escuchando ahora en tu perfil'
+                    : 'Fijar este álbum como Escuchando ahora en tu perfil'
+                }
+              >
+                <span className="btn-anim-icon btn-anim-icon--watch" aria-hidden>
+                  🎧
+                </span>
+                <span>{isCurrentlyListening ? 'Escuchando ahora' : 'Poner escuchando'}</span>
               </Button>
               <Button
                 id="album-watchlist-btn"

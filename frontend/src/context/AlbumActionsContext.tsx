@@ -36,12 +36,14 @@ export function AlbumActionsProvider({ children }: { children: ReactNode }) {
   const [optLiked, setOptLiked] = useState(false);
   const [optWatchlist, setOptWatchlist] = useState(false);
   const [optPriority, setOptPriority] = useState<WatchlistPriority>(2);
+  const [optListeningNow, setOptListeningNow] = useState(false);
   const [error, setError] = useState('');
   const dirtyRef = useRef(false);
   const needsSyncRef = useRef(false);
   const [likeAnim, setLikeAnim] = useState(false);
   const [listenedAnim, setListenedAnim] = useState(false);
   const [watchAnim, setWatchAnim] = useState(false);
+  const [listeningAnim, setListeningAnim] = useState(false);
 
   const pulseAnim = useCallback((setter: (v: boolean) => void) => {
     setter(false);
@@ -75,9 +77,10 @@ export function AlbumActionsProvider({ children }: { children: ReactNode }) {
       setOptLiked(false);
       setOptWatchlist(Boolean(cachedWatch));
       setOptPriority(cachedWatch?.priority ?? 2);
+      setOptListeningNow(Boolean(user?.currentlyListening?.mbid && user.currentlyListening.mbid === target.mbid));
       setAlbum(target);
     },
-    [user?.wantToListen]
+    [user?.wantToListen, user?.currentlyListening?.mbid]
   );
 
   useEffect(() => {
@@ -279,6 +282,28 @@ export function AlbumActionsProvider({ children }: { children: ReactNode }) {
     } catch (err) {
       setOptLiked(prevLiked);
       setOptListened(prevListened);
+      setError(api.errorMessage(err));
+    }
+  };
+
+  // 5. Toggle rápido: Fijar como «Escuchando ahora» en el perfil
+  const handleToggleListeningNow = async () => {
+    if (!album || !ensureAuth()) return;
+    setError('');
+    const prev = optListeningNow;
+    const next = !prev;
+    setOptListeningNow(next);
+    if (next) pulseAnim(setListeningAnim);
+
+    try {
+      await api.setCurrentlyListening(next ? album.mbid : null);
+      await refreshUser().catch(() => undefined);
+      needsSyncRef.current = true;
+      showToast(
+        next ? `🎧 Ahora escuchando: «${album.title}»` : `«${album.title}» quitado de Escuchando ahora`
+      );
+    } catch (err) {
+      setOptListeningNow(prev);
       setError(api.errorMessage(err));
     }
   };
@@ -498,7 +523,7 @@ export function AlbumActionsProvider({ children }: { children: ReactNode }) {
                   )}
                 </div>
 
-                {/* 3. Debajo: Añadir al diario (log completo) y Ver ficha */}
+                {/* 3. Debajo: Añadir al diario (log completo), Escuchando ahora y Ver ficha */}
                 <div className="action-sheet__list">
                   <button
                     type="button"
@@ -507,6 +532,19 @@ export function AlbumActionsProvider({ children }: { children: ReactNode }) {
                   >
                     <span className="action-sheet__icon">＋</span>
                     <span>Añadir al diario (reseña, fecha, etiquetas…)</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`action-sheet__item btn--anim-target ${optListeningNow ? 'action-sheet__item--listening' : ''} ${listeningAnim ? 'is-anim-watch' : ''}`}
+                    onClick={handleToggleListeningNow}
+                    aria-pressed={optListeningNow}
+                  >
+                    <span className="action-sheet__icon btn-anim-icon btn-anim-icon--watch">🎧</span>
+                    <span>
+                      {optListeningNow
+                        ? 'Escuchando ahora (pulsar para quitar)'
+                        : 'Poner como «Escuchando ahora»'}
+                    </span>
                   </button>
                   <button
                     type="button"

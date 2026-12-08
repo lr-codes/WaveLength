@@ -6181,6 +6181,20 @@ button, input, textarea, select {
   box-shadow: 0 0 12px rgba(56, 189, 248, 0.2);
 }
 
+.btn--listening {
+  color: #4ade80 !important;
+  border-color: rgba(74, 222, 128, 0.72) !important;
+  background: rgba(29, 185, 84, 0.16) !important;
+  box-shadow: 0 0 12px rgba(29, 185, 84, 0.24);
+}
+
+.action-sheet__item--listening {
+  background: rgba(29, 185, 84, 0.14);
+  border: 1px solid rgba(74, 222, 128, 0.45);
+  color: #86efac;
+  font-weight: 600;
+}
+
 /* Home 2-card hub & Community Leaderboard */
 .home-hub-grid {
   display: grid;
