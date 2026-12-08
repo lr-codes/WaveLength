@@ -62,8 +62,11 @@ export default function StarRating({ value, onChange, size = 22, id, showLabel =
 
   const triggerPop = (v: number | null) => {
     if (!v) return;
-    setPoppedStar(Math.ceil(v));
-    window.setTimeout(() => setPoppedStar(null), 260);
+    setPoppedStar(null);
+    requestAnimationFrame(() => {
+      setPoppedStar(Math.ceil(v));
+      window.setTimeout(() => setPoppedStar(null), 520);
+    });
   };
 
   const handlePointerDown = (e: PointerEvent<HTMLDivElement>) => {
@@ -165,12 +168,17 @@ export default function StarRating({ value, onChange, size = 22, id, showLabel =
         {[1, 2, 3, 4, 5].map((i) => {
           const fill = Math.max(0, Math.min(1, shown - (i - 1)));
           const isLead = interactive && (dragging || preview !== null) && activeStarIdx === i;
-          const isPopped = poppedStar === i;
+          const isPopped = poppedStar !== null && i <= poppedStar;
+          const isFiveBurst = poppedStar === 5 && i === 5;
           return (
             <span
               key={i}
-              className={`star ${fill > 0 ? 'star--lit' : ''} ${isLead ? 'star--active' : ''} ${isPopped ? 'star--pop' : ''}`}
-              style={{ width: size, height: size }}
+              className={`star ${fill > 0 ? 'star--lit' : ''} ${isLead ? 'star--active' : ''} ${isPopped ? 'star--pop' : ''} ${isFiveBurst ? 'star--five-burst' : ''}`}
+              style={{
+                width: size,
+                height: size,
+                animationDelay: isPopped ? `${(i - 1) * 34}ms` : undefined,
+              }}
             >
               <svg viewBox="0 0 24 24" width={size} height={size} className="star__bg">
                 <path d={STAR_PATH} />

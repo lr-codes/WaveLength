@@ -5456,42 +5456,28 @@ button, input, textarea, select {
   }
 }
 
-/* Listened check badge on AlbumCard & AlbumDetail */
+/* Listened vinyl & liked heart badges on AlbumCard */
 .album-card__listened {
   position: absolute;
-  right: 0.45rem;
-  bottom: 0.45rem;
-  width: 24px;
-  height: 24px;
-  border-radius: var(--radius-full);
+  right: 0.42rem;
+  bottom: 0.42rem;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 0.78rem;
-  font-weight: 800;
-  color: #0b1120;
-  background: linear-gradient(135deg, #38bdf8, #22d3ee);
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
-  border: 1.5px solid rgba(255, 255, 255, 0.55);
+  color: #38bdf8;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.78));
   pointer-events: none;
 }
 
 .album-card__liked {
   position: absolute;
-  left: 0.45rem;
-  bottom: 0.45rem;
-  width: 24px;
-  height: 24px;
-  border-radius: var(--radius-full);
+  left: 0.42rem;
+  bottom: 0.42rem;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 0.78rem;
-  font-weight: 800;
-  color: #fff1f2;
-  background: linear-gradient(135deg, #f43f5e, #e11d48);
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
-  border: 1.5px solid rgba(255, 255, 255, 0.55);
+  color: #fb7185;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.8));
   pointer-events: none;
 }
 
@@ -6497,18 +6483,19 @@ button, input, textarea, select {
     display: none;
   }
 
-  /* Botón ＋ con portada de álbum y halo de progreso circular */
+  /* Botón ＋ con portada de álbum a tamaño completo y halo exterior rodeando la parte superior */
   .bottom-nav__fab--playing .bottom-nav__fab-plus {
     display: none;
   }
 
   .bottom-nav__fab--playing .bottom-nav__fab-inner {
     position: relative;
-    width: 54px;
-    height: 54px;
+    width: 52px;
+    height: 52px;
     background-color: var(--bg-canvas);
-    border: none;
+    border: 1.5px solid rgba(255, 255, 255, 0.16);
     transform: translateY(-13px);
+    overflow: visible;
     box-shadow:
       0 4px 16px rgba(0, 0, 0, 0.55),
       0 0 0 3px var(--bg-canvas);
@@ -6533,30 +6520,34 @@ button, input, textarea, select {
     position: relative;
     width: 100%;
     height: 100%;
+    overflow: visible;
   }
 
   .bottom-nav__fab-halo {
     position: absolute;
-    inset: -1px;
-    width: calc(100% + 2px);
-    height: calc(100% + 2px);
+    top: 50%;
+    left: 50%;
+    width: 72px;
+    height: 72px;
+    transform: translate(-50%, -50%);
     overflow: visible;
     pointer-events: none;
   }
 
   .bottom-nav__fab-halo-track {
     fill: none;
-    stroke: rgba(255, 255, 255, 0.14);
+    stroke: rgba(255, 255, 255, 0.16);
     stroke-width: 3;
+    stroke-linecap: round;
   }
 
   .bottom-nav__fab-halo-fill {
     fill: none;
     stroke: url(#fab-halo-grad);
-    stroke-width: 3.2;
+    stroke-width: 3.4;
     stroke-linecap: round;
     transition: stroke-dashoffset 0.9s linear;
-    filter: drop-shadow(0 0 5px rgba(29, 185, 84, 0.6));
+    filter: drop-shadow(0 0 6px rgba(29, 185, 84, 0.7));
   }
 
   .bottom-nav__fab--paused .bottom-nav__fab-halo-fill {
@@ -6565,12 +6556,11 @@ button, input, textarea, select {
   }
 
   .bottom-nav__fab-cover {
-    width: 44px;
-    height: 44px;
+    width: 100%;
+    height: 100%;
     border-radius: var(--radius-full);
     object-fit: cover;
     display: block;
-    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
     transition: filter 0.2s ease;
   }
 
@@ -6580,8 +6570,8 @@ button, input, textarea, select {
 
   .bottom-nav__fab-badge {
     position: absolute;
-    right: -1px;
-    bottom: -1px;
+    right: -3px;
+    bottom: -3px;
     width: 19px;
     height: 19px;
     border-radius: var(--radius-full);
@@ -6658,5 +6648,252 @@ button, input, textarea, select {
     height: 2px;
     background: linear-gradient(90deg, var(--spotify-green), #4ade80);
     transition: width 0.9s linear;
+  }
+}
+
+/* ==========================================================================
+   MICRO-ANIMACIONES TÁCTILES (LIKE SALTO + ONDA AGUA, VINILO, POR ESCUCHAR, 5★)
+   ========================================================================== */
+.btn--anim-target {
+  position: relative;
+  overflow: visible;
+}
+
+.btn-anim-icon {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+/* 1. Like: el corazón da un saltito y al aterrizar genera una onda como si cayera sobre agua */
+.is-anim-heart .btn-anim-icon--heart svg {
+  animation: heartJump 0.56s cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-origin: center bottom;
+}
+
+.is-anim-heart .btn-anim-icon--heart::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -2px;
+  width: 18px;
+  height: 10px;
+  border-radius: 50%;
+  border: 2px solid #fb7185;
+  transform: translate(-50%, 0) scale(0.25);
+  opacity: 0;
+  pointer-events: none;
+  animation: heartWaterRipple 0.52s cubic-bezier(0.16, 1, 0.3, 1) 0.22s both;
+}
+
+@keyframes heartJump {
+  0% {
+    transform: translateY(0) scale(1);
+  }
+  26% {
+    transform: translateY(-9px) scale(1.28);
+  }
+  52% {
+    transform: translateY(1.5px) scale(1.12, 0.84);
+  }
+  74% {
+    transform: translateY(-2.5px) scale(0.96, 1.06);
+  }
+  100% {
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes heartWaterRipple {
+  0% {
+    transform: translate(-50%, 0) scale(0.3);
+    opacity: 0.95;
+  }
+  100% {
+    transform: translate(-50%, 0) scale(2.35);
+    opacity: 0;
+  }
+}
+
+/* 2. Escuchado / Colección: el vinilo gira 360° con un pop y un destello cian */
+.is-anim-vinyl .btn-anim-icon--vinyl svg {
+  animation: vinylSpinPop 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.is-anim-vinyl .btn-anim-icon--vinyl::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 2px solid #38bdf8;
+  opacity: 0;
+  pointer-events: none;
+  animation: ringBurst 0.48s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes vinylSpinPop {
+  0% {
+    transform: rotate(0deg) scale(0.82);
+  }
+  45% {
+    transform: rotate(260deg) scale(1.24);
+  }
+  100% {
+    transform: rotate(360deg) scale(1);
+  }
+}
+
+/* 3. Por escuchar: rebote elástico + pulso sutil */
+.is-anim-watch .btn-anim-icon--watch {
+  animation: watchPop 0.52s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.is-anim-watch .btn-anim-icon--watch::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 2px solid #4ade80;
+  opacity: 0;
+  pointer-events: none;
+  animation: ringBurst 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes watchPop {
+  0% {
+    transform: scale(0.85) rotate(0deg);
+  }
+  32% {
+    transform: scale(1.28) rotate(-14deg);
+  }
+  65% {
+    transform: scale(0.95) rotate(9deg);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes ringBurst {
+  0% {
+    transform: scale(0.5);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(1.95);
+    opacity: 0;
+  }
+}
+
+/* 4. Valoración 5★: destello dorado expansivo en la 5ª estrella */
+.star--five-burst {
+  position: relative;
+}
+
+.star--five-burst::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  border: 2px solid #fbbf24;
+  opacity: 0;
+  pointer-events: none;
+  animation: ringBurst 0.52s cubic-bezier(0.16, 1, 0.3, 1) 0.14s both;
+}
+
+/* 5. Feedback táctil tipo app nativa (press spring) en tarjetas, filas y botones */
+.album-card,
+.entry-row,
+.btn,
+.action-quick-btn {
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.album-card:active {
+  transform: scale(0.965);
+}
+
+.entry-row:active {
+  transform: scale(0.985);
+}
+
+.btn:active:not(:disabled),
+.action-quick-btn:active {
+  transform: scale(0.955);
+}
+
+/* 6. Entrada elástica suave para toasts */
+.sp-toast {
+  animation: toastSpringIn 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes toastSpringIn {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 16px) scale(0.92);
+  }
+  65% {
+    opacity: 1;
+    transform: translate(-50%, -3px) scale(1.02);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+/* 7. Entrada escalonada (stagger) en el podio y filas del Top Global */
+.lb-podium__card {
+  animation: podiumRise 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.lb-podium__card:nth-child(1) {
+  animation-delay: 40ms;
+}
+
+.lb-podium__card:nth-child(2) {
+  animation-delay: 110ms;
+}
+
+.lb-podium__card:nth-child(3) {
+  animation-delay: 180ms;
+}
+
+.lb-row {
+  animation: podiumRise 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.lb-row:nth-child(2) { animation-delay: 40ms; }
+.lb-row:nth-child(3) { animation-delay: 75ms; }
+.lb-row:nth-child(4) { animation-delay: 110ms; }
+.lb-row:nth-child(5) { animation-delay: 145ms; }
+.lb-row:nth-child(6) { animation-delay: 180ms; }
+.lb-row:nth-child(7) { animation-delay: 215ms; }
+
+@keyframes podiumRise {
+  0% {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .is-anim-heart .btn-anim-icon--heart svg,
+  .is-anim-heart .btn-anim-icon--heart::after,
+  .is-anim-vinyl .btn-anim-icon--vinyl svg,
+  .is-anim-vinyl .btn-anim-icon--vinyl::after,
+  .is-anim-watch .btn-anim-icon--watch,
+  .is-anim-watch .btn-anim-icon--watch::after,
+  .star--five-burst::after,
+  .sp-toast,
+  .lb-podium__card,
+  .lb-row {
+    animation: none !important;
   }
 }

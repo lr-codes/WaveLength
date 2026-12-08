@@ -1,6 +1,7 @@
 import { useEffect, useRef, type MouseEvent, type PointerEvent } from 'react';
 import { Link } from 'react-router-dom';
 import StarRating from '../common/StarRating';
+import { HeartIcon, VinylIcon } from '../common/MusicIcons';
 import { useAlbumTransition } from '../../context/AlbumTransitionContext';
 import { useAlbumActions } from '../../context/AlbumActionsContext';
 import { FALLBACK_COVER, yearOf } from '../../utils/helpers';
@@ -112,12 +113,12 @@ export default function AlbumCard({
         {badge && <span className="album-card__badge">{badge}</span>}
         {liked && (
           <span className="album-card__liked" title="Me gusta" aria-label="Me gusta">
-            ♥
+            <HeartIcon size={21} filled />
           </span>
         )}
         {listened && (
-          <span className="album-card__listened" title="Ya escuchado" aria-label="Ya escuchado">
-            ✓
+          <span className="album-card__listened" title="En tu colección" aria-label="En tu colección">
+            <VinylIcon size={22} filled />
           </span>
         )}
       </div>

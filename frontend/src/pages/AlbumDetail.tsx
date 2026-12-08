@@ -8,6 +8,7 @@ import StarRating from '../components/common/StarRating';
 import RatingDistribution from '../components/music/RatingDistribution';
 import EntryRow from '../components/music/EntryRow';
 import Button from '../components/common/Button';
+import { HeartIcon, VinylIcon } from '../components/common/MusicIcons';
 import { EmptyState, SkeletonRows } from '../components/common/Skeleton';
 import { FALLBACK_COVER, formatDate, formatDuration, priorityMeta, WATCHLIST_PRIORITIES } from '../utils/helpers';
 import type { Album, AlbumFriendActivity, AlbumMe, LogEntry, WatchlistPriority } from '../types';
@@ -45,6 +46,17 @@ export default function AlbumDetail() {
   const [wlBusy, setWlBusy] = useState(false);
   const [listenedBusy, setListenedBusy] = useState(false);
   const [likedBusy, setLikedBusy] = useState(false);
+  const [likeAnim, setLikeAnim] = useState(false);
+  const [listenedAnim, setListenedAnim] = useState(false);
+  const [watchAnim, setWatchAnim] = useState(false);
+
+  const pulseAnim = (setter: (v: boolean) => void) => {
+    setter(false);
+    requestAnimationFrame(() => {
+      setter(true);
+      window.setTimeout(() => setter(false), 720);
+    });
+  };
 
   const [sortBy, setSortBy] = useState<ReviewSort>('recent');
   const [filterBy, setFilterBy] = useState<ReviewFilter>('all');
@@ -127,6 +139,7 @@ export default function AlbumDetail() {
     try {
       const existing = me?.entries || [];
       if (existing.length === 0) {
+        pulseAnim(setListenedAnim);
         await api.createEntry({
           mbid: album.mbid,
           rating: null,
@@ -166,6 +179,7 @@ export default function AlbumDetail() {
     if (!user) return navigate('/login');
     if (!album || likedBusy) return;
     const nextLiked = !isAlbumLiked;
+    if (nextLiked) pulseAnim(setLikeAnim);
     setLikedBusy(true);
     // Actualización optimista inmediata
     setMe((prev) =>
@@ -205,6 +219,7 @@ export default function AlbumDetail() {
         await api.removeFromWatchlist(mbid);
         setMe({ ...me, wantToListen: false, watchlistPriority: undefined });
       } else {
+        pulseAnim(setWatchAnim);
         const r = await api.addToWatchlist(mbid, 2);
         setMe({ ...me, wantToListen: true, watchlistPriority: r.priority });
       }
@@ -376,7 +391,7 @@ export default function AlbumDetail() {
               <Button
                 id="album-listened-btn"
                 variant={me && me.entries.length > 0 ? 'subtle' : 'ghost'}
-                className={me && me.entries.length > 0 ? 'btn--listened' : undefined}
+                className={`btn--anim-target ${me && me.entries.length > 0 ? 'btn--listened' : ''} ${listenedAnim ? 'is-anim-vinyl' : ''}`}
                 loading={listenedBusy}
                 onClick={toggleListened}
                 title={
@@ -387,21 +402,28 @@ export default function AlbumDetail() {
                     : 'Añadir a tu colección como escuchado sin nota ni entrada en diario'
                 }
               >
-                {me && me.entries.length > 0 ? '✓ Escuchado' : '○ No escuchado'}
+                <span className="btn-anim-icon btn-anim-icon--vinyl">
+                  <VinylIcon size={16} filled={Boolean(me && me.entries.length > 0)} />
+                </span>
+                <span>{me && me.entries.length > 0 ? 'Escuchado' : 'No escuchado'}</span>
               </Button>
               <Button
                 id="album-like-btn"
                 variant={isAlbumLiked ? 'subtle' : 'ghost'}
-                className={isAlbumLiked ? 'btn--liked' : undefined}
+                className={`btn--anim-target ${isAlbumLiked ? 'btn--liked' : ''} ${likeAnim ? 'is-anim-heart' : ''}`}
                 loading={likedBusy}
                 onClick={toggleAlbumLike}
                 title={isAlbumLiked ? 'Quitar me gusta' : 'Dar me gusta a este álbum'}
               >
-                {isAlbumLiked ? '♥ Me gusta' : '♡ Me gusta'}
+                <span className="btn-anim-icon btn-anim-icon--heart">
+                  <HeartIcon size={17} filled={isAlbumLiked} />
+                </span>
+                <span>Me gusta</span>
               </Button>
               <Button
                 id="album-watchlist-btn"
                 variant={me?.wantToListen ? 'subtle' : 'ghost'}
+                className={`btn--anim-target ${watchAnim ? 'is-anim-watch' : ''}`}
                 loading={wlBusy}
                 onClick={toggleWatchlist}
                 title={
@@ -412,11 +434,16 @@ export default function AlbumDetail() {
                       : 'Guardar en Por escuchar'
                 }
               >
-                {me?.wantToListen
-                  ? '✓ En Por escuchar'
-                  : me && me.entries.length > 0
-                    ? '⏱ Escuchar de nuevo'
-                    : '⏱ Por escuchar'}
+                <span className="btn-anim-icon btn-anim-icon--watch" aria-hidden>
+                  {me?.wantToListen ? '✓' : '⏱'}
+                </span>
+                <span>
+                  {me?.wantToListen
+                    ? 'En Por escuchar'
+                    : me && me.entries.length > 0
+                      ? 'Escuchar de nuevo'
+                      : 'Por escuchar'}
+                </span>
               </Button>
               {me?.wantToListen && (
                 <select

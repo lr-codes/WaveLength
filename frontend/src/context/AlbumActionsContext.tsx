@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import StarRating from '../components/common/StarRating';
+import { HeartIcon, VinylIcon } from '../components/common/MusicIcons';
 import * as api from '../services/api';
 import { useAuth } from './AuthContext';
 import { useLogModal } from './LogModalContext';
@@ -38,6 +39,17 @@ export function AlbumActionsProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState('');
   const dirtyRef = useRef(false);
   const needsSyncRef = useRef(false);
+  const [likeAnim, setLikeAnim] = useState(false);
+  const [listenedAnim, setListenedAnim] = useState(false);
+  const [watchAnim, setWatchAnim] = useState(false);
+
+  const pulseAnim = useCallback((setter: (v: boolean) => void) => {
+    setter(false);
+    requestAnimationFrame(() => {
+      setter(true);
+      window.setTimeout(() => setter(false), 720);
+    });
+  }, []);
 
   const close = useCallback(() => {
     const shouldSync = needsSyncRef.current;
@@ -196,6 +208,7 @@ export function AlbumActionsProvider({ children }: { children: ReactNode }) {
 
     const prev = optListened;
     setOptListened(next);
+    if (next) pulseAnim(setListenedAnim);
     if (!next) setOptLiked(false);
 
     try {
@@ -242,7 +255,10 @@ export function AlbumActionsProvider({ children }: { children: ReactNode }) {
     const nextLiked = !prevLiked;
 
     setOptLiked(nextLiked);
-    if (nextLiked) setOptListened(true);
+    if (nextLiked) {
+      setOptListened(true);
+      pulseAnim(setLikeAnim);
+    }
 
     try {
       const updated = await api.toggleAlbumLike(album.mbid, nextLiked, fallbackMeta);
@@ -276,6 +292,7 @@ export function AlbumActionsProvider({ children }: { children: ReactNode }) {
     const prev = optWatchlist;
     const next = !prev;
     setOptWatchlist(next);
+    if (next) pulseAnim(setWatchAnim);
 
     try {
       if (next) {
@@ -422,11 +439,13 @@ export function AlbumActionsProvider({ children }: { children: ReactNode }) {
                   <div className="action-sheet__quick-row" role="group" aria-label="Acciones rápidas">
                     <button
                       type="button"
-                      className={`action-quick-btn ${optListened ? 'is-active is-active--listened' : ''}`}
+                      className={`action-quick-btn btn--anim-target ${optListened ? 'is-active is-active--listened' : ''} ${listenedAnim ? 'is-anim-vinyl' : ''}`}
                       onClick={handleToggleListened}
                       aria-pressed={optListened}
                     >
-                      <span className="action-quick-btn__icon">{optListened ? '✓' : '◎'}</span>
+                      <span className="action-quick-btn__icon btn-anim-icon btn-anim-icon--vinyl">
+                        <VinylIcon size={20} filled={optListened} />
+                      </span>
                       <span className="action-quick-btn__label">
                         {optListened ? 'Escuchado' : 'No escuchado'}
                       </span>
@@ -434,21 +453,25 @@ export function AlbumActionsProvider({ children }: { children: ReactNode }) {
 
                     <button
                       type="button"
-                      className={`action-quick-btn ${optLiked ? 'is-active is-active--like' : ''}`}
+                      className={`action-quick-btn btn--anim-target ${optLiked ? 'is-active is-active--like' : ''} ${likeAnim ? 'is-anim-heart' : ''}`}
                       onClick={handleToggleLike}
                       aria-pressed={optLiked}
                     >
-                      <span className="action-quick-btn__icon">{optLiked ? '♥' : '♡'}</span>
+                      <span className="action-quick-btn__icon btn-anim-icon btn-anim-icon--heart">
+                        <HeartIcon size={21} filled={optLiked} />
+                      </span>
                       <span className="action-quick-btn__label">Me gusta</span>
                     </button>
 
                     <button
                       type="button"
-                      className={`action-quick-btn ${optWatchlist ? 'is-active is-active--watch' : ''}`}
+                      className={`action-quick-btn btn--anim-target ${optWatchlist ? 'is-active is-active--watch' : ''} ${watchAnim ? 'is-anim-watch' : ''}`}
                       onClick={handleToggleWatchlist}
                       aria-pressed={optWatchlist}
                     >
-                      <span className="action-quick-btn__icon">{optWatchlist ? '✓' : '⏱'}</span>
+                      <span className="action-quick-btn__icon btn-anim-icon btn-anim-icon--watch">
+                        {optWatchlist ? '✓' : '⏱'}
+                      </span>
                       <span className="action-quick-btn__label">
                         {optWatchlist ? 'En lista' : 'Por escuchar'}
                       </span>
