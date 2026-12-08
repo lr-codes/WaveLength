@@ -54,6 +54,8 @@ export default function NowPlayingWidget() {
   });
   const [fallbackTracks, setFallbackTracks] = useState<Track[]>([]);
   const [expandingBusy, setExpandingBusy] = useState(false);
+  const [trackSwap, setTrackSwap] = useState(false);
+  const prevTrackKeyRef = useRef<string>('');
 
   const pillRef = useRef<HTMLButtonElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
@@ -62,9 +64,26 @@ export default function NowPlayingWidget() {
 
   // Limpiar tracklist de respaldo si cambia el álbum que está sonando
   const currentSpotifyAlbumId = np && np.playing ? np.album.spotifyId : '';
+  const currentTrackKey = np && np.playing ? `${np.album.spotifyId}:${np.track}` : '';
   useEffect(() => {
     setFallbackTracks([]);
   }, [currentSpotifyAlbumId]);
+
+  // Efecto Dynamic Island elástico cuando cambia la canción que suena
+  useEffect(() => {
+    if (!currentTrackKey) {
+      prevTrackKeyRef.current = '';
+      return;
+    }
+    if (prevTrackKeyRef.current && prevTrackKeyRef.current !== currentTrackKey) {
+      setTrackSwap(false);
+      requestAnimationFrame(() => {
+        setTrackSwap(true);
+        window.setTimeout(() => setTrackSwap(false), 620);
+      });
+    }
+    prevTrackKeyRef.current = currentTrackKey;
+  }, [currentTrackKey]);
 
   // Cargar tracklist del catálogo como respaldo si Spotify no devolvió pistas
   useEffect(() => {
@@ -281,29 +300,35 @@ export default function NowPlayingWidget() {
 
   return (
     <>
-      {/* Pill interactivo en la barra superior (oculto en móvil donde se muestra en el botón ＋ inferior) */}
+      {/* Pill interactivo Liquid Glass en la barra superior (oculto en móvil donde se muestra en el vinilo inferior) */}
       <button
         ref={pillRef}
         type="button"
         id="now-playing-widget"
-        className={`now-playing ${open ? 'now-playing--open' : ''} ${np.isPaused ? 'now-playing--paused' : ''}`}
+        className={`now-playing ${open ? 'now-playing--open' : ''} ${np.isPaused ? 'now-playing--paused' : ''} ${trackSwap ? 'now-playing--swap' : ''}`}
         onClick={toggleSheet}
         aria-expanded={open}
         aria-haspopup="dialog"
         title="Ver álbum que está sonando en Spotify"
       >
-        <span className="now-playing__cover">
+        <span
+          className="now-playing__ambient"
+          style={{ backgroundImage: `url(${np.album.coverImage || FALLBACK_COVER})` }}
+          aria-hidden="true"
+        />
+        <span className="now-playing__cover now-playing__vinyl-wrap">
+          <span className="now-playing__vinyl-ring" aria-hidden="true" />
           <img src={np.album.coverImage || FALLBACK_COVER} alt="" />
-          <span className={`eq ${np.isPaused ? 'eq--paused' : ''}`} aria-hidden>
-            <i />
-            <i />
-            <i />
-          </span>
         </span>
-        <span className="now-playing__text">
+        <span key={currentTrackKey} className="now-playing__text">
           <small>{np.isPaused ? 'En pausa' : 'Sonando'}</small>
           <strong>{np.track}</strong>
           <span>{np.artist}</span>
+        </span>
+        <span className={`now-playing__eq ${np.isPaused ? 'now-playing__eq--paused' : ''}`} aria-hidden="true">
+          <i />
+          <i />
+          <i />
         </span>
         <span className={`now-playing__chev ${open ? 'is-open' : ''}`} aria-hidden>
           ▾
@@ -397,10 +422,24 @@ export default function NowPlayingWidget() {
               <div className="np-sheet__body">
                 <button
                   type="button"
-                  className="np-sheet__art-wrap"
+                  className={`np-sheet__art-wrap ${np.isPaused ? 'np-sheet__art-wrap--paused' : ''}`}
                   onClick={handleExpandToAlbum}
                   title="Ampliar álbum"
                 >
+                  <span className="np-sheet__vinyl" aria-hidden="true">
+                    <span className="album-vinyl__disc">
+                      <span
+                        className="album-vinyl__tint"
+                        style={{ backgroundImage: `url(${np.album.coverImage || FALLBACK_COVER})` }}
+                      />
+                      <span className="album-vinyl__grooves" />
+                      <span
+                        className="album-vinyl__label"
+                        style={{ backgroundImage: `url(${np.album.coverImage || FALLBACK_COVER})` }}
+                      />
+                      <span className="album-vinyl__hole" />
+                    </span>
+                  </span>
                   <img
                     src={np.album.coverImage || FALLBACK_COVER}
                     alt={np.album.title}

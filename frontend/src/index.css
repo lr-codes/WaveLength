@@ -7300,3 +7300,309 @@ html.no-vinyl-peek .album-hero__sleeve.is-vinyl-out .album-hero__cover {
 html.no-vinyl-peek .album-hero__sleeve {
   cursor: default;
 }
+
+/* ==========================================================================
+   WIDGET DE ESCRITORIO MODERNIZADO (LIQUID GLASS + MINI VINILO + DYNAMIC ISLAND)
+   ========================================================================== */
+.now-playing {
+  background: rgba(14, 22, 34, 0.78);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: blur(18px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  padding: 4px 11px 4px 5px;
+  gap: 0.6rem;
+  max-width: 265px;
+  box-shadow:
+    0 4px 16px rgba(0, 0, 0, 0.32),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  transition:
+    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.22s ease,
+    box-shadow 0.24s ease,
+    background-color 0.22s ease;
+}
+
+.now-playing::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    115deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.12) 48%,
+    transparent 76%
+  );
+  transform: translateX(-120%);
+  pointer-events: none;
+  transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.now-playing:hover {
+  transform: translateY(-1px);
+  border-color: rgba(74, 222, 128, 0.48);
+  box-shadow:
+    0 8px 22px rgba(0, 0, 0, 0.42),
+    0 0 16px rgba(29, 185, 84, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+.now-playing:hover::after {
+  transform: translateX(120%);
+}
+
+.now-playing--open {
+  border-color: rgba(74, 222, 128, 0.6);
+  box-shadow:
+    0 8px 24px rgba(0, 0, 0, 0.45),
+    0 0 18px rgba(29, 185, 84, 0.22);
+}
+
+.now-playing--swap {
+  animation: npIslandMorph 0.56s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes npIslandMorph {
+  0% {
+    transform: scale(1);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.32);
+  }
+  30% {
+    transform: scale(1.05, 0.94);
+    border-color: rgba(74, 222, 128, 0.85);
+    box-shadow: 0 0 22px rgba(29, 185, 84, 0.42);
+  }
+  65% {
+    transform: scale(0.985, 1.02);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.now-playing__ambient {
+  position: absolute;
+  inset: -40%;
+  background-size: cover;
+  background-position: center;
+  filter: blur(18px) saturate(1.9);
+  opacity: 0.26;
+  pointer-events: none;
+  z-index: 0;
+  transition: opacity 0.3s ease;
+}
+
+.now-playing--paused .now-playing__ambient {
+  opacity: 0.1;
+  filter: blur(18px) grayscale(0.8);
+}
+
+.now-playing > :not(.now-playing__ambient) {
+  position: relative;
+  z-index: 1;
+}
+
+/* Mini-vinilo giratorio dentro del pill de escritorio */
+.now-playing__vinyl-wrap {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  overflow: visible;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.now-playing__vinyl-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background:
+    conic-gradient(
+      from 20deg,
+      rgba(74, 222, 128, 0.05) 0deg,
+      rgba(74, 222, 128, 0.35) 35deg,
+      rgba(29, 185, 84, 0.06) 75deg,
+      rgba(74, 222, 128, 0.05) 180deg,
+      rgba(74, 222, 128, 0.28) 215deg,
+      rgba(29, 185, 84, 0.05) 255deg
+    ),
+    repeating-radial-gradient(
+      circle at center,
+      #0d1e15 0px,
+      #0d1e15 1.3px,
+      #060d09 2.2px,
+      #060d09 3.4px
+    );
+  box-shadow:
+    0 2px 8px rgba(0, 0, 0, 0.6),
+    inset 0 0 0 1px rgba(74, 222, 128, 0.38);
+  animation: vinylSleeveSpin 4s linear infinite;
+  transition: filter 0.28s ease;
+}
+
+.now-playing--paused .now-playing__vinyl-ring {
+  animation-play-state: paused;
+  filter: grayscale(0.85) brightness(0.75);
+}
+
+.now-playing__vinyl-wrap img {
+  position: relative;
+  z-index: 1;
+  width: 21px;
+  height: 21px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1px solid rgba(74, 222, 128, 0.45);
+  animation: none !important;
+  transition: filter 0.28s ease;
+}
+
+.now-playing--paused .now-playing__vinyl-wrap img {
+  filter: grayscale(0.65) brightness(0.76);
+  border-color: rgba(148, 163, 184, 0.38);
+}
+
+.now-playing__text {
+  animation: npTextSwapIn 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes npTextSwapIn {
+  0% {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Ecualizador fino y fluido a la derecha del pill */
+.now-playing__eq {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 12px;
+  flex-shrink: 0;
+}
+
+.now-playing__eq i {
+  display: block;
+  width: 2.2px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #4ade80, #1db954);
+  animation: npEqBar 0.85s ease-in-out infinite alternate;
+}
+
+.now-playing__eq i:nth-child(1) {
+  height: 55%;
+  animation-delay: 0s;
+}
+
+.now-playing__eq i:nth-child(2) {
+  height: 100%;
+  animation-delay: 0.22s;
+}
+
+.now-playing__eq i:nth-child(3) {
+  height: 70%;
+  animation-delay: 0.44s;
+}
+
+.now-playing__eq--paused i {
+  animation: none;
+  height: 28% !important;
+  background: rgba(148, 163, 184, 0.55);
+}
+
+@keyframes npEqBar {
+  0% {
+    transform: scaleY(0.32);
+    transform-origin: bottom;
+  }
+  100% {
+    transform: scaleY(1);
+    transform-origin: bottom;
+  }
+}
+
+/* Vinilo coloreado girando detrás de la portada dentro del desplegable np-sheet */
+.np-sheet__body {
+  gap: 1.5rem;
+}
+
+.np-sheet__art-wrap {
+  overflow: visible !important;
+}
+
+.np-sheet__art {
+  position: relative;
+  z-index: 2;
+  border-radius: 14px;
+}
+
+.np-sheet__art-hint {
+  z-index: 3;
+}
+
+.np-sheet__vinyl {
+  position: absolute;
+  top: 4%;
+  left: 4%;
+  width: 92%;
+  height: 92%;
+  border-radius: 50%;
+  z-index: 1;
+  pointer-events: none;
+  transform: translateX(16%);
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.55));
+  transition: transform 0.42s cubic-bezier(0.22, 1, 0.36, 1), filter 0.3s ease;
+}
+
+.np-sheet__vinyl .album-vinyl__disc {
+  animation: vinylSleeveSpin 4.4s linear infinite;
+}
+
+.np-sheet__art-wrap:hover .np-sheet__vinyl {
+  transform: translateX(26%);
+}
+
+.np-sheet__art-wrap--paused .np-sheet__vinyl .album-vinyl__disc {
+  animation-play-state: paused;
+}
+
+.np-sheet__art-wrap--paused .np-sheet__vinyl {
+  filter: grayscale(0.7) brightness(0.78) drop-shadow(0 6px 14px rgba(0, 0, 0, 0.55));
+}
+
+/* Punto luminoso en la punta de la barra de progreso en vivo */
+.np-bar {
+  overflow: visible !important;
+}
+
+.np-bar__fill {
+  position: relative;
+}
+
+.np-bar__fill::after {
+  content: '';
+  position: absolute;
+  right: -4px;
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  transform: translateY(-50%);
+  background: #86efac;
+  box-shadow: 0 0 8px rgba(74, 222, 128, 0.9);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .now-playing--swap,
+  .now-playing__vinyl-ring,
+  .now-playing__text,
+  .now-playing__eq i,
+  .np-sheet__vinyl .album-vinyl__disc {
+    animation: none !important;
+  }
+}
