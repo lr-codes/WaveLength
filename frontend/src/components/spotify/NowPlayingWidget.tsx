@@ -331,14 +331,19 @@ export default function NowPlayingWidget() {
             <div className="np-sheet__inner">
               {/* Cabecera compacta */}
               <div className="np-sheet__top">
-                <div className="np-sheet__meta">
+                <button
+                  type="button"
+                  className="np-sheet__meta np-sheet__meta--clickable"
+                  onClick={handleExpandToAlbum}
+                  title="Ir a la ficha del álbum"
+                >
                   <span className="np-sheet__status">
                     <span className={`np-dot ${np.isPaused ? 'np-dot--paused' : ''}`} />
                     {np.isPaused ? 'En pausa' : 'Sonando en Spotify'}
                   </span>
                   <h3 className="np-sheet__album-title">{np.album.title}</h3>
                   <p className="np-sheet__album-artist">{np.album.artist}</p>
-                </div>
+                </button>
 
                 <div className="np-sheet__top-actions">
                   <button

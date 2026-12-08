@@ -8,7 +8,7 @@ import { FALLBACK_COVER } from '../../utils/helpers';
 export default function BottomNav() {
   const { user } = useAuth();
   const { openLog, openListeningPicker } = useLogModal();
-  const { np, pct, openSheet } = useNowPlaying();
+  const { np, openSheet } = useNowPlaying();
   const navigate = useNavigate();
 
   const [menuOpen, setMenuOpen] = useState(false);
@@ -39,7 +39,17 @@ export default function BottomNav() {
       navigate('/login');
       return;
     }
-    setMenuOpen((o) => !o);
+    if (!menuOpen) {
+      setMenuOpen(true);
+      return;
+    }
+    // 2º toque en el vinilo elevado: abre el widget del álbum que suena encima
+    if (isPlaying) {
+      setMenuOpen(false);
+      openSheet(true);
+      return;
+    }
+    setMenuOpen(false);
   };
 
   const handleChooseSearchRate = () => {
@@ -50,11 +60,6 @@ export default function BottomNav() {
   const handleChooseListeningNow = () => {
     setMenuOpen(false);
     openListeningPicker();
-  };
-
-  const handleOpenNowPlayingSheet = () => {
-    setMenuOpen(false);
-    openSheet(true);
   };
 
   const profilePath = user ? `/u/${user.username}` : '/login';
@@ -88,69 +93,32 @@ export default function BottomNav() {
         <span>Buscar</span>
       </NavLink>
 
-      {/* 3. Centro: Botón ＋ con mini-menú Liquid Glass (en móvil muestra portada + halo de progreso cuando suena música) */}
+      {/* 3. Centro: Botón ＋ / Vinilo que sube al pulsar y despliega los 2 botones a los lados */}
       <div className="bottom-nav__fab-wrap" ref={fabWrapRef}>
         {menuOpen && (
-          <div className="fab-menu" role="menu" aria-label="Acciones rápidas">
-            {isPlaying && np && np.playing && (
-              <button
-                type="button"
-                role="menuitem"
-                id="fab-action-now-playing"
-                className="fab-menu__item fab-menu__np"
-                onClick={handleOpenNowPlayingSheet}
-              >
-                <span className="fab-menu__np-cover">
-                  <img
-                    src={np.album.coverImage || FALLBACK_COVER}
-                    alt={np.album.title}
-                    onError={(e) => {
-                      e.currentTarget.src = FALLBACK_COVER;
-                    }}
-                  />
-                  <span className={`eq ${isPaused ? 'eq--paused' : ''}`} aria-hidden>
-                    <i />
-                    <i />
-                    <i />
-                  </span>
-                </span>
-                <span className="fab-menu__text">
-                  <span className="fab-menu__np-badge">
-                    {isPaused ? 'En pausa · Spotify' : 'Sonando en Spotify'}
-                  </span>
-                  <strong>{np.track}</strong>
-                  <small>{np.artist}</small>
-                </span>
-                <span className="fab-menu__np-chev" aria-hidden>›</span>
-                <span className="fab-menu__np-progress" style={{ width: `${pct}%` }} />
-              </button>
-            )}
-
+          <div className="fab-radial" role="menu" aria-label="Acciones rápidas">
             <button
               type="button"
               role="menuitem"
               id="fab-action-rate"
-              className="fab-menu__item"
+              className="fab-radial__btn fab-radial__btn--left"
               onClick={handleChooseSearchRate}
+              title="Buscar álbum o artista para valorar o reseñar"
             >
-              <span className="fab-menu__icon fab-menu__icon--blue" aria-hidden>★</span>
-              <span className="fab-menu__text">
-                <strong>Buscar álbum / artista</strong>
-                <small>Valorar o escribir reseña</small>
-              </span>
+              <span className="fab-radial__icon fab-radial__icon--blue" aria-hidden>★</span>
+              <span className="fab-radial__label">Valorar</span>
             </button>
+
             <button
               type="button"
               role="menuitem"
               id="fab-action-listening"
-              className="fab-menu__item"
+              className="fab-radial__btn fab-radial__btn--right"
               onClick={handleChooseListeningNow}
+              title="Cambiar el álbum que estás escuchando ahora"
             >
-              <span className="fab-menu__icon fab-menu__icon--green" aria-hidden>🎧</span>
-              <span className="fab-menu__text">
-                <strong>Escuchando ahora</strong>
-                <small>Fijar álbum en tu perfil</small>
-              </span>
+              <span className="fab-radial__icon fab-radial__icon--green" aria-hidden>🎧</span>
+              <span className="fab-radial__label">Escuchando</span>
             </button>
           </div>
         )}
@@ -164,8 +132,12 @@ export default function BottomNav() {
           aria-haspopup="menu"
           aria-label={
             isPlaying && np && np.playing
-              ? `Sonando ${np.track} de ${np.artist}. Abrir acciones rápidas`
-              : 'Abrir acciones rápidas'
+              ? menuOpen
+                ? `Ver widget de ${np.album.title}`
+                : `Sonando ${np.track} de ${np.artist}. Abrir acciones rápidas`
+              : menuOpen
+                ? 'Cerrar acciones rápidas'
+                : 'Abrir acciones rápidas'
           }
         >
           <span className="bottom-nav__fab-inner">
