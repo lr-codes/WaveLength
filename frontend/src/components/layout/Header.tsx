@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import * as api from '../../services/api';
 import NowPlayingWidget from '../spotify/NowPlayingWidget';
 import SuggestionsBell from '../spotify/SuggestionsBell';
 
@@ -42,12 +43,42 @@ export default function Header() {
         </form>
 
         <nav className="nav">
-          <NavLink to="/leaderboard" id="nav-leaderboard" className="btn btn--ghost btn--sm">
+          <NavLink
+            to="/leaderboard"
+            id="nav-leaderboard"
+            className="btn btn--ghost btn--sm"
+            onMouseEnter={() => {
+              api.getCommunityLeaderboard('all').catch(() => undefined);
+            }}
+            onTouchStart={() => {
+              api.getCommunityLeaderboard('all').catch(() => undefined);
+            }}
+          >
             🏆 Top
           </NavLink>
           {user ? (
             <>
-              <NavLink to="/recommendations" id="nav-recommendations" className="btn btn--ghost btn--sm">
+              <NavLink
+                to="/recommendations"
+                id="nav-recommendations"
+                className="btn btn--ghost btn--sm"
+                onMouseEnter={() => {
+                  api
+                    .getPersonalizedRecommendations(user.username, {
+                      spotifyConnected: Boolean(user.spotify?.connected),
+                      watchlist: user.wantToListen,
+                    })
+                    .catch(() => undefined);
+                }}
+                onTouchStart={() => {
+                  api
+                    .getPersonalizedRecommendations(user.username, {
+                      spotifyConnected: Boolean(user.spotify?.connected),
+                      watchlist: user.wantToListen,
+                    })
+                    .catch(() => undefined);
+                }}
+              >
                 ✨ Para ti
               </NavLink>
               <NowPlayingWidget />

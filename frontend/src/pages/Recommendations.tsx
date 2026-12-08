@@ -58,8 +58,10 @@ export default function Recommendations() {
   const { openLog, notifyChange } = useLogModal();
   const { openAlbum } = useAlbumTransition();
 
-  const [data, setData] = useState<RecommendationsPayload | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<RecommendationsPayload | null>(() =>
+    user ? api.getCachedRecommendations(user.username, 0) : null
+  );
+  const [loading, setLoading] = useState(() => !(user && api.getCachedRecommendations(user.username, 0)));
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
   const [filter, setFilter] = useState<RecFilter>('all');
@@ -80,8 +82,15 @@ export default function Recommendations() {
   const fetchRecs = useCallback(
     async (offset: number, isRefresh = false) => {
       if (!user) return;
-      if (isRefresh) setRefreshing(true);
-      else setLoading(true);
+      const cached = !isRefresh ? api.getCachedRecommendations(user.username, offset) : null;
+      if (cached) {
+        setData(cached);
+        setLoading(false);
+      } else if (isRefresh) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+      }
       setError('');
 
       const dis = loadDismissed(user._id);
@@ -91,10 +100,14 @@ export default function Recommendations() {
           dismissedMbids: dis.mbids,
           dismissedKeys: dis.keys,
           seedOffset: offset,
+          watchlist: user.wantToListen,
+          force: isRefresh,
         });
         setData(res);
       } catch (err) {
-        setError(api.errorMessage(err, 'No se pudieron generar recomendaciones ahora mismo'));
+        if (!cached) {
+          setError(api.errorMessage(err, 'No se pudieron generar recomendaciones ahora mismo'));
+        }
       } finally {
         setLoading(false);
         setRefreshing(false);

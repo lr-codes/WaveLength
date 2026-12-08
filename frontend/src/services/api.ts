@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { supabase, isSupabaseConfigured } from './supabase';
+import { cachedFetch, getCached, invalidateCache, setCached } from '../utils/cache';
 import type {
   Album,
   AlbumFriendActivity,
@@ -72,11 +73,38 @@ export async function fetchAllRows<T>(
   queryPage: (
     from: number,
     to: number
-  ) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>,
+  ) => PromiseLike<{ data: T[] | null; error: { message: string } | null; count?: number | null }>,
   pageSize = SUPABASE_PAGE_SIZE
 ): Promise<T[]> {
-  const all: T[] = [];
-  for (let page = 0; page < SUPABASE_MAX_PAGES; page++) {
+  const first = await queryPage(0, pageSize - 1);
+  if (first.error) throw new Error(first.error.message);
+  const firstRows = first.data || [];
+  if (firstRows.length < pageSize) return firstRows;
+
+  // Si la consulta devolvió `count`, descargar el resto de páginas en paralelo (en lotes de 4)
+  if (typeof first.count === 'number' && first.count > firstRows.length) {
+    const totalPages = Math.min(SUPABASE_MAX_PAGES, Math.ceil(first.count / pageSize));
+    const all: T[] = [...firstRows];
+    const CONCURRENCY = 4;
+    for (let start = 1; start < totalPages; start += CONCURRENCY) {
+      const end = Math.min(totalPages, start + CONCURRENCY);
+      const batch = await Promise.all(
+        Array.from({ length: end - start }, (_, idx) => {
+          const page = start + idx;
+          return queryPage(page * pageSize, (page + 1) * pageSize - 1);
+        })
+      );
+      for (const res of batch) {
+        if (res.error) throw new Error(res.error.message);
+        if (res.data?.length) all.push(...res.data);
+      }
+    }
+    return all;
+  }
+
+  // Fallback secuencial si la consulta no pidió `count`
+  const all: T[] = [...firstRows];
+  for (let page = 1; page < SUPABASE_MAX_PAGES; page++) {
     const from = page * pageSize;
     const to = from + pageSize - 1;
     const { data, error } = await queryPage(from, to);
@@ -86,6 +114,37 @@ export async function fetchAllRows<T>(
     if (data.length < pageSize) break;
   }
   return all;
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return new Promise<T>((resolve) => {
+    let settled = false;
+    const timer = window.setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        resolve(fallback);
+      }
+    }, ms);
+    promise
+      .then((val) => {
+        if (!settled) {
+          settled = true;
+          window.clearTimeout(timer);
+          resolve(val);
+        }
+      })
+      .catch(() => {
+        if (!settled) {
+          settled = true;
+          window.clearTimeout(timer);
+          resolve(fallback);
+        }
+      });
+  });
+}
+
+export function invalidateUserDataCaches() {
+  invalidateCache('diary:', 'profile:', 'feed:', 'ratings:', 'leaderboard:', 'recent:');
 }
 
 const LIGHT_ALBUM_COLUMNS =
@@ -826,89 +885,102 @@ export async function setFavoriteAlbum(position: number, mbid: string | null): P
 
 export async function getMyRatingsMap(): Promise<Record<string, number>> {
   if (!isSupabaseConfigured()) return {};
-  const { data: authData } = await supabase.auth.getUser();
-  if (!authData?.user) return {};
+  return cachedFetch(
+    'ratings:me',
+    async () => {
+      const { data: authData } = await supabase.auth.getUser();
+      if (!authData?.user) return {};
 
-  const rows = await fetchAllRows<any>((from, to) =>
-    supabase
-      .from('log_entries')
-      .select('rating, listened_at, album:albums(mbid)')
-      .eq('user_id', authData.user.id)
-      .not('rating', 'is', null)
-      .order('listened_at', { ascending: false })
-      .order('id', { ascending: false })
-      .range(from, to)
+      const rows = await fetchAllRows<any>((from, to) =>
+        supabase
+          .from('log_entries')
+          .select('rating, listened_at, album:albums(mbid)', { count: 'exact' })
+          .eq('user_id', authData.user.id)
+          .not('rating', 'is', null)
+          .order('listened_at', { ascending: false })
+          .order('id', { ascending: false })
+          .range(from, to)
+      );
+
+      const map: Record<string, number> = {};
+      for (const r of rows) {
+        const mbid = (r as any).album?.mbid;
+        if (mbid && map[mbid] === undefined) {
+          map[mbid] = Number(r.rating);
+        }
+      }
+      return map;
+    },
+    { ttlMs: 60_000 }
   );
-
-  const map: Record<string, number> = {};
-  for (const r of rows) {
-    const mbid = (r as any).album?.mbid;
-    if (mbid && map[mbid] === undefined) {
-      map[mbid] = Number(r.rating);
-    }
-  }
-  return map;
 }
 
 export async function getUserProfile(username: string): Promise<{ user: User; stats: UserStats }> {
-  if (isSupabaseConfigured()) {
-    const { data: profile, error } = await supabase
-      .from('profiles')
-      .select('*')
-      .ilike('username', username)
-      .maybeSingle();
+  const key = `profile:${username.trim().toLowerCase()}`;
+  return cachedFetch(
+    key,
+    async () => {
+      if (isSupabaseConfigured()) {
+        const { data: profile, error } = await supabase
+          .from('profiles')
+          .select('*')
+          .ilike('username', username)
+          .maybeSingle();
 
-    if (error || !profile) throw new Error('Usuario no encontrado');
+        if (error || !profile) throw new Error('Usuario no encontrado');
 
-    const [entries, wl, extras] = await Promise.all([
-      fetchAllRows<{ rating: number | null; listened_at: string | null }>((from, to) =>
-        supabase
-          .from('log_entries')
-          .select('rating, listened_at')
-          .eq('user_id', profile.id)
-          .order('id', { ascending: true })
-          .range(from, to)
-      ),
-      loadWatchlistForUser(profile.id),
-      loadProfileExtras(profile),
-    ]);
+        const [entries, wl, extras] = await Promise.all([
+          fetchAllRows<{ rating: number | null; listened_at: string | null }>((from, to) =>
+            supabase
+              .from('log_entries')
+              .select('rating, listened_at', { count: 'exact' })
+              .eq('user_id', profile.id)
+              .order('id', { ascending: true })
+              .range(from, to)
+          ),
+          loadWatchlistForUser(profile.id),
+          loadProfileExtras(profile),
+        ]);
 
-    const total = entries.length;
-    const rated = entries.filter((e) => e.rating != null);
-    const avgRating = rated.length
-      ? Number((rated.reduce((s, e) => s + Number(e.rating), 0) / rated.length).toFixed(2))
-      : null;
+        const total = entries.length;
+        const rated = entries.filter((e) => e.rating != null);
+        const avgRating = rated.length
+          ? Number((rated.reduce((s, e) => s + Number(e.rating), 0) / rated.length).toFixed(2))
+          : null;
 
-    const distribution: Record<string, number> = {};
-    const byYear: Record<string, number> = {};
+        const distribution: Record<string, number> = {};
+        const byYear: Record<string, number> = {};
 
-    (entries || []).forEach((e) => {
-      if (e.rating != null) {
-        const k = String(e.rating);
-        distribution[k] = (distribution[k] || 0) + 1;
+        (entries || []).forEach((e) => {
+          if (e.rating != null) {
+            const k = String(e.rating);
+            distribution[k] = (distribution[k] || 0) + 1;
+          }
+          if (e.listened_at) {
+            const y = new Date(e.listened_at).getFullYear();
+            if (y) byYear[String(y)] = (byYear[String(y)] || 0) + 1;
+          }
+        });
+
+        return {
+          user: {
+            _id: profile.id,
+            username: profile.username,
+            email: '',
+            bio: profile.bio,
+            profilePicture: profile.profile_picture,
+            spotify: { connected: profile.spotify_connected, displayName: profile.spotify_display_name },
+            ...extras,
+            wantToListen: wl,
+          },
+          stats: { total, avgRating, distribution, byYear },
+        };
       }
-      if (e.listened_at) {
-        const y = new Date(e.listened_at).getFullYear();
-        if (y) byYear[String(y)] = (byYear[String(y)] || 0) + 1;
-      }
-    });
 
-    return {
-      user: {
-        _id: profile.id,
-        username: profile.username,
-        email: '',
-        bio: profile.bio,
-        profilePicture: profile.profile_picture,
-        spotify: { connected: profile.spotify_connected, displayName: profile.spotify_display_name },
-        ...extras,
-        wantToListen: wl,
-      },
-      stats: { total, avgRating, distribution, byYear },
-    };
-  }
-
-  return http.get<{ user: User; stats: UserStats }>(`/users/${encodeURIComponent(username)}`).then((r) => r.data);
+      return http.get<{ user: User; stats: UserStats }>(`/users/${encodeURIComponent(username)}`).then((r) => r.data);
+    },
+    { ttlMs: 60_000 }
+  );
 }
 
 // =====================================================================
@@ -1161,28 +1233,34 @@ export async function getFeaturedAlbums(): Promise<{
   classics: SearchResult[];
   all: SearchResult[];
 }> {
-  try {
-    const res = await http.get<{
-      trending: SearchResult[];
-      classics: SearchResult[];
-      all: SearchResult[];
-    }>('/albums', { params: { featured: 'true' } });
-    if (Array.isArray(res.data?.trending) && res.data.trending.length > 0) {
-      return res.data;
-    }
-  } catch {
-    // Fallback en vivo a iTunes si se corre en local sin funciones serverless
-  }
+  return cachedFetch(
+    'featured:albums',
+    async () => {
+      try {
+        const res = await http.get<{
+          trending: SearchResult[];
+          classics: SearchResult[];
+          all: SearchResult[];
+        }>('/albums', { params: { featured: 'true' } });
+        if (Array.isArray(res.data?.trending) && res.data.trending.length > 0) {
+          return res.data;
+        }
+      } catch {
+        // Fallback en vivo a iTunes si se corre en local sin funciones serverless
+      }
 
-  const [pop, indie] = await Promise.all([
-    directItunesSearch('2026').catch(() => []),
-    directItunesSearch('alternative rock').catch(() => []),
-  ]);
-  return {
-    trending: pop.slice(0, 15),
-    classics: indie.slice(0, 15),
-    all: [...pop, ...indie],
-  };
+      const [pop, indie] = await Promise.all([
+        directItunesSearch('2026').catch(() => []),
+        directItunesSearch('alternative rock').catch(() => []),
+      ]);
+      return {
+        trending: pop.slice(0, 15),
+        classics: indie.slice(0, 15),
+        all: [...pop, ...indie],
+      };
+    },
+    { ttlMs: 10 * 60 * 1000, persist: true }
+  );
 }
 
 export async function ensureAlbumInDb(mbid: string): Promise<Album> {
@@ -1294,7 +1372,7 @@ async function ensureAlbumFastInDb(mbid: string, fallbackMeta?: AlbumFallbackMet
 }
 
 export async function getAlbum(mbid: string): Promise<Album> {
-  return ensureAlbumInDb(mbid);
+  return cachedFetch(`album:${mbid}`, () => ensureAlbumInDb(mbid), { ttlMs: 5 * 60 * 1000 });
 }
 
 async function findEquivalentAlbumIds(
@@ -1797,49 +1875,65 @@ export async function getUserDiary(
  * muestren todos sus álbumes únicos, estadísticas, etiquetas y filtros sin cortes.
  */
 export async function getAllUserDiary(username: string): Promise<{ entries: LogEntry[]; total: number }> {
-  if (isSupabaseConfigured()) {
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('id')
-      .ilike('username', username)
-      .maybeSingle();
+  const key = `diary:all:${username.trim().toLowerCase()}`;
+  return cachedFetch(
+    key,
+    async () => {
+      if (isSupabaseConfigured()) {
+        const { data: profile } = await supabase
+          .from('profiles')
+          .select('id')
+          .ilike('username', username)
+          .maybeSingle();
 
-    if (!profile) return { entries: [], total: 0 };
+        if (!profile) return { entries: [], total: 0 };
 
-    const rows = await fetchAllRows<any>((from, to) =>
-      supabase
-        .from('log_entries')
-        .select(
-          `*, user:profiles!log_entries_user_id_fkey(id, username, profile_picture), album:albums!log_entries_album_id_fkey(${LIGHT_ALBUM_COLUMNS})`
-        )
-        .eq('user_id', profile.id)
-        .order('listened_at', { ascending: false })
-        .order('id', { ascending: false })
-        .range(from, to)
-    );
+        const rows = await fetchAllRows<any>((from, to) =>
+          supabase
+            .from('log_entries')
+            .select(
+              `*, user:profiles!log_entries_user_id_fkey(id, username, profile_picture), album:albums!log_entries_album_id_fkey(${LIGHT_ALBUM_COLUMNS})`,
+              { count: 'exact' }
+            )
+            .eq('user_id', profile.id)
+            .order('listened_at', { ascending: false })
+            .order('id', { ascending: false })
+            .range(from, to)
+        );
 
-    return {
-      entries: rows.map(formatLogEntry),
-      total: rows.length,
-    };
-  }
+        return {
+          entries: rows.map(formatLogEntry),
+          total: rows.length,
+        };
+      }
 
-  return getUserDiary(username, 1, 5000);
+      return getUserDiary(username, 1, 5000);
+    },
+    { ttlMs: 60_000 }
+  );
 }
 
 export async function getRecentActivity(): Promise<LogEntry[]> {
-  if (isSupabaseConfigured()) {
-    const { data: entries, error } = await supabase
-      .from('log_entries')
-      .select('*, user:profiles!log_entries_user_id_fkey(id, username, profile_picture), album:albums!log_entries_album_id_fkey(*)')
-      .order('created_at', { ascending: false })
-      .limit(30);
+  return cachedFetch(
+    'recent:activity',
+    async () => {
+      if (isSupabaseConfigured()) {
+        const { data: entries, error } = await supabase
+          .from('log_entries')
+          .select(
+            `*, user:profiles!log_entries_user_id_fkey(id, username, profile_picture), album:albums!log_entries_album_id_fkey(${LIGHT_ALBUM_COLUMNS})`
+          )
+          .order('created_at', { ascending: false })
+          .limit(30);
 
-    if (error) return [];
-    return attachReviewLikes((entries || []).map(formatLogEntry));
-  }
+        if (error) return [];
+        return attachReviewLikes((entries || []).map(formatLogEntry));
+      }
 
-  return http.get<LogEntry[]>('/diary/recent').then((r) => r.data);
+      return http.get<LogEntry[]>('/diary/recent').then((r) => r.data);
+    },
+    { ttlMs: 45_000 }
+  );
 }
 
 export async function addToWatchlist(
@@ -2344,51 +2438,59 @@ export async function getFollowingFeed(
   limit = 30
 ): Promise<{ entries: LogEntry[]; followingCount: number }> {
   if (!isSupabaseConfigured()) return { entries: [], followingCount: 0 };
-  const { data: authData } = await supabase.auth.getUser();
-  if (!authData?.user) return { entries: [], followingCount: 0 };
+  return cachedFetch(
+    `feed:following:${limit}`,
+    async () => {
+      const { data: authData } = await supabase.auth.getUser();
+      if (!authData?.user) return { entries: [], followingCount: 0 };
 
-  const { data: followRows, error: fErr } = await supabase
-    .from('follows')
-    .select('following_id')
-    .eq('follower_id', authData.user.id);
+      const { data: followRows, error: fErr } = await supabase
+        .from('follows')
+        .select('following_id')
+        .eq('follower_id', authData.user.id);
 
-  if (fErr || !followRows?.length) return { entries: [], followingCount: 0 };
-  const followingIds = followRows.map((r: any) => r.following_id);
+      if (fErr || !followRows?.length) return { entries: [], followingCount: 0 };
+      const followingIds = followRows.map((r: any) => r.following_id);
 
-  const { data, error } = await supabase
-    .from('log_entries')
-    .select('*, user:profiles!log_entries_user_id_fkey(id, username, profile_picture), album:albums!log_entries_album_id_fkey(*)')
-    .in('user_id', followingIds)
-    .order('created_at', { ascending: false })
-    .limit(limit);
+      const { data, error } = await supabase
+        .from('log_entries')
+        .select(
+          `*, user:profiles!log_entries_user_id_fkey(id, username, profile_picture), album:albums!log_entries_album_id_fkey(${LIGHT_ALBUM_COLUMNS})`
+        )
+        .in('user_id', followingIds)
+        .order('created_at', { ascending: false })
+        .limit(limit);
 
-  if (error || !data) return { entries: [], followingCount: followingIds.length };
+      if (error || !data) return { entries: [], followingCount: followingIds.length };
 
-  const entries = data.map(formatLogEntry);
-  // Enriquecer con likes de reseñas
-  try {
-    const ids = entries.map((e) => e._id);
-    if (ids.length > 0) {
-      const { data: likeRows } = await supabase
-        .from('review_likes')
-        .select('entry_id, user_id')
-        .in('entry_id', ids);
-      const countMap = new Map<string, number>();
-      const myLikes = new Set<string>();
-      for (const l of likeRows || []) {
-        countMap.set(l.entry_id, (countMap.get(l.entry_id) || 0) + 1);
-        if (l.user_id === authData.user.id) myLikes.add(l.entry_id);
+      const entries = data.map(formatLogEntry);
+      // Enriquecer con likes de reseñas
+      try {
+        const ids = entries.map((e) => e._id);
+        if (ids.length > 0) {
+          const { data: likeRows } = await supabase
+            .from('review_likes')
+            .select('entry_id, user_id')
+            .in('entry_id', ids);
+          const countMap = new Map<string, number>();
+          const myLikes = new Set<string>();
+          for (const l of likeRows || []) {
+            countMap.set(l.entry_id, (countMap.get(l.entry_id) || 0) + 1);
+            if (l.user_id === authData.user.id) myLikes.add(l.entry_id);
+          }
+          for (const e of entries) {
+            e.likesCount = countMap.get(e._id) || 0;
+            e.likedByMe = myLikes.has(e._id);
+          }
+        }
+      } catch {
+        // ignore if review_likes not yet applied
       }
-      for (const e of entries) {
-        e.likesCount = countMap.get(e._id) || 0;
-        e.likedByMe = myLikes.has(e._id);
-      }
-    }
-  } catch {
-    // ignore if review_likes not yet applied
-  }
 
-  return { entries, followingCount: followingIds.length };
+      return { entries, followingCount: followingIds.length };
+    },
+    { ttlMs: 45_000 }
+  );
 }
 
 export async function getFollowingListening(): Promise<FollowingLiveItem[]> {
@@ -2526,6 +2628,7 @@ export async function followArtist(artist: {
     throw new Error(error.message);
   }
 
+  invalidateCache('radar:');
   return {
     artistId: data.artist_id,
     artistName: data.artist_name,
@@ -2553,32 +2656,46 @@ export async function unfollowArtist(artistId: string, artistName = ''): Promise
       .eq('user_id', authData.user.id)
       .ilike('artist_name', artistName.trim());
   }
+  invalidateCache('radar:');
 }
 
 export async function getFollowedArtistsReleases(): Promise<{
   artists: FollowedArtist[];
   releases: ArtistReleaseItem[];
 }> {
-  const artists = await getFollowedArtists();
-  if (!artists.length) return { artists: [], releases: [] };
+  return cachedFetch(
+    'radar:releases',
+    async () => {
+      const artists = await getFollowedArtists();
+      if (!artists.length) return { artists: [], releases: [] };
 
-  try {
-    const res = await http.post<{ releases: ArtistReleaseItem[] }>('/search', {
-      action: 'release-radar',
-      artists: artists.map((a) => ({ id: a.artistId, name: a.artistName })),
-    });
-    return {
-      artists,
-      releases: Array.isArray(res.data?.releases) ? res.data.releases : [],
-    };
-  } catch {
-    return { artists, releases: [] };
-  }
+      try {
+        const res = await http.post<{ releases: ArtistReleaseItem[] }>('/search', {
+          action: 'release-radar',
+          artists: artists.map((a) => ({ id: a.artistId, name: a.artistName })),
+        });
+        return {
+          artists,
+          releases: Array.isArray(res.data?.releases) ? res.data.releases : [],
+        };
+      } catch {
+        return { artists, releases: [] };
+      }
+    },
+    { ttlMs: 5 * 60 * 1000, persist: true }
+  );
 }
 
 // =====================================================================
 // Recomendaciones personalizadas (Diario + Hábitos recientes + Spotify)
 // =====================================================================
+export function getCachedRecommendations(
+  username: string,
+  seedOffset = 0
+): RecommendationsPayload | null {
+  return getCached<RecommendationsPayload>(`recs:${username.trim().toLowerCase()}:${seedOffset}`);
+}
+
 export async function getPersonalizedRecommendations(
   username: string,
   options: {
@@ -2586,152 +2703,169 @@ export async function getPersonalizedRecommendations(
     dismissedMbids?: string[];
     dismissedKeys?: string[];
     seedOffset?: number;
+    watchlist?: WatchlistAlbum[];
+    force?: boolean;
   } = {}
 ): Promise<RecommendationsPayload> {
-  const [diaryRes, meUser, spRecent, spTop] = await Promise.all([
-    getAllUserDiary(username).catch(() => ({ entries: [] as LogEntry[], total: 0 })),
-    getMe().catch(() => null),
-    options.spotifyConnected ? getSpotifyRecent().catch(() => [] as SpotifyAlbum[]) : Promise.resolve([] as SpotifyAlbum[]),
-    options.spotifyConnected
-      ? getSpotifyTopAlbums('short_term').catch(() => [] as SpotifyAlbum[])
-      : Promise.resolve([] as SpotifyAlbum[]),
-  ]);
+  const offset = options.seedOffset || 0;
+  const cacheKey = `recs:${username.trim().toLowerCase()}:${offset}`;
 
-  const entries = diaryRes.entries || [];
-  const watchlist = meUser?.wantToListen || [];
-  const spotifyRecentAlbums = Array.isArray(spRecent) ? spRecent : [];
-  const spotifyTopAlbums = Array.isArray(spTop) ? spTop : [];
-  const usedSpotify = spotifyRecentAlbums.length > 0 || spotifyTopAlbums.length > 0;
+  return cachedFetch(
+    cacheKey,
+    async () => {
+      const [diaryRes, meUser, spRecent, spTop] = await Promise.all([
+        getAllUserDiary(username).catch(() => ({ entries: [] as LogEntry[], total: 0 })),
+        options.watchlist ? Promise.resolve(null) : getMe().catch(() => null),
+        options.spotifyConnected
+          ? withTimeout(getSpotifyRecent().catch(() => [] as SpotifyAlbum[]), 3500, [] as SpotifyAlbum[])
+          : Promise.resolve([] as SpotifyAlbum[]),
+        options.spotifyConnected
+          ? withTimeout(
+              getSpotifyTopAlbums('short_term').catch(() => [] as SpotifyAlbum[]),
+              3500,
+              [] as SpotifyAlbum[]
+            )
+          : Promise.resolve([] as SpotifyAlbum[]),
+      ]);
 
-  const normText = (s: string) =>
-    s
-      .toLowerCase()
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .replace(/\(.*?\)|\[.*?\]/g, '')
-      .replace(/[^a-z0-9]/g, '');
+      const entries = diaryRes.entries || [];
+      const watchlist = options.watchlist ?? meUser?.wantToListen ?? [];
+      const spotifyRecentAlbums = Array.isArray(spRecent) ? spRecent : [];
+      const spotifyTopAlbums = Array.isArray(spTop) ? spTop : [];
+      const usedSpotify = spotifyRecentAlbums.length > 0 || spotifyTopAlbums.length > 0;
 
-  const excludeMbids = new Set<string>(options.dismissedMbids || []);
-  const excludeKeys = new Set<string>(options.dismissedKeys || []);
+      const normText = (s: string) =>
+        s
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/\(.*?\)|\[.*?\]/g, '')
+          .replace(/[^a-z0-9]/g, '');
 
-  const now = Date.now();
-  const RECENT_WINDOW_MS = 45 * 24 * 60 * 60 * 1000;
+      const excludeMbids = new Set<string>(options.dismissedMbids || []);
+      const excludeKeys = new Set<string>(options.dismissedKeys || []);
 
-  const recentArtistScore = new Map<string, { name: string; score: number }>();
-  const recentGenreScore = new Map<string, { name: string; score: number }>();
-  const favArtistScore = new Map<string, { name: string; score: number }>();
-  const topGenreScore = new Map<string, { name: string; score: number }>();
-  const uniqueAlbumMbids = new Set<string>();
+      const now = Date.now();
+      const RECENT_WINDOW_MS = 45 * 24 * 60 * 60 * 1000;
 
-  const bump = (map: Map<string, { name: string; score: number }>, rawName: string, weight: number) => {
-    const clean = String(rawName || '').trim();
-    if (!clean) return;
-    const k = clean.toLowerCase();
-    const prev = map.get(k);
-    map.set(k, { name: prev?.name || clean, score: (prev?.score || 0) + weight });
-  };
+      const recentArtistScore = new Map<string, { name: string; score: number }>();
+      const recentGenreScore = new Map<string, { name: string; score: number }>();
+      const favArtistScore = new Map<string, { name: string; score: number }>();
+      const topGenreScore = new Map<string, { name: string; score: number }>();
+      const uniqueAlbumMbids = new Set<string>();
 
-  for (const e of entries) {
-    const alb = e.album;
-    if (!alb) continue;
-    if (alb.mbid) {
-      excludeMbids.add(alb.mbid);
-      uniqueAlbumMbids.add(alb.mbid);
-    }
-    const bk = `${normText(alb.artist)}|${normText(alb.title)}`;
-    if (bk.length > 1) excludeKeys.add(bk);
+      const bump = (map: Map<string, { name: string; score: number }>, rawName: string, weight: number) => {
+        const clean = String(rawName || '').trim();
+        if (!clean) return;
+        const k = clean.toLowerCase();
+        const prev = map.get(k);
+        map.set(k, { name: prev?.name || clean, score: (prev?.score || 0) + weight });
+      };
 
-    const listenedMs = e.listenedAt ? new Date(e.listenedAt).getTime() : 0;
-    const isRecent = Number.isFinite(listenedMs) && now - listenedMs <= RECENT_WINDOW_MS;
-    const r = e.rating ?? 0;
+      for (const e of entries) {
+        const alb = e.album;
+        if (!alb) continue;
+        if (alb.mbid) {
+          excludeMbids.add(alb.mbid);
+          uniqueAlbumMbids.add(alb.mbid);
+        }
+        const bk = `${normText(alb.artist)}|${normText(alb.title)}`;
+        if (bk.length > 1) excludeKeys.add(bk);
 
-    if (isRecent) {
-      bump(recentArtistScore, alb.artist, r >= 4 ? 3 : 1.5);
-      for (const g of alb.genres || []) {
-        bump(recentGenreScore, g, r >= 4 ? 2.5 : 1.2);
+        const listenedMs = e.listenedAt ? new Date(e.listenedAt).getTime() : 0;
+        const isRecent = Number.isFinite(listenedMs) && now - listenedMs <= RECENT_WINDOW_MS;
+        const r = e.rating ?? 0;
+
+        if (isRecent) {
+          bump(recentArtistScore, alb.artist, r >= 4 ? 3 : 1.5);
+          for (const g of alb.genres || []) {
+            bump(recentGenreScore, g, r >= 4 ? 2.5 : 1.2);
+          }
+        }
+
+        if (r >= 4 || e.liked) {
+          bump(favArtistScore, alb.artist, r >= 4.5 ? 4 : r >= 4 ? 2.5 : 2);
+        }
+
+        for (const g of alb.genres || []) {
+          const w = r >= 4.5 ? 3 : r >= 4 ? 2 : r >= 3 ? 1 : 0.6;
+          bump(topGenreScore, g, w);
+        }
       }
-    }
 
-    if (r >= 4 || e.liked) {
-      bump(favArtistScore, alb.artist, r >= 4.5 ? 4 : r >= 4 ? 2.5 : 2);
-    }
+      for (const w of watchlist) {
+        if (w.mbid) excludeMbids.add(w.mbid);
+        const bk = `${normText(w.artist)}|${normText(w.title)}`;
+        if (bk.length > 1) excludeKeys.add(bk);
+      }
 
-    for (const g of alb.genres || []) {
-      const w = r >= 4.5 ? 3 : r >= 4 ? 2 : r >= 3 ? 1 : 0.6;
-      bump(topGenreScore, g, w);
-    }
-  }
+      for (const sa of [...spotifyRecentAlbums, ...spotifyTopAlbums]) {
+        if (sa.artist) bump(recentArtistScore, sa.artist, 2.5);
+        if (sa.mbid) excludeMbids.add(sa.mbid);
+        if (sa.artist && sa.title) {
+          excludeKeys.add(`${normText(sa.artist)}|${normText(sa.title)}`);
+        }
+      }
 
-  for (const w of watchlist) {
-    if (w.mbid) excludeMbids.add(w.mbid);
-    const bk = `${normText(w.artist)}|${normText(w.title)}`;
-    if (bk.length > 1) excludeKeys.add(bk);
-  }
+      const pickTop = (map: Map<string, { name: string; score: number }>, limit: number) =>
+        [...map.values()]
+          .sort((a, b) => b.score - a.score)
+          .slice(0, limit)
+          .map((x) => x.name);
 
-  for (const sa of [...spotifyRecentAlbums, ...spotifyTopAlbums]) {
-    if (sa.artist) bump(recentArtistScore, sa.artist, 2.5);
-    if (sa.mbid) excludeMbids.add(sa.mbid);
-    if (sa.artist && sa.title) {
-      excludeKeys.add(`${normText(sa.artist)}|${normText(sa.title)}`);
-    }
-  }
+      let recentArtists = pickTop(recentArtistScore, 10);
+      const recentGenres = pickTop(recentGenreScore, 8);
+      let topRatedArtists = pickTop(favArtistScore, 15);
+      const topGenres = pickTop(topGenreScore, 12);
 
-  const pickTop = (map: Map<string, { name: string; score: number }>, limit: number) =>
-    [...map.values()]
-      .sort((a, b) => b.score - a.score)
-      .slice(0, limit)
-      .map((x) => x.name);
+      if (topRatedArtists.length === 0 && entries.length > 0) {
+        const anyArtistMap = new Map<string, { name: string; score: number }>();
+        for (const e of entries) bump(anyArtistMap, e.album?.artist || '', 1);
+        topRatedArtists = pickTop(anyArtistMap, 10);
+      }
+      if (recentArtists.length === 0 && topRatedArtists.length > 0) {
+        recentArtists = topRatedArtists.slice(0, 6);
+      }
 
-  let recentArtists = pickTop(recentArtistScore, 10);
-  const recentGenres = pickTop(recentGenreScore, 8);
-  let topRatedArtists = pickTop(favArtistScore, 15);
-  const topGenres = pickTop(topGenreScore, 12);
+      const taste = {
+        recentArtists: recentArtists.slice(0, 6),
+        recentGenres: recentGenres.slice(0, 5),
+        topRatedArtists: topRatedArtists.slice(0, 6),
+        topGenres: topGenres.slice(0, 6),
+        totalDiaryAlbums: uniqueAlbumMbids.size,
+        usedSpotify,
+      };
 
-  if (topRatedArtists.length === 0 && entries.length > 0) {
-    const anyArtistMap = new Map<string, { name: string; score: number }>();
-    for (const e of entries) bump(anyArtistMap, e.album?.artist || '', 1);
-    topRatedArtists = pickTop(anyArtistMap, 10);
-  }
-  if (recentArtists.length === 0 && topRatedArtists.length > 0) {
-    recentArtists = topRatedArtists.slice(0, 6);
-  }
+      if (recentArtists.length === 0 && topRatedArtists.length === 0 && topGenres.length === 0) {
+        return { taste, habits: [], favorites: [], genres: [], similarArtists: [] };
+      }
 
-  const taste = {
-    recentArtists: recentArtists.slice(0, 6),
-    recentGenres: recentGenres.slice(0, 5),
-    topRatedArtists: topRatedArtists.slice(0, 6),
-    topGenres: topGenres.slice(0, 6),
-    totalDiaryAlbums: uniqueAlbumMbids.size,
-    usedSpotify,
-  };
+      const { data } = await http.post<{
+        habits: RecommendationsPayload['habits'];
+        favorites: RecommendationsPayload['favorites'];
+        genres: RecommendationsPayload['genres'];
+        similarArtists: RecommendationsPayload['similarArtists'];
+      }>('/search', {
+        action: 'recommendations',
+        recentArtists,
+        recentGenres,
+        topRatedArtists,
+        topGenres,
+        excludeKeys: Array.from(excludeKeys).slice(0, 4000),
+        excludeMbids: Array.from(excludeMbids).slice(0, 4000),
+        seedOffset: offset,
+      });
 
-  if (recentArtists.length === 0 && topRatedArtists.length === 0 && topGenres.length === 0) {
-    return { taste, habits: [], favorites: [], genres: [], similarArtists: [] };
-  }
-
-  const { data } = await http.post<{
-    habits: RecommendationsPayload['habits'];
-    favorites: RecommendationsPayload['favorites'];
-    genres: RecommendationsPayload['genres'];
-    similarArtists: RecommendationsPayload['similarArtists'];
-  }>('/search', {
-    action: 'recommendations',
-    recentArtists,
-    recentGenres,
-    topRatedArtists,
-    topGenres,
-    excludeKeys: Array.from(excludeKeys).slice(0, 4000),
-    excludeMbids: Array.from(excludeMbids).slice(0, 4000),
-    seedOffset: options.seedOffset || 0,
-  });
-
-  return {
-    taste,
-    habits: Array.isArray(data?.habits) ? data.habits : [],
-    favorites: Array.isArray(data?.favorites) ? data.favorites : [],
-    genres: Array.isArray(data?.genres) ? data.genres : [],
-    similarArtists: Array.isArray(data?.similarArtists) ? data.similarArtists : [],
-  };
+      return {
+        taste,
+        habits: Array.isArray(data?.habits) ? data.habits : [],
+        favorites: Array.isArray(data?.favorites) ? data.favorites : [],
+        genres: Array.isArray(data?.genres) ? data.genres : [],
+        similarArtists: Array.isArray(data?.similarArtists) ? data.similarArtists : [],
+      };
+    },
+    { ttlMs: 10 * 60 * 1000, persist: true, force: options.force }
+  );
 }
 
 // =====================================================================
@@ -2749,35 +2883,116 @@ function normalizeLeaderboardGenre(raw: string): string {
   return s;
 }
 
-export async function getCommunityLeaderboard(
-  period: LeaderboardPeriod = 'all'
-): Promise<CommunityLeaderboard> {
-  if (!isSupabaseConfigured()) {
-    return { overall: [], genres: [], byGenre: {}, totals: { usersCount: 0, totalAlbumLogs: 0 } };
-  }
+interface RawLeaderboardDataset {
+  profilesMap: Map<string, { _id: string; username: string; profilePicture?: string }>;
+  albumGenresMap: Map<string, string[]>;
+  entries: {
+    user_id: string;
+    album_id: string;
+    rating: number | null;
+    listened_at: string | null;
+    tags: string[] | null;
+  }[];
+  reviewedEntries: {
+    user_id: string;
+    album_id: string;
+    listened_at: string | null;
+    tags: string[] | null;
+  }[];
+}
 
+async function fetchRawLeaderboardDataset(): Promise<RawLeaderboardDataset> {
+  return cachedFetch(
+    'leaderboard:raw',
+    async () => {
+      // 4 consultas ligeras en paralelo: sin joins repetidos ni descarga de textos de reseñas
+      const [profilesRows, albumRows, entries, reviewedEntries] = await Promise.all([
+        fetchAllRows<{ id: string; username: string | null; profile_picture: string | null }>((from, to) =>
+          supabase
+            .from('profiles')
+            .select('id, username, profile_picture', { count: 'exact' })
+            .order('id', { ascending: true })
+            .range(from, to)
+        ),
+        fetchAllRows<{ id: string; genres: string[] | null }>((from, to) =>
+          supabase
+            .from('albums')
+            .select('id, genres', { count: 'exact' })
+            .order('id', { ascending: true })
+            .range(from, to)
+        ),
+        fetchAllRows<{
+          user_id: string;
+          album_id: string;
+          rating: number | null;
+          listened_at: string | null;
+          tags: string[] | null;
+        }>((from, to) =>
+          supabase
+            .from('log_entries')
+            .select('user_id, album_id, rating, listened_at, tags', { count: 'exact' })
+            .order('id', { ascending: true })
+            .range(from, to)
+        ),
+        fetchAllRows<{
+          user_id: string;
+          album_id: string;
+          listened_at: string | null;
+          tags: string[] | null;
+        }>((from, to) =>
+          supabase
+            .from('log_entries')
+            .select('user_id, album_id, listened_at, tags', { count: 'exact' })
+            .not('review', 'is', null)
+            .neq('review', '')
+            .order('id', { ascending: true })
+            .range(from, to)
+        ),
+      ]);
+
+      const profilesMap = new Map<string, { _id: string; username: string; profilePicture?: string }>();
+      for (const p of profilesRows) {
+        if (!p?.id) continue;
+        profilesMap.set(p.id, {
+          _id: p.id,
+          username: p.username || 'usuario',
+          profilePicture: p.profile_picture || undefined,
+        });
+      }
+
+      const albumGenresMap = new Map<string, string[]>();
+      for (const a of albumRows) {
+        if (!a?.id || !Array.isArray(a.genres) || a.genres.length === 0) continue;
+        const normalized: string[] = [];
+        const seen = new Set<string>();
+        for (const rg of a.genres) {
+          const g = normalizeLeaderboardGenre(rg);
+          if (g && !seen.has(g)) {
+            seen.add(g);
+            normalized.push(g);
+          }
+        }
+        if (normalized.length > 0) albumGenresMap.set(a.id, normalized);
+      }
+
+      return { profilesMap, albumGenresMap, entries, reviewedEntries };
+    },
+    { ttlMs: 3 * 60 * 1000 }
+  );
+}
+
+function computeLeaderboardForPeriod(
+  dataset: RawLeaderboardDataset,
+  period: LeaderboardPeriod
+): CommunityLeaderboard {
   const periodDays: Record<Exclude<LeaderboardPeriod, 'all'>, number> = {
     '1m': 30,
     '3m': 90,
     '6m': 180,
     '1y': 365,
   };
-  const cutoffIso =
-    period !== 'all'
-      ? new Date(Date.now() - periodDays[period] * 24 * 60 * 60 * 1000).toISOString()
-      : null;
-
-  const rows = await fetchAllRows<any>((from, to) => {
-    let q = supabase
-      .from('log_entries')
-      .select(
-        'user_id, album_id, rating, review, listened_at, tags, user:profiles!log_entries_user_id_fkey(id, username, profile_picture), album:albums!log_entries_album_id_fkey(id, genres)'
-      );
-    if (cutoffIso) {
-      q = q.gte('listened_at', cutoffIso);
-    }
-    return q.order('id', { ascending: true }).range(from, to);
-  });
+  const cutoffMs =
+    period !== 'all' ? Date.now() - periodDays[period] * 24 * 60 * 60 * 1000 : null;
 
   interface UserBucket {
     user: { _id: string; username: string; profilePicture?: string };
@@ -2788,30 +3003,32 @@ export async function getCommunityLeaderboard(
 
   const users = new Map<string, UserBucket>();
 
-  for (const r of rows) {
-    // Para periodos temporales (1m, 3m, 6m, 1y), contar únicamente entradas reales del Diario (excluir colección sin fecha)
-    if (period !== 'all') {
-      const tags: string[] = Array.isArray(r.tags) ? r.tags : [];
-      if (tags.some((t) => String(t).trim().toLowerCase() === '__no_diary')) continue;
+  const isInPeriod = (listenedAt: string | null, tags: string[] | null): boolean => {
+    if (period === 'all') return true;
+    if (Array.isArray(tags) && tags.some((t) => String(t).trim().toLowerCase() === '__no_diary')) {
+      return false;
     }
+    if (!listenedAt || cutoffMs === null) return false;
+    const ms = Date.parse(listenedAt);
+    return Number.isFinite(ms) && ms >= cutoffMs;
+  };
 
-    const u = r.user;
+  for (const r of dataset.entries) {
+    if (!isInPeriod(r.listened_at, r.tags)) continue;
+
+    const u = dataset.profilesMap.get(r.user_id);
     const albumId = r.album_id;
-    if (!u?.id || !albumId) continue;
+    if (!u || !albumId) continue;
 
-    let bucket = users.get(u.id);
+    let bucket = users.get(u._id);
     if (!bucket) {
       bucket = {
-        user: {
-          _id: u.id,
-          username: u.username || 'usuario',
-          profilePicture: u.profile_picture || undefined,
-        },
+        user: u,
         albumRatings: new Map(),
         reviewsAlbums: new Set(),
         genreAlbums: new Map(),
       };
-      users.set(u.id, bucket);
+      users.set(u._id, bucket);
     }
 
     const rating = r.rating != null ? Number(r.rating) : null;
@@ -2819,25 +3036,28 @@ export async function getCommunityLeaderboard(
     if (prevRating === undefined || (prevRating === null && rating !== null)) {
       bucket.albumRatings.set(albumId, rating);
     }
-    if (r.review && String(r.review).trim().length > 0) {
-      bucket.reviewsAlbums.add(albumId);
-    }
 
-    const rawGenres: string[] = Array.isArray(r.album?.genres) ? r.album.genres : [];
-    const seenG = new Set<string>();
-    for (const rg of rawGenres) {
-      const g = normalizeLeaderboardGenre(rg);
-      if (!g || seenG.has(g)) continue;
-      seenG.add(g);
-      let gMap = bucket.genreAlbums.get(g);
-      if (!gMap) {
-        gMap = new Map();
-        bucket.genreAlbums.set(g, gMap);
+    const genres = dataset.albumGenresMap.get(albumId);
+    if (genres) {
+      for (const g of genres) {
+        let gMap = bucket.genreAlbums.get(g);
+        if (!gMap) {
+          gMap = new Map();
+          bucket.genreAlbums.set(g, gMap);
+        }
+        const prevGR = gMap.get(albumId);
+        if (prevGR === undefined || (prevGR === null && rating !== null)) {
+          gMap.set(albumId, rating);
+        }
       }
-      const prevGR = gMap.get(albumId);
-      if (prevGR === undefined || (prevGR === null && rating !== null)) {
-        gMap.set(albumId, rating);
-      }
+    }
+  }
+
+  for (const r of dataset.reviewedEntries) {
+    if (!isInPeriod(r.listened_at, r.tags)) continue;
+    const bucket = users.get(r.user_id);
+    if (bucket && r.album_id) {
+      bucket.reviewsAlbums.add(r.album_id);
     }
   }
 
@@ -2928,6 +3148,27 @@ export async function getCommunityLeaderboard(
       totalAlbumLogs: overall.reduce((acc, u) => acc + u.albumsCount, 0),
     },
   };
+}
+
+export function getCachedLeaderboard(period: LeaderboardPeriod = 'all'): CommunityLeaderboard | null {
+  return getCached<CommunityLeaderboard>(`leaderboard:period:${period}`);
+}
+
+export async function getCommunityLeaderboard(
+  period: LeaderboardPeriod = 'all'
+): Promise<CommunityLeaderboard> {
+  if (!isSupabaseConfigured()) {
+    return { overall: [], genres: [], byGenre: {}, totals: { usersCount: 0, totalAlbumLogs: 0 } };
+  }
+
+  const periodKey = `leaderboard:period:${period}`;
+  const cached = getCached<CommunityLeaderboard>(periodKey, false);
+  if (cached) return cached;
+
+  const dataset = await fetchRawLeaderboardDataset();
+  const result = computeLeaderboardForPeriod(dataset, period);
+  setCached(periodKey, result, 3 * 60 * 1000, false);
+  return result;
 }
 
 export default http;

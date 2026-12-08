@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import * as api from '../services/api';
+import { getCached } from '../utils/cache';
 import { useAuth } from '../context/AuthContext';
 import { useLogModal } from '../context/LogModalContext';
 import { useAlbumTransition } from '../context/AlbumTransitionContext';
@@ -38,14 +39,24 @@ export default function Home() {
   const { openAlbum } = useAlbumTransition();
   const spotlightPosterRef = useRef<HTMLAnchorElement>(null);
 
-  const [featured, setFeatured] = useState<{ trending: SearchResult[]; classics: SearchResult[] } | null>(null);
-  const [recent, setRecent] = useState<LogEntry[] | null>(null);
-  const [followingFeed, setFollowingFeed] = useState<LogEntry[] | null>(null);
-  const [followingCount, setFollowingCount] = useState(0);
+  const [featured, setFeatured] = useState<{ trending: SearchResult[]; classics: SearchResult[] } | null>(() =>
+    getCached<{ trending: SearchResult[]; classics: SearchResult[] }>('featured:albums')
+  );
+  const [recent, setRecent] = useState<LogEntry[] | null>(() => getCached<LogEntry[]>('recent:activity'));
+  const [followingFeed, setFollowingFeed] = useState<LogEntry[] | null>(
+    () => getCached<{ entries: LogEntry[]; followingCount: number }>('feed:following:30')?.entries ?? null
+  );
+  const [followingCount, setFollowingCount] = useState(
+    () => getCached<{ entries: LogEntry[]; followingCount: number }>('feed:following:30')?.followingCount ?? 0
+  );
   const [feedMode, setFeedMode] = useState<FeedMode>(() => (user ? 'following' : 'community'));
   const [friendsListening, setFriendsListening] = useState<FollowingLiveItem[]>([]);
-  const [followedArtists, setFollowedArtists] = useState<FollowedArtist[]>([]);
-  const [artistReleases, setArtistReleases] = useState<ArtistReleaseItem[] | null>(null);
+  const [followedArtists, setFollowedArtists] = useState<FollowedArtist[]>(
+    () => getCached<{ artists: FollowedArtist[]; releases: ArtistReleaseItem[] }>('radar:releases')?.artists ?? []
+  );
+  const [artistReleases, setArtistReleases] = useState<ArtistReleaseItem[] | null>(
+    () => getCached<{ artists: FollowedArtist[]; releases: ArtistReleaseItem[] }>('radar:releases')?.releases ?? null
+  );
   const [artistsModalOpen, setArtistsModalOpen] = useState(false);
 
   const [mine, setMine] = useState<LogEntry[] | null>(null);

@@ -2416,6 +2416,26 @@ async function fetchDeezerRelatedArtists(deezerArtistId: string, limit = 8): Pro
   }
 }
 
+// Caché en memoria del servidor (reutilizada entre invocaciones calientes en Vercel)
+const SERVER_MEMO_TTL_MS = 15 * 60 * 1000;
+const SERVER_MEMO_MAX = 400;
+const serverMemo = new Map<string, { value: unknown; expiresAt: number }>();
+
+async function withServerMemo<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const now = Date.now();
+  const hit = serverMemo.get(key);
+  if (hit && hit.expiresAt > now) {
+    return hit.value as T;
+  }
+  const value = await fn();
+  if (serverMemo.size >= SERVER_MEMO_MAX) {
+    const firstKey = serverMemo.keys().next().value;
+    if (firstKey) serverMemo.delete(firstKey);
+  }
+  serverMemo.set(key, { value, expiresAt: now + SERVER_MEMO_TTL_MS });
+  return value;
+}
+
 export async function generateRecommendations(
   input: RecommendationsInput
 ): Promise<RecommendationsOutput> {
@@ -2465,79 +2485,91 @@ export async function generateRecommendations(
   );
   const finalTopGenres = topGenreSeeds.length > 0 ? topGenreSeeds : rotateSlice(input.topGenres || [], 3, offset);
 
-  // 1. Resolver IDs de Deezer para los artistas semilla + buscar géneros en paralelo
-  const [resolvedSeeds, recentGenreResults, topGenreResults] = await Promise.all([
-    Promise.all(
-      allSeedArtistNames.map(async (name) => {
-        const found = await lookupSingleDeezerArtist(name);
-        return found ? { seedName: name, artist: found } : null;
-      })
-    ),
-    Promise.all(
-      recentGenreSeeds.map(async (g) => {
-        const spec = resolveGenreQuery(g, true);
-        if (!spec) return { genre: g, items: [] as MusicSearchResult[], artists: [] as ArtistSearchResult[] };
-        const res = await searchByGenre(spec).catch(() => ({
-          results: [] as MusicSearchResult[],
-          artists: [] as ArtistSearchResult[],
-        }));
-        return { genre: spec.label || g, items: res.results || [], artists: res.artists || [] };
-      })
-    ),
-    Promise.all(
-      finalTopGenres.map(async (g) => {
-        const spec = resolveGenreQuery(g, true);
-        if (!spec) return { genre: g, items: [] as MusicSearchResult[], artists: [] as ArtistSearchResult[] };
-        const res = await searchByGenre(spec).catch(() => ({
-          results: [] as MusicSearchResult[],
-          artists: [] as ArtistSearchResult[],
-        }));
-        return { genre: spec.label || g, items: res.results || [], artists: res.artists || [] };
-      })
-    ),
-  ]);
-
-  const validSeeds = resolvedSeeds.filter(
-    (x): x is { seedName: string; artist: ArtistSearchResult } => Boolean(x)
-  );
-
-  // 2. Pedir álbumes de artistas semilla + artistas relacionados en paralelo
-  const [seedAlbumsList, relatedList] = await Promise.all([
-    Promise.all(
-      validSeeds.map(async ({ seedName, artist }) => {
-        const albums = await fetchDeezerTopAlbumsForArtist(artist.id, artist.name, 12);
-        return { seedName, artist, albums };
-      })
-    ),
-    Promise.all(
-      validSeeds.slice(0, 5).map(async ({ seedName, artist }) => {
-        const related = await fetchDeezerRelatedArtists(artist.id, 10);
-        return { seedName, related };
-      })
-    ),
-  ]);
-
-  // Construir lista deduplicada de artistas similares (excluyendo los artistas semilla)
   const seedArtistNormSet = new Set(
     [...(input.recentArtists || []), ...(input.topRatedArtists || [])].map((a) => norm(a))
   );
-  const seenRelatedNorm = new Set<string>();
-  const similarArtists: RecommendedArtist[] = [];
 
-  for (const { seedName, related } of relatedList) {
-    for (const rel of related) {
-      const nk = norm(rel.name);
-      if (!nk || seedArtistNormSet.has(nk) || seenRelatedNorm.has(nk)) continue;
-      seenRelatedNorm.add(nk);
-      similarArtists.push({
-        ...rel,
-        reason: `Similar a ${seedName}`,
-        seedArtist: seedName,
-      });
+  // Ejecutar Pipeline de Artistas y Pipeline de Géneros 100% en paralelo
+  // (antes las oleadas 2 y 3 de artistas esperaban a que terminaran todas las búsquedas de género)
+  const artistPipeline = (async () => {
+    const resolvedSeeds = await Promise.all(
+      allSeedArtistNames.map(async (name) => {
+        const found = await withServerMemo(`dz-art:${norm(name)}`, () => lookupSingleDeezerArtist(name));
+        return found ? { seedName: name, artist: found } : null;
+      })
+    );
+    const validSeeds = resolvedSeeds.filter(
+      (x): x is { seedName: string; artist: ArtistSearchResult } => Boolean(x)
+    );
+
+    const [seedAlbumsList, relatedList] = await Promise.all([
+      Promise.all(
+        validSeeds.map(async ({ seedName, artist }) => {
+          const albums = await withServerMemo(`dz-top:${artist.id}:12`, () =>
+            fetchDeezerTopAlbumsForArtist(artist.id, artist.name, 12)
+          );
+          return { seedName, artist, albums };
+        })
+      ),
+      Promise.all(
+        validSeeds.slice(0, 5).map(async ({ seedName, artist }) => {
+          const related = await withServerMemo(`dz-rel:${artist.id}:10`, () =>
+            fetchDeezerRelatedArtists(artist.id, 10)
+          );
+          return { seedName, related };
+        })
+      ),
+    ]);
+
+    const seenRelatedNorm = new Set<string>();
+    const similarArtists: RecommendedArtist[] = [];
+
+    for (const { seedName, related } of relatedList) {
+      for (const rel of related) {
+        const nk = norm(rel.name);
+        if (!nk || seedArtistNormSet.has(nk) || seenRelatedNorm.has(nk)) continue;
+        seenRelatedNorm.add(nk);
+        similarArtists.push({
+          ...rel,
+          reason: `Similar a ${seedName}`,
+          seedArtist: seedName,
+        });
+        if (similarArtists.length >= 12) break;
+      }
       if (similarArtists.length >= 12) break;
     }
-    if (similarArtists.length >= 12) break;
-  }
+
+    const relatedAlbumsList = await Promise.all(
+      similarArtists.slice(0, 6).map(async (relArt) => {
+        const albums = await withServerMemo(`dz-top:${relArt.id}:5`, () =>
+          fetchDeezerTopAlbumsForArtist(relArt.id, relArt.name, 5)
+        );
+        return { relArt, albums };
+      })
+    );
+
+    return { seedAlbumsList, similarArtists, seenRelatedNorm, relatedAlbumsList };
+  })();
+
+  const fetchGenreCached = async (g: string) => {
+    const spec = resolveGenreQuery(g, true);
+    if (!spec) return { genre: g, items: [] as MusicSearchResult[], artists: [] as ArtistSearchResult[] };
+    const res = await withServerMemo(`genre:${cleanGenreKey(spec.label || g)}`, () =>
+      searchByGenre(spec).catch(() => ({
+        results: [] as MusicSearchResult[],
+        artists: [] as ArtistSearchResult[],
+      }))
+    );
+    return { genre: spec.label || g, items: res.results || [], artists: res.artists || [] };
+  };
+
+  const genrePipeline = Promise.all([
+    Promise.all(recentGenreSeeds.map(fetchGenreCached)),
+    Promise.all(finalTopGenres.map(fetchGenreCached)),
+  ]);
+
+  const [{ seedAlbumsList, similarArtists, seenRelatedNorm, relatedAlbumsList }, [recentGenreResults, topGenreResults]] =
+    await Promise.all([artistPipeline, genrePipeline]);
 
   // Respaldo para Artistas Similares: si Deezer /related devolvió pocos, completar con artistas destacados de tus géneros favoritos
   if (similarArtists.length < 8) {
@@ -2556,14 +2588,6 @@ export async function generateRecommendations(
       if (similarArtists.length >= 12) break;
     }
   }
-
-  // 3. Traer los mejores discos de los primeros 6 artistas similares (para la sección "Porque te encantaron tus ≥4★")
-  const relatedAlbumsList = await Promise.all(
-    similarArtists.slice(0, 6).map(async (relArt) => {
-      const albums = await fetchDeezerTopAlbumsForArtist(relArt.id, relArt.name, 5);
-      return { relArt, albums };
-    })
-  );
 
   // A) Sección: Hábitos recientes (artistas recientes + géneros recientes)
   const habits: RecommendedAlbum[] = [];

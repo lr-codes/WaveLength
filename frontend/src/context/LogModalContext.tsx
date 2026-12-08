@@ -44,6 +44,7 @@ export function LogModalProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const notifyChange = useCallback((toastMessage?: string) => {
+    api.invalidateUserDataCaches();
     setVersion((v) => v + 1);
     if (toastMessage) setToast(toastMessage);
   }, []);
@@ -60,6 +61,7 @@ export function LogModalProvider({ children }: { children: ReactNode }) {
           target={target}
           onClose={() => setTarget(null)}
           onSaved={(e) => {
+            api.invalidateUserDataCaches();
             setVersion((v) => v + 1);
             cb?.(e);
             setTarget(null);

@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import * as api from '../services/api';
+import { clearAllCache } from '../utils/cache';
 import { supabase, isSupabaseConfigured } from '../services/supabase';
 import type { AuthResponse, User } from '../types';
 
@@ -82,6 +83,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = async () => {
     // Limpiar el estado local primero de forma síncrona para que /login no redirija de vuelta al perfil
     localStorage.removeItem(api.TOKEN_KEY);
+    clearAllCache();
     setUser(null);
     if (isSupabaseConfigured()) {
       await supabase.auth.signOut({ scope: 'local' }).catch(() => undefined);

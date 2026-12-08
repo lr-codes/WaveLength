@@ -19,17 +19,24 @@ const PERIODS: { key: LeaderboardPeriod; label: string; desc: string }[] = [
 export default function Leaderboard() {
   const { user: me } = useAuth();
   const [period, setPeriod] = useState<LeaderboardPeriod>('all');
-  const [data, setData] = useState<CommunityLeaderboard | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<CommunityLeaderboard | null>(() => api.getCachedLeaderboard('all'));
+  const [loading, setLoading] = useState(() => !api.getCachedLeaderboard('all'));
   const [error, setError] = useState('');
   const [mode, setMode] = useState<Mode>('overall');
-  const [selectedGenre, setSelectedGenre] = useState('');
+  const [selectedGenre, setSelectedGenre] = useState(() => api.getCachedLeaderboard('all')?.genres[0]?.genre || '');
   const [genreQuery, setGenreQuery] = useState('');
 
   useEffect(() => {
     document.title = 'Top 10 Global · Wavelength';
     let alive = true;
-    setLoading(true);
+    const cached = api.getCachedLeaderboard(period);
+    if (cached) {
+      setData(cached);
+      setLoading(false);
+      setSelectedGenre((prev) => (prev && cached.byGenre[prev]?.length ? prev : cached.genres[0]?.genre || ''));
+    } else {
+      setLoading(true);
+    }
     setError('');
     api
       .getCommunityLeaderboard(period)
@@ -41,7 +48,7 @@ export default function Leaderboard() {
           return res.genres[0]?.genre || '';
         });
       })
-      .catch((err) => alive && setError(api.errorMessage(err, 'No se pudo cargar el ranking global')))
+      .catch((err) => alive && !cached && setError(api.errorMessage(err, 'No se pudo cargar el ranking global')))
       .finally(() => alive && setLoading(false));
     return () => {
       alive = false;
