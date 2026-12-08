@@ -6505,31 +6505,31 @@ button, input, textarea, select {
 
   .bottom-nav__fab--playing .bottom-nav__fab-inner {
     position: relative;
-    width: 52px;
-    height: 52px;
+    width: 56px;
+    height: 56px;
     background-color: transparent;
     border: none;
-    transform: translateY(-13px);
+    transform: translateY(-16px);
     overflow: visible;
     box-shadow: none;
   }
 
   .bottom-nav__fab--playing:hover .bottom-nav__fab-inner {
     background-color: transparent;
-    transform: translateY(-14px);
+    transform: translateY(-17px);
     box-shadow: none;
   }
 
   .bottom-nav__fab--playing:active .bottom-nav__fab-inner {
-    transform: translateY(-12px) scale(0.96);
+    transform: translateY(-15px) scale(0.96);
   }
 
   .bottom-nav__fab--playing.bottom-nav__fab--open .bottom-nav__fab-inner {
-    transform: translateY(-54px) scale(1.12);
+    transform: translateY(-44px) scale(1.1);
   }
 
   .bottom-nav__fab--playing.bottom-nav__fab--open:hover .bottom-nav__fab-inner {
-    transform: translateY(-56px) scale(1.14);
+    transform: translateY(-46px) scale(1.12);
   }
 
   .bottom-nav__fab--playing.bottom-nav__fab--open .bottom-nav__fab-badge {
@@ -6551,10 +6551,10 @@ button, input, textarea, select {
     position: absolute;
     top: 50%;
     left: 50%;
-    width: 64px;
-    height: 64px;
-    margin-top: -32px;
-    margin-left: -32px;
+    width: 78px;
+    height: 78px;
+    margin-top: -39px;
+    margin-left: -39px;
     border-radius: 50%;
     pointer-events: none;
     background:
@@ -6570,14 +6570,14 @@ button, input, textarea, select {
       repeating-radial-gradient(
         circle at center,
         #0d1e15 0px,
-        #0d1e15 1.5px,
-        #07100b 2.5px,
-        #07100b 4px
+        #0d1e15 1.6px,
+        #060d09 2.8px,
+        #060d09 4.4px
       );
     box-shadow:
-      0 4px 16px rgba(0, 0, 0, 0.65),
-      0 0 12px rgba(29, 185, 84, 0.38),
-      inset 0 0 0 1.2px rgba(74, 222, 128, 0.35);
+      0 6px 18px rgba(0, 0, 0, 0.7),
+      0 0 14px rgba(29, 185, 84, 0.38),
+      inset 0 0 0 1.4px rgba(74, 222, 128, 0.35);
     animation: vinylSleeveSpin 4s linear infinite;
     transition: filter 0.28s ease, box-shadow 0.28s ease;
   }
@@ -6593,8 +6593,8 @@ button, input, textarea, select {
   .bottom-nav__fab-cover {
     position: relative;
     z-index: 1;
-    width: 42px;
-    height: 42px;
+    width: 46px;
+    height: 46px;
     border-radius: var(--radius-full);
     object-fit: cover;
     display: block;
@@ -6611,10 +6611,10 @@ button, input, textarea, select {
   .bottom-nav__fab-badge {
     position: absolute;
     z-index: 2;
-    right: -4px;
-    bottom: -4px;
-    width: 19px;
-    height: 19px;
+    right: -8px;
+    bottom: -8px;
+    width: 20px;
+    height: 20px;
     border-radius: var(--radius-full);
     background-color: var(--rym-blue);
     color: #ffffff;
@@ -7166,72 +7166,73 @@ button, input, textarea, select {
 
 .fab-radial__btn {
   position: absolute;
-  bottom: 34px;
+  bottom: 102px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 0.28rem;
-  min-width: 76px;
-  padding: 0.52rem 0.65rem;
-  border-radius: 18px;
-  background: rgba(14, 22, 34, 0.88);
+  gap: 0.18rem;
+  width: 74px;
+  height: 74px;
+  padding: 0;
+  border-radius: 50%;
+  background: rgba(14, 22, 34, 0.9);
   -webkit-backdrop-filter: blur(20px) saturate(160%);
   backdrop-filter: blur(20px) saturate(160%);
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  border: 1.5px solid rgba(255, 255, 255, 0.18);
   color: var(--text-white);
   box-shadow:
-    0 10px 28px rgba(0, 0, 0, 0.6),
-    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    0 10px 28px rgba(0, 0, 0, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
   cursor: pointer;
   pointer-events: auto;
   transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.18s ease, background-color 0.18s ease;
 }
 
 .fab-radial__btn:hover {
-  background: rgba(24, 35, 52, 0.95);
-  border-color: rgba(255, 255, 255, 0.28);
+  background: rgba(24, 35, 52, 0.96);
+  border-color: rgba(255, 255, 255, 0.3);
 }
 
 .fab-radial__btn:active {
-  transform: scale(0.94);
+  transform: scale(0.93);
 }
 
 .fab-radial__btn--left {
-  right: 54px;
+  right: 44px;
   animation: fabRadialLeftIn 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .fab-radial__btn--right {
-  left: 54px;
+  left: 44px;
   animation: fabRadialRightIn 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .fab-radial__icon {
-  width: 34px;
-  height: 34px;
-  border-radius: 12px;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 1.05rem;
+  font-size: 1rem;
   line-height: 1;
 }
 
 .fab-radial__icon--blue {
   background: rgba(37, 99, 235, 0.28);
   color: var(--rym-cyan);
-  border: 1px solid rgba(56, 189, 248, 0.4);
+  border: 1px solid rgba(56, 189, 248, 0.42);
 }
 
 .fab-radial__icon--green {
   background: rgba(29, 185, 84, 0.24);
   color: #4ade80;
-  border: 1px solid rgba(74, 222, 128, 0.42);
+  border: 1px solid rgba(74, 222, 128, 0.44);
 }
 
 .fab-radial__label {
-  font-size: 0.7rem;
+  font-size: 0.62rem;
   font-weight: 700;
   letter-spacing: 0.01em;
   color: var(--text-white);
@@ -7241,7 +7242,7 @@ button, input, textarea, select {
 @keyframes fabRadialLeftIn {
   0% {
     opacity: 0;
-    transform: translate(38px, 26px) scale(0.45);
+    transform: translate(34px, 56px) scale(0.4);
   }
   100% {
     opacity: 1;
@@ -7252,7 +7253,7 @@ button, input, textarea, select {
 @keyframes fabRadialRightIn {
   0% {
     opacity: 0;
-    transform: translate(-38px, 26px) scale(0.45);
+    transform: translate(-34px, 56px) scale(0.4);
   }
   100% {
     opacity: 1;
