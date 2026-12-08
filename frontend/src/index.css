@@ -7401,10 +7401,10 @@ html.no-vinyl-peek .album-hero__sleeve {
   z-index: 1;
 }
 
-/* Mini-vinilo giratorio dentro del pill de escritorio */
+/* Mini-vinilo giratorio dentro del pill de escritorio con aro de progreso alrededor */
 .now-playing__vinyl-wrap {
-  width: 34px;
-  height: 34px;
+  width: 38px;
+  height: 38px;
   border-radius: 50%;
   overflow: visible;
   display: inline-flex;
@@ -7412,9 +7412,38 @@ html.no-vinyl-peek .album-hero__sleeve {
   justify-content: center;
 }
 
+.now-playing__ring {
+  position: absolute;
+  inset: -1px;
+  width: 40px;
+  height: 40px;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.now-playing__ring-track {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.14);
+  stroke-width: 2;
+}
+
+.now-playing__ring-fill {
+  fill: none;
+  stroke: #4ade80;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.9s linear, stroke 0.25s ease;
+  filter: drop-shadow(0 0 4px rgba(29, 185, 84, 0.65));
+}
+
+.now-playing--paused .now-playing__ring-fill {
+  stroke: rgba(148, 163, 184, 0.6);
+  filter: none;
+}
+
 .now-playing__vinyl-ring {
   position: absolute;
-  inset: 0;
+  inset: 3px;
   border-radius: 50%;
   background:
     conic-gradient(

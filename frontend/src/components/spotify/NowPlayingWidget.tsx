@@ -16,6 +16,9 @@ interface AnchorPos {
   originY: 'top' | 'bottom';
 }
 
+const PILL_RING_RADIUS = 18.5;
+const PILL_RING_CIRCUMFERENCE = 2 * Math.PI * PILL_RING_RADIUS;
+
 const normTrack = (s: string) =>
   s
     .toLowerCase()
@@ -317,6 +320,23 @@ export default function NowPlayingWidget() {
           aria-hidden="true"
         />
         <span className="now-playing__cover now-playing__vinyl-wrap">
+          <svg className="now-playing__ring" viewBox="0 0 40 40" aria-hidden="true">
+            <circle
+              className="now-playing__ring-track"
+              cx="20"
+              cy="20"
+              r={PILL_RING_RADIUS}
+            />
+            <circle
+              className="now-playing__ring-fill"
+              cx="20"
+              cy="20"
+              r={PILL_RING_RADIUS}
+              strokeDasharray={PILL_RING_CIRCUMFERENCE}
+              strokeDashoffset={PILL_RING_CIRCUMFERENCE * (1 - pct / 100)}
+              transform="rotate(-90 20 20)"
+            />
+          </svg>
           <span className="now-playing__vinyl-ring" aria-hidden="true" />
           <img src={np.album.coverImage || FALLBACK_COVER} alt="" />
         </span>
@@ -333,7 +353,6 @@ export default function NowPlayingWidget() {
         <span className={`now-playing__chev ${open ? 'is-open' : ''}`} aria-hidden>
           ▾
         </span>
-        <span className="now-playing__progress" style={{ width: `${pct}%` }} />
       </button>
 
       {/* Ventana flotante Liquid Glass anclada justo debajo del widget o encima del BottomNav en móvil */}
