@@ -2950,6 +2950,13 @@ button, input, textarea, select {
     gap: 0.35rem;
   }
 
+  .np-expand-btn {
+    min-width: 34px;
+    min-height: 34px;
+    padding: 0;
+    justify-content: center;
+  }
+
   .np-expand-btn span {
     display: none;
   }
@@ -7274,4 +7281,22 @@ button, input, textarea, select {
 
 .np-sheet__meta--clickable:hover .np-sheet__album-title {
   color: var(--rym-cyan);
+}
+
+/* Preferencia de usuario: desactivar animación de vinilo saliendo de la funda */
+html.no-vinyl-peek .album-vinyl {
+  display: none !important;
+}
+
+html.no-vinyl-peek .album-card:hover .album-card__sleeve .album-card__cover {
+  transform: translateY(-3px) !important;
+}
+
+html.no-vinyl-peek .album-hero__sleeve:hover .album-hero__cover,
+html.no-vinyl-peek .album-hero__sleeve.is-vinyl-out .album-hero__cover {
+  transform: none !important;
+}
+
+html.no-vinyl-peek .album-hero__sleeve {
+  cursor: default;
 }

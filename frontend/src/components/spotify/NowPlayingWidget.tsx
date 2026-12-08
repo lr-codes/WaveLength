@@ -207,16 +207,23 @@ export default function NowPlayingWidget() {
     return () => cancelAnimationFrame(frame);
   }, [open, currentIdx, tracks.length]);
 
-  // Transición fluida «Hacer grande» -> refresca estado real actual, agranda el pop-up y abre la ficha del álbum exacto
+  // Transición fluida «Hacer grande» -> abre la ficha del álbum al instante si ya tenemos mbid
   const handleExpandToAlbum = async () => {
     if (!np || !np.playing || expandingBusy) return;
     setExpandingBusy(true);
 
-    // 1. Verificar en vivo qué álbum suena exactamente ahora para no abrir nunca el anterior
-    const fresh = await fetchLatestNowPlaying();
-    const active = fresh && fresh.playing ? fresh : np;
-
+    let active = np;
     let targetMbid = active.album.mbid;
+
+    // Solo pedir estado fresco o buscar si no tenemos todavía un mbid válido
+    if (!targetMbid) {
+      const fresh = await fetchLatestNowPlaying().catch(() => null);
+      if (fresh && fresh.playing) {
+        active = fresh;
+        targetMbid = fresh.album.mbid;
+      }
+    }
+
     if (!targetMbid) {
       try {
         const res = await api.searchAlbums(`${active.album.artist} ${active.album.title}`);
@@ -350,9 +357,13 @@ export default function NowPlayingWidget() {
                     type="button"
                     id="np-expand-btn"
                     className="np-expand-btn"
-                    onClick={handleExpandToAlbum}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleExpandToAlbum();
+                    }}
                     disabled={expandingBusy}
                     title="Abrir ficha del álbum con notas y reseñas"
+                    aria-label="Abrir ficha del álbum"
                   >
                     <svg
                       viewBox="0 0 24 24"

@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import * as api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { compressAvatarFile } from '../utils/helpers';
+import { getVinylHoverEnabled, setVinylHoverEnabled } from '../utils/preferences';
 import { RYM_EXTRACTOR_SCRIPT } from '../utils/rymExtractorScript';
 import Button from '../components/common/Button';
 import Input from '../components/common/Input';
@@ -17,6 +18,7 @@ export default function Settings() {
   const [bio, setBio] = useState(user?.bio || '');
   const [avatar, setAvatar] = useState(user?.profilePicture || '');
   const [showLiveSpotify, setShowLiveSpotify] = useState(user?.showLiveSpotify !== false);
+  const [vinylHover, setVinylHover] = useState(() => getVinylHoverEnabled());
   const [savingProfile, setSavingProfile] = useState(false);
 
   const [newPassword, setNewPassword] = useState('');
@@ -314,6 +316,32 @@ export default function Settings() {
             </Button>
           </div>
         </form>
+      </section>
+
+      <section className="card settings-card">
+        <h2>Apariencia y animaciones</h2>
+        <p className="muted small">
+          Personaliza efectos visuales en este dispositivo. Los cambios se aplican al instante.
+        </p>
+        <label className="check small">
+          <input
+            id="settings-vinyl-hover"
+            type="checkbox"
+            checked={vinylHover}
+            onChange={(e) => {
+              const next = e.target.checked;
+              setVinylHover(next);
+              setVinylHoverEnabled(next);
+              setToast({
+                type: 'ok',
+                msg: next
+                  ? 'Animación de vinilo en portadas activada.'
+                  : 'Animación de vinilo en portadas desactivada.',
+              });
+            }}
+          />
+          <span>Mostrar vinilo saliendo de la funda al pasar sobre los álbumes</span>
+        </label>
       </section>
 
       <section className="card glass">
