@@ -100,27 +100,38 @@ export default function AlbumCard({
 
   const body = (
     <>
-      <div className="album-card__cover" ref={coverRef}>
-        <img
-          src={coverImage || FALLBACK_COVER}
-          alt={`Portada de ${title}`}
-          loading="lazy"
-          draggable={false}
-          onError={(e) => {
-            (e.currentTarget as HTMLImageElement).src = FALLBACK_COVER;
-          }}
-        />
-        {badge && <span className="album-card__badge">{badge}</span>}
-        {liked && (
-          <span className="album-card__liked" title="Me gusta" aria-label="Me gusta">
-            <HeartIcon size={21} filled />
+      <div className="album-card__sleeve">
+        <div className="album-vinyl" aria-hidden="true">
+          <span className="album-vinyl__disc">
+            <span
+              className="album-vinyl__label"
+              style={{ backgroundImage: `url(${coverImage || FALLBACK_COVER})` }}
+            />
+            <span className="album-vinyl__hole" />
           </span>
-        )}
-        {listened && (
-          <span className="album-card__listened" title="En tu colección" aria-label="En tu colección">
-            <VinylIcon size={22} filled />
-          </span>
-        )}
+        </div>
+        <div className="album-card__cover" ref={coverRef}>
+          <img
+            src={coverImage || FALLBACK_COVER}
+            alt={`Portada de ${title}`}
+            loading="lazy"
+            draggable={false}
+            onError={(e) => {
+              (e.currentTarget as HTMLImageElement).src = FALLBACK_COVER;
+            }}
+          />
+          {badge && <span className="album-card__badge">{badge}</span>}
+          {liked && (
+            <span className="album-card__liked" title="Me gusta" aria-label="Me gusta">
+              <HeartIcon size={21} filled />
+            </span>
+          )}
+          {listened && (
+            <span className="album-card__listened" title="En tu colección" aria-label="En tu colección">
+              <VinylIcon size={22} filled />
+            </span>
+          )}
+        </div>
       </div>
       <div className="album-card__meta">
         <h3 className="album-card__title" title={title}>

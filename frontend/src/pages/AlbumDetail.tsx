@@ -51,6 +51,7 @@ export default function AlbumDetail() {
   const [listenedAnim, setListenedAnim] = useState(false);
   const [watchAnim, setWatchAnim] = useState(false);
   const [listeningAnim, setListeningAnim] = useState(false);
+  const [vinylPeek, setVinylPeek] = useState(false);
 
   const pulseAnim = (setter: (v: boolean) => void) => {
     setter(false);
@@ -353,14 +354,29 @@ export default function AlbumDetail() {
       />
       <div className="container page">
         <section className="album-hero">
-          <img
-            className="album-hero__cover"
-            src={album.coverImage || FALLBACK_COVER}
-            alt={`Portada de ${album.title}`}
-            onError={(e) => {
-              e.currentTarget.src = FALLBACK_COVER;
-            }}
-          />
+          <div
+            className={`album-hero__sleeve ${vinylPeek ? 'is-vinyl-out' : ''}`}
+            onClick={() => setVinylPeek((v) => !v)}
+            title="Pulsa o pasa el ratón para sacar el vinilo"
+          >
+            <div className="album-vinyl album-vinyl--hero" aria-hidden="true">
+              <span className="album-vinyl__disc">
+                <span
+                  className="album-vinyl__label"
+                  style={{ backgroundImage: `url(${album.coverImage || FALLBACK_COVER})` }}
+                />
+                <span className="album-vinyl__hole" />
+              </span>
+            </div>
+            <img
+              className="album-hero__cover"
+              src={album.coverImage || FALLBACK_COVER}
+              alt={`Portada de ${album.title}`}
+              onError={(e) => {
+                e.currentTarget.src = FALLBACK_COVER;
+              }}
+            />
+          </div>
           <div className="album-hero__info">
             <p className="eyebrow">
               {album.primaryType || 'Álbum'}
