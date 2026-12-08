@@ -5,11 +5,6 @@ import { useLogModal } from '../../context/LogModalContext';
 import { useNowPlaying } from '../../context/NowPlayingContext';
 import { FALLBACK_COVER } from '../../utils/helpers';
 
-const HALO_RADIUS = 30;
-// Arco superior de 210° rodeando por fuera la parte superior del botón (de izquierda a derecha)
-const HALO_ARC_PATH = 'M 7.02 43.76 A 30 30 0 1 1 64.98 43.76';
-const HALO_ARC_LENGTH = (210 / 360) * 2 * Math.PI * HALO_RADIUS;
-
 export default function BottomNav() {
   const { user } = useAuth();
   const { openLog, openListeningPicker } = useLogModal();
@@ -21,7 +16,6 @@ export default function BottomNav() {
 
   const isPlaying = Boolean(np && np.playing);
   const isPaused = Boolean(np && np.playing && np.isPaused);
-  const haloOffset = HALO_ARC_LENGTH * (1 - pct / 100);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -192,24 +186,7 @@ export default function BottomNav() {
 
             {isPlaying && np && np.playing && (
               <span className="bottom-nav__fab-np" aria-hidden="true">
-                <svg className="bottom-nav__fab-halo" viewBox="0 0 72 72">
-                  <defs>
-                    <linearGradient id="fab-halo-grad" x1="0%" y1="0%" x2="100%" y2="0%">
-                      <stop offset="0%" stopColor="#1db954" />
-                      <stop offset="100%" stopColor="#4ade80" />
-                    </linearGradient>
-                  </defs>
-                  <path
-                    className="bottom-nav__fab-halo-track"
-                    d={HALO_ARC_PATH}
-                  />
-                  <path
-                    className="bottom-nav__fab-halo-fill"
-                    d={HALO_ARC_PATH}
-                    strokeDasharray={HALO_ARC_LENGTH}
-                    strokeDashoffset={haloOffset}
-                  />
-                </svg>
+                <span className="bottom-nav__fab-vinyl" />
                 <img
                   src={np.album.coverImage || FALLBACK_COVER}
                   alt=""

@@ -362,6 +362,11 @@ export default function AlbumDetail() {
             <div className="album-vinyl album-vinyl--hero" aria-hidden="true">
               <span className="album-vinyl__disc">
                 <span
+                  className="album-vinyl__tint"
+                  style={{ backgroundImage: `url(${album.coverImage || FALLBACK_COVER})` }}
+                />
+                <span className="album-vinyl__grooves" />
+                <span
                   className="album-vinyl__label"
                   style={{ backgroundImage: `url(${album.coverImage || FALLBACK_COVER})` }}
                 />

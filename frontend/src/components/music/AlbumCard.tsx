@@ -104,6 +104,11 @@ export default function AlbumCard({
         <div className="album-vinyl" aria-hidden="true">
           <span className="album-vinyl__disc">
             <span
+              className="album-vinyl__tint"
+              style={{ backgroundImage: `url(${coverImage || FALLBACK_COVER})` }}
+            />
+            <span className="album-vinyl__grooves" />
+            <span
               className="album-vinyl__label"
               style={{ backgroundImage: `url(${coverImage || FALLBACK_COVER})` }}
             />

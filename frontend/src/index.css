@@ -6497,7 +6497,7 @@ button, input, textarea, select {
     display: none;
   }
 
-  /* Botón ＋ con portada de álbum a tamaño completo y halo exterior rodeando la parte superior */
+  /* Botón ＋ con portada de álbum y vinilo girando alrededor con ligero tinte verde */
   .bottom-nav__fab--playing .bottom-nav__fab-plus {
     display: none;
   }
@@ -6506,21 +6506,17 @@ button, input, textarea, select {
     position: relative;
     width: 52px;
     height: 52px;
-    background-color: var(--bg-canvas);
-    border: 1.5px solid rgba(255, 255, 255, 0.16);
+    background-color: transparent;
+    border: none;
     transform: translateY(-13px);
     overflow: visible;
-    box-shadow:
-      0 4px 16px rgba(0, 0, 0, 0.55),
-      0 0 0 3px var(--bg-canvas);
+    box-shadow: none;
   }
 
   .bottom-nav__fab--playing:hover .bottom-nav__fab-inner {
-    background-color: var(--bg-canvas);
+    background-color: transparent;
     transform: translateY(-14px);
-    box-shadow:
-      0 6px 20px rgba(0, 0, 0, 0.6),
-      0 0 0 3px var(--bg-canvas);
+    box-shadow: none;
   }
 
   .bottom-nav__fab--playing:active .bottom-nav__fab-inner {
@@ -6537,55 +6533,72 @@ button, input, textarea, select {
     overflow: visible;
   }
 
-  .bottom-nav__fab-halo {
+  .bottom-nav__fab-vinyl {
     position: absolute;
     top: 50%;
     left: 50%;
-    width: 72px;
-    height: 72px;
-    transform: translate(-50%, -50%);
-    overflow: visible;
+    width: 64px;
+    height: 64px;
+    margin-top: -32px;
+    margin-left: -32px;
+    border-radius: 50%;
     pointer-events: none;
+    background:
+      conic-gradient(
+        from 20deg,
+        rgba(74, 222, 128, 0.04) 0deg,
+        rgba(74, 222, 128, 0.34) 32deg,
+        rgba(29, 185, 84, 0.06) 72deg,
+        rgba(74, 222, 128, 0.04) 180deg,
+        rgba(74, 222, 128, 0.28) 212deg,
+        rgba(29, 185, 84, 0.05) 252deg
+      ),
+      repeating-radial-gradient(
+        circle at center,
+        #0d1e15 0px,
+        #0d1e15 1.5px,
+        #07100b 2.5px,
+        #07100b 4px
+      );
+    box-shadow:
+      0 4px 16px rgba(0, 0, 0, 0.65),
+      0 0 12px rgba(29, 185, 84, 0.38),
+      inset 0 0 0 1.2px rgba(74, 222, 128, 0.35);
+    animation: vinylSleeveSpin 4s linear infinite;
+    transition: filter 0.28s ease, box-shadow 0.28s ease;
   }
 
-  .bottom-nav__fab-halo-track {
-    fill: none;
-    stroke: rgba(255, 255, 255, 0.16);
-    stroke-width: 3;
-    stroke-linecap: round;
-  }
-
-  .bottom-nav__fab-halo-fill {
-    fill: none;
-    stroke: url(#fab-halo-grad);
-    stroke-width: 3.4;
-    stroke-linecap: round;
-    transition: stroke-dashoffset 0.9s linear;
-    filter: drop-shadow(0 0 6px rgba(29, 185, 84, 0.7));
-  }
-
-  .bottom-nav__fab--paused .bottom-nav__fab-halo-fill {
-    stroke: rgba(148, 163, 184, 0.65);
-    filter: none;
+  .bottom-nav__fab--paused .bottom-nav__fab-vinyl {
+    animation-play-state: paused;
+    filter: grayscale(0.85) brightness(0.75);
+    box-shadow:
+      0 4px 14px rgba(0, 0, 0, 0.55),
+      inset 0 0 0 1px rgba(148, 163, 184, 0.28);
   }
 
   .bottom-nav__fab-cover {
-    width: 100%;
-    height: 100%;
+    position: relative;
+    z-index: 1;
+    width: 42px;
+    height: 42px;
     border-radius: var(--radius-full);
     object-fit: cover;
     display: block;
-    transition: filter 0.2s ease;
+    border: 1.5px solid rgba(74, 222, 128, 0.45);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
+    transition: filter 0.28s ease, border-color 0.28s ease;
   }
 
   .bottom-nav__fab--paused .bottom-nav__fab-cover {
-    filter: brightness(0.78);
+    filter: grayscale(0.6) brightness(0.76);
+    border-color: rgba(148, 163, 184, 0.4);
   }
 
   .bottom-nav__fab-badge {
     position: absolute;
-    right: -3px;
-    bottom: -3px;
+    z-index: 2;
+    right: -4px;
+    bottom: -4px;
     width: 19px;
     height: 19px;
     border-radius: var(--radius-full);
@@ -6975,40 +6988,61 @@ button, input, textarea, select {
   width: 100%;
   height: 100%;
   border-radius: 50%;
+  overflow: hidden;
+  background-color: #11151d;
+  box-shadow:
+    inset 0 0 0 1.2px rgba(255, 255, 255, 0.16),
+    inset 0 0 16px rgba(0, 0, 0, 0.72);
+}
+
+/* Coloración orgánica del vinilo extraída de la propia portada del álbum */
+.album-vinyl__tint {
+  position: absolute;
+  inset: -16%;
+  background-size: cover;
+  background-position: center;
+  filter: blur(14px) saturate(2.15) brightness(0.74);
+  opacity: 0.92;
+  transform: scale(1.15);
+}
+
+/* Surcos y reflejo especular sobre el vinilo coloreado */
+.album-vinyl__grooves {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
   background:
     conic-gradient(
       from 35deg,
       rgba(255, 255, 255, 0) 0deg,
-      rgba(255, 255, 255, 0.14) 24deg,
-      rgba(255, 255, 255, 0) 56deg,
+      rgba(255, 255, 255, 0.22) 22deg,
+      rgba(255, 255, 255, 0) 54deg,
       rgba(255, 255, 255, 0) 180deg,
-      rgba(255, 255, 255, 0.11) 206deg,
-      rgba(255, 255, 255, 0) 240deg
+      rgba(255, 255, 255, 0.16) 206deg,
+      rgba(255, 255, 255, 0) 242deg
     ),
     repeating-radial-gradient(
       circle at center,
-      #141821 0px,
-      #141821 1.5px,
-      #090b10 2.5px,
-      #090b10 4px
+      rgba(5, 8, 14, 0.14) 0px,
+      rgba(5, 8, 14, 0.14) 1.5px,
+      rgba(5, 8, 14, 0.52) 2.6px,
+      rgba(5, 8, 14, 0.52) 4px
     );
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.12),
-    inset 0 0 14px rgba(0, 0, 0, 0.85);
 }
 
 .album-vinyl__label {
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 34%;
-  height: 34%;
+  width: 36%;
+  height: 36%;
   border-radius: 50%;
   transform: translate(-50%, -50%);
   background-size: cover;
   background-position: center;
-  border: 2px solid rgba(11, 17, 24, 0.9);
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14);
+  border: 2px solid rgba(11, 17, 24, 0.88);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.18);
+  z-index: 2;
 }
 
 .album-vinyl__hole {
@@ -7020,7 +7054,8 @@ button, input, textarea, select {
   border-radius: 50%;
   transform: translate(-50%, -50%);
   background-color: var(--bg-canvas);
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.25);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.28);
+  z-index: 3;
 }
 
 @media (hover: hover) {
@@ -7037,9 +7072,10 @@ button, input, textarea, select {
     transform: translateY(-3px) rotate(-0.9deg);
   }
 
+  /* En la ficha del álbum sale hacia ARRIBA para no tapar nunca el título ni el artista */
   .album-hero__sleeve:hover .album-vinyl--hero {
     opacity: 1;
-    transform: translateX(40%) scale(1);
+    transform: translateY(-24%) scale(1);
   }
 
   .album-hero__sleeve:hover .album-vinyl__disc {
@@ -7047,13 +7083,13 @@ button, input, textarea, select {
   }
 
   .album-hero__sleeve:hover .album-hero__cover {
-    transform: translateX(-6px) rotate(-1deg);
+    transform: translateY(4px);
   }
 }
 
 .album-hero__sleeve.is-vinyl-out .album-vinyl--hero {
   opacity: 1;
-  transform: translateX(36%) scale(1);
+  transform: translateY(-24%) scale(1);
 }
 
 .album-hero__sleeve.is-vinyl-out .album-vinyl__disc {
@@ -7061,7 +7097,7 @@ button, input, textarea, select {
 }
 
 .album-hero__sleeve.is-vinyl-out .album-hero__cover {
-  transform: translateX(-6px) rotate(-1deg);
+  transform: translateY(4px);
 }
 
 @keyframes vinylSleeveSpin {
@@ -7080,6 +7116,6 @@ button, input, textarea, select {
   }
 
   .album-hero__sleeve.is-vinyl-out .album-vinyl--hero {
-    transform: translateX(26%) scale(0.98);
+    transform: translateY(-22%) scale(0.98);
   }
 }
