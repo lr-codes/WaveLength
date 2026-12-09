@@ -4,6 +4,8 @@ import StarRating from '../common/StarRating';
 import * as api from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { useAlbumTransition } from '../../context/AlbumTransitionContext';
+import { useLongPressOverlays } from '../../context/LongPressContext';
+import { useLongPress } from '../../hooks/useLongPress';
 import { entryUsername, FALLBACK_COVER, formatDate, normalizeTag } from '../../utils/helpers';
 import type { LogEntry } from '../../types';
 
@@ -31,12 +33,30 @@ export default function EntryRow({
 }: Props) {
   const { user } = useAuth();
   const { openAlbum } = useAlbumTransition();
+  const { openUserPeek, openEntryActions } = useLongPressOverlays();
   const navigate = useNavigate();
   const coverRef = useRef<HTMLAnchorElement>(null);
 
   const username = entryUsername(entry);
   const avatar = typeof entry.user === 'string' ? undefined : entry.user?.profilePicture;
   const a = entry.album;
+
+  const entryOwnerId = typeof entry.user === 'string' ? entry.user : entry.user?._id;
+  const isOwn = Boolean(
+    user && (entryOwnerId === user._id || (username && username.toLowerCase() === user.username.toLowerCase()))
+  );
+
+  const entryLongPress = useLongPress(() => {
+    openEntryActions({ entry, isOwn, onEdit, onDelete });
+  });
+
+  const userPeekPress = useLongPress(
+    () => {
+      if (!username) return;
+      openUserPeek({ username, profilePicture: avatar });
+    },
+    { disabled: !username }
+  );
 
   const isSpoiler = Boolean(entry.tags?.some((t) => normalizeTag(t) === 'spoiler'));
   const visibleTags = Array.from(
@@ -93,7 +113,13 @@ export default function EntryRow({
   };
 
   return (
-    <article className="entry">
+    <article
+      className={`entry ${entryLongPress.pressing ? 'is-pressing' : ''}`}
+      {...entryLongPress.handlers}
+      onClick={(e) => {
+        entryLongPress.consumeClick(e);
+      }}
+    >
       {showAlbum && a && (
         <Link
           ref={coverRef}
@@ -147,7 +173,25 @@ export default function EntryRow({
             </Link>
           )}
           {showUser && username && (
-            <Link to={`/u/${username}`} className="entry__user entry__user--with-avatar">
+            <Link
+              to={`/u/${username}`}
+              className="entry__user entry__user--with-avatar"
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                userPeekPress.handlers.onPointerDown(e);
+              }}
+              onPointerMove={userPeekPress.handlers.onPointerMove}
+              onPointerUp={userPeekPress.handlers.onPointerUp}
+              onPointerCancel={userPeekPress.handlers.onPointerCancel}
+              onPointerLeave={userPeekPress.handlers.onPointerLeave}
+              onContextMenu={(e) => {
+                e.stopPropagation();
+                userPeekPress.handlers.onContextMenu(e);
+              }}
+              onClick={(e) => {
+                if (userPeekPress.consumeClick(e)) return;
+              }}
+            >
               {avatar ? (
                 <img src={avatar} alt="" className="entry__avatar" />
               ) : (

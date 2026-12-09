@@ -2,6 +2,7 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-route
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { LogModalProvider } from './context/LogModalContext';
 import { AlbumActionsProvider } from './context/AlbumActionsContext';
+import { LongPressProvider } from './context/LongPressContext';
 import { SpotifySuggestionsProvider } from './context/SpotifySuggestionsContext';
 import { NowPlayingProvider } from './context/NowPlayingContext';
 import { AlbumTransitionProvider } from './context/AlbumTransitionContext';
@@ -59,18 +60,20 @@ export default function App() {
         <AlbumTransitionProvider>
           <LogModalProvider>
             <AlbumActionsProvider>
-              <SpotifySuggestionsProvider>
-                <NowPlayingProvider>
-                  <div className="app">
-                    <Header />
-                    <main className="main">
-                      <AnimatedRoutes />
-                    </main>
-                    <Footer />
-                    <BottomNav />
-                  </div>
-                </NowPlayingProvider>
-              </SpotifySuggestionsProvider>
+              <LongPressProvider>
+                <SpotifySuggestionsProvider>
+                  <NowPlayingProvider>
+                    <div className="app">
+                      <Header />
+                      <main className="main">
+                        <AnimatedRoutes />
+                      </main>
+                      <Footer />
+                      <BottomNav />
+                    </div>
+                  </NowPlayingProvider>
+                </SpotifySuggestionsProvider>
+              </LongPressProvider>
             </AlbumActionsProvider>
           </LogModalProvider>
         </AlbumTransitionProvider>

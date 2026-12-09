@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import * as api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useLogModal } from '../context/LogModalContext';
@@ -13,6 +13,7 @@ import type { CustomList, SearchResult, WatchlistAlbum, WatchlistPriority } from
 export default function Lists() {
   const { user, refreshUser } = useAuth();
   const { notifyChange, version } = useLogModal();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [tab, setTab] = useState<'my' | 'community' | 'watchlist'>('my');
   const [myLists, setMyLists] = useState<CustomList[] | null>(null);
   const [communityLists, setCommunityLists] = useState<CustomList[] | null>(null);
@@ -47,6 +48,16 @@ export default function Lists() {
     document.title = 'Listas · Wavelength';
     loadLists();
   }, [loadLists, version]);
+
+  // Atajo desde long-press en el tab Listas (?create=1)
+  useEffect(() => {
+    if (searchParams.get('create') === '1' && user) {
+      setShowCreateModal(true);
+      const next = new URLSearchParams(searchParams);
+      next.delete('create');
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams, user]);
 
   const sortedWatchlist = useMemo(() => {
     const raw = watchlist || [];

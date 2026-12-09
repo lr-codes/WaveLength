@@ -3,6 +3,8 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import * as api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useLogModal } from '../context/LogModalContext';
+import { useLongPressOverlays } from '../context/LongPressContext';
+import { useLongPress } from '../hooks/useLongPress';
 import type { AlbumTransitionPayload } from '../context/AlbumTransitionContext';
 import StarRating from '../components/common/StarRating';
 import RatingDistribution from '../components/music/RatingDistribution';
@@ -22,6 +24,7 @@ export default function AlbumDetail() {
   const preload = (location.state as { preloadAlbum?: AlbumTransitionPayload } | null)?.preloadAlbum;
   const { user, refreshUser } = useAuth();
   const { openLog, notifyChange, version } = useLogModal();
+  const { openCoverInspect, openArtistPeek } = useLongPressOverlays();
   const navigate = useNavigate();
   const [album, setAlbum] = useState<Album | null>(() =>
     preload && preload.mbid === mbid
@@ -63,6 +66,29 @@ export default function AlbumDetail() {
 
   const [sortBy, setSortBy] = useState<ReviewSort>('recent');
   const [filterBy, setFilterBy] = useState<ReviewFilter>('all');
+
+  const coverLongPress = useLongPress(
+    () => {
+      if (!album) return;
+      openCoverInspect({
+        mbid: album.mbid,
+        title: album.title,
+        artist: album.artist,
+        coverImage: album.coverImage,
+        releaseDate: album.releaseDate,
+        rating: me?.rating ?? (album.averageRating > 0 ? album.averageRating : null),
+      });
+    },
+    { disabled: !album }
+  );
+
+  const artistLongPress = useLongPress(
+    () => {
+      if (!album) return;
+      openArtistPeek({ name: album.artist, id: album.artistMbid });
+    },
+    { disabled: !album }
+  );
 
   useEffect(() => {
     let alive = true;
@@ -355,9 +381,13 @@ export default function AlbumDetail() {
       <div className="container page">
         <section className="album-hero">
           <div
-            className={`album-hero__sleeve ${vinylPeek ? 'is-vinyl-out' : ''}`}
-            onClick={() => setVinylPeek((v) => !v)}
-            title="Pulsa o pasa el ratón para sacar el vinilo"
+            className={`album-hero__sleeve ${vinylPeek ? 'is-vinyl-out' : ''} ${coverLongPress.pressing ? 'is-pressing' : ''}`}
+            {...coverLongPress.handlers}
+            onClick={(e) => {
+              if (coverLongPress.consumeClick(e)) return;
+              setVinylPeek((v) => !v);
+            }}
+            title="Pulsa para sacar el vinilo · Mantén pulsado para ver portada y compartir tarjeta"
           >
             <div className="album-vinyl album-vinyl--hero" aria-hidden="true">
               <span className="album-vinyl__disc">
@@ -392,6 +422,10 @@ export default function AlbumDetail() {
               <Link
                 to={`/artist/name/${encodeURIComponent(album.artist)}`}
                 className="album-hero__artist-link"
+                {...artistLongPress.handlers}
+                onClick={(e) => {
+                  if (artistLongPress.consumeClick(e)) return;
+                }}
               >
                 {album.artist}
               </Link>

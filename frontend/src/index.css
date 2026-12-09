@@ -7660,3 +7660,472 @@ html.no-vinyl-peek .album-hero__sleeve {
     animation: none !important;
   }
 }
+
+
+/* ==========================================================================
+   LONG-PRESS INTERACTIONS (Slide-to-Rate, BottomNav Popover, Cover Inspect,
+   User & Artist Peek & Pop, Entry Quick Actions)
+   ========================================================================== */
+
+.is-pressing {
+  transform: scale(0.965);
+  transition: transform 0.16s ease;
+}
+
+.album-card--pressing .album-card__cover,
+.album-card--sliding .album-card__cover {
+  transform: scale(0.95);
+  border-color: var(--rym-cyan);
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.35), var(--shadow-hover);
+}
+
+/* 1. Slide-to-Rate Floating Liquid Glass HUD */
+.slide-rate-hud {
+  position: fixed;
+  z-index: 950;
+  padding: 10px 14px 9px;
+  border-radius: 16px;
+  background: rgba(13, 21, 33, 0.92);
+  -webkit-backdrop-filter: blur(20px) saturate(1.4);
+  backdrop-filter: blur(20px) saturate(1.4);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.06) inset;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  animation: lpPopIn 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.slide-rate-hud--cancel {
+  border-color: rgba(244, 63, 94, 0.45);
+}
+
+.slide-rate-hud__head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.slide-rate-hud__title {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.slide-rate-hud__score {
+  font-size: 0.85rem;
+  font-weight: 800;
+  color: var(--rym-gold);
+  white-space: nowrap;
+}
+
+.slide-rate-hud--cancel .slide-rate-hud__score {
+  color: var(--lb-pink);
+}
+
+.slide-rate-hud__stars {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.slide-rate-hud__star {
+  position: relative;
+  display: inline-block;
+  width: 24px;
+  height: 24px;
+}
+
+.slide-rate-hud__star .star__bg {
+  fill: rgba(148, 163, 184, 0.22);
+}
+
+.slide-rate-hud__star .star__fill {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  fill: var(--rym-gold);
+}
+
+.slide-rate-hud__star.is-lit {
+  filter: drop-shadow(0 0 6px rgba(245, 158, 11, 0.35));
+}
+
+.slide-rate-hud__label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+}
+
+/* 2. BottomNav Profile Quick Menu */
+.bottom-nav__profile-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.bottom-nav__quick-menu {
+  position: absolute;
+  bottom: calc(100% + 12px);
+  right: 4px;
+  min-width: 168px;
+  padding: 6px;
+  border-radius: 14px;
+  background: rgba(13, 21, 33, 0.96);
+  -webkit-backdrop-filter: blur(20px) saturate(1.3);
+  backdrop-filter: blur(20px) saturate(1.3);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.72);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 260;
+  animation: lpPopIn 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.bottom-nav__quick-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 11px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-main);
+  font-size: 0.84rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.bottom-nav__quick-item:hover {
+  background: rgba(56, 189, 248, 0.14);
+  color: var(--text-white);
+}
+
+/* 3. Fullscreen Cover Inspection Modal */
+.cover-inspect-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 18px;
+  background: rgba(7, 11, 18, 0.9);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+  overflow: hidden;
+  animation: lpFadeIn 0.18s ease;
+}
+
+.cover-inspect__ambient {
+  position: absolute;
+  inset: -40px;
+  background-size: cover;
+  background-position: center;
+  filter: blur(64px) saturate(1.3) brightness(0.32);
+  transform: scale(1.15);
+  pointer-events: none;
+}
+
+.cover-inspect__close {
+  position: absolute;
+  top: calc(16px + var(--safe-top));
+  right: 16px;
+  z-index: 2;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-full);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(11, 17, 24, 0.68);
+  color: var(--text-white);
+  font-size: 1.5rem;
+  line-height: 1;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cover-inspect__content {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  max-width: 440px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  animation: lpPopIn 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.cover-inspect__art-wrap {
+  width: min(82vw, 380px);
+  aspect-ratio: 1 / 1;
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(255, 255, 255, 0.16);
+}
+
+.cover-inspect__art {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.cover-inspect__meta {
+  text-align: center;
+  max-width: 100%;
+}
+
+.cover-inspect__meta h2 {
+  font-size: 1.35rem;
+  font-weight: 800;
+  color: var(--text-white);
+  line-height: 1.2;
+}
+
+.cover-inspect__meta p {
+  margin-top: 4px;
+  font-size: 0.95rem;
+  color: var(--text-secondary);
+}
+
+.cover-inspect__rating {
+  margin-top: 8px;
+  display: flex;
+  justify-content: center;
+}
+
+.cover-inspect__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+}
+
+/* 4. Peek & Pop Cards (User & Artist) */
+.peek-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 880;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(7, 11, 18, 0.72);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  animation: lpFadeIn 0.16s ease;
+}
+
+.peek-card {
+  position: relative;
+  width: 100%;
+  max-width: 370px;
+  padding: 20px;
+  border-radius: 20px;
+  background: rgba(15, 23, 36, 0.94);
+  -webkit-backdrop-filter: blur(22px) saturate(1.3);
+  backdrop-filter: blur(22px) saturate(1.3);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.8);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  animation: lpPopIn 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.peek-card__close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-full);
+  border: none;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-secondary);
+  font-size: 1.2rem;
+  cursor: pointer;
+}
+
+.peek-card__head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-right: 26px;
+}
+
+.peek-card__title {
+  min-width: 0;
+}
+
+.peek-card__name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.peek-card__name-row strong {
+  font-size: 1.05rem;
+  color: var(--text-white);
+}
+
+.peek-card__artist-name {
+  font-size: 1.35rem;
+  font-weight: 800;
+  color: var(--text-white);
+  margin-top: -8px;
+  padding-right: 26px;
+}
+
+.peek-card__bio {
+  margin-top: 3px;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.peek-card__listening {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(29, 185, 84, 0.12);
+  border: 1px solid rgba(29, 185, 84, 0.28);
+  font-size: 0.8rem;
+  color: var(--text-main);
+}
+
+.peek-card__stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  padding: 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border-subtle);
+  text-align: center;
+}
+
+.peek-card__stats--two {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.peek-card__stats strong {
+  display: block;
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--text-white);
+}
+
+.peek-card__stats span {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.peek-card__recent {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.peek-card__section-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+}
+
+.peek-card__albums {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.peek-album-mini {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  cursor: pointer;
+  padding: 0;
+}
+
+.peek-album-mini img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.peek-album-mini__score {
+  position: absolute;
+  bottom: 4px;
+  right: 4px;
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: rgba(11, 17, 24, 0.88);
+  color: var(--rym-gold);
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.peek-card__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+/* 5. Entry Quick Actions helpers */
+.action-sheet__quick-row--two {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.action-sheet__item--danger {
+  color: var(--lb-pink);
+}
+
+.action-sheet__item--danger:hover {
+  background: rgba(244, 63, 94, 0.14);
+}
+
+@keyframes lpFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes lpPopIn {
+  from {
+    opacity: 0;
+    transform: scale(0.92) translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}

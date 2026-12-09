@@ -18,6 +18,7 @@ export interface QuickAlbumTarget {
 
 interface AlbumActionsCtx {
   openAlbumActions: (album: QuickAlbumTarget) => void;
+  quickRateAlbum: (album: QuickAlbumTarget, rating: number) => Promise<void>;
 }
 
 const Ctx = createContext<AlbumActionsCtx | null>(null);
@@ -384,8 +385,49 @@ export function AlbumActionsProvider({ children }: { children: ReactNode }) {
     navigate(`/album/${mbid}`);
   };
 
+  const quickRateAlbum = useCallback(
+    async (target: QuickAlbumTarget, nextRating: number) => {
+      if (!user) {
+        navigate('/login');
+        return;
+      }
+      const meta = {
+        title: target.title,
+        artist: target.artist,
+        coverImage: target.coverImage,
+        releaseDate: target.releaseDate,
+      };
+      try {
+        const current = await api.getAlbumMe(target.mbid, target.artist, target.title).catch(() => null);
+        const existing = current?.entries?.[0];
+        if (existing) {
+          await api.updateEntry(existing._id, {
+            rating: nextRating,
+            review: existing.review,
+            listenedAt: existing.listenedAt,
+            relisten: existing.relisten,
+            liked: existing.liked,
+            tags: existing.tags,
+          });
+        } else {
+          await api.createEntry({
+            mbid: target.mbid,
+            rating: nextRating,
+            liked: false,
+            collectionOnly: true,
+            fallbackMeta: meta,
+          });
+        }
+        notifyChange(`Valorado «${target.title}» con ${nextRating.toFixed(1)}★`);
+      } catch (err) {
+        showToast(api.errorMessage(err, 'No se pudo guardar la valoración'));
+      }
+    },
+    [user, navigate, notifyChange, showToast]
+  );
+
   return (
-    <Ctx.Provider value={{ openAlbumActions }}>
+    <Ctx.Provider value={{ openAlbumActions, quickRateAlbum }}>
       {children}
 
       {album && (

@@ -4,6 +4,8 @@ import * as api from '../../services/api';
 import { useNowPlaying } from '../../context/NowPlayingContext';
 import { useLogModal } from '../../context/LogModalContext';
 import { useAlbumTransition } from '../../context/AlbumTransitionContext';
+import { useLongPressOverlays } from '../../context/LongPressContext';
+import { useLongPress } from '../../hooks/useLongPress';
 import { FALLBACK_COVER, formatDuration } from '../../utils/helpers';
 import type { Track } from '../../types';
 
@@ -46,6 +48,20 @@ export default function NowPlayingWidget() {
   } = useNowPlaying();
   const { openLog } = useLogModal();
   const { openAlbum } = useAlbumTransition();
+  const { openCoverInspect } = useLongPressOverlays();
+
+  const artLongPress = useLongPress(
+    () => {
+      if (!np || !np.playing) return;
+      openCoverInspect({
+        mbid: np.album.mbid,
+        title: np.album.title,
+        artist: np.album.artist,
+        coverImage: np.album.coverImage,
+      });
+    },
+    { disabled: !(np && np.playing) }
+  );
 
   const [closing, setClosing] = useState(false);
   const [anchor, setAnchor] = useState<AnchorPos>({
@@ -441,9 +457,13 @@ export default function NowPlayingWidget() {
               <div className="np-sheet__body">
                 <button
                   type="button"
-                  className={`np-sheet__art-wrap ${np.isPaused ? 'np-sheet__art-wrap--paused' : ''}`}
-                  onClick={handleExpandToAlbum}
-                  title="Ampliar álbum"
+                  className={`np-sheet__art-wrap ${np.isPaused ? 'np-sheet__art-wrap--paused' : ''} ${artLongPress.pressing ? 'is-pressing' : ''}`}
+                  {...artLongPress.handlers}
+                  onClick={(e) => {
+                    if (artLongPress.consumeClick(e)) return;
+                    handleExpandToAlbum();
+                  }}
+                  title="Pulsa para ver el álbum · Mantén pulsado para inspeccionar portada y compartir"
                 >
                   <span className="np-sheet__vinyl" aria-hidden="true">
                     <span className="album-vinyl__disc">

@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import * as api from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
+import { useLongPressOverlays } from '../../context/LongPressContext';
+import { useLongPress } from '../../hooks/useLongPress';
 import { isCreatorAccount } from '../../utils/helpers';
 import type { UserSummary } from '../../types';
 
@@ -14,9 +16,18 @@ interface Props {
 /** Tarjeta/fila compacta de usuario con avatar, estado "Escuchando ahora" y botón Seguir/Siguiendo. */
 export default function UserRow({ person, onFollowChange, onNavigate }: Props) {
   const { user: me } = useAuth();
+  const { openUserPeek } = useLongPressOverlays();
   const navigate = useNavigate();
   const [following, setFollowing] = useState(Boolean(person.isFollowing));
   const [busy, setBusy] = useState(false);
+
+  const peekPress = useLongPress(() => {
+    openUserPeek({
+      username: person.username,
+      profilePicture: person.profilePicture,
+      bio: person.bio,
+    });
+  });
 
   const isMe = Boolean(me && me._id === person._id);
 
@@ -48,8 +59,16 @@ export default function UserRow({ person, onFollowChange, onNavigate }: Props) {
   };
 
   return (
-    <div className="user-row">
-      <Link to={`/u/${person.username}`} className="user-row__link" onClick={onNavigate}>
+    <div className={`user-row ${peekPress.pressing ? 'is-pressing' : ''}`}>
+      <Link
+        to={`/u/${person.username}`}
+        className="user-row__link"
+        {...peekPress.handlers}
+        onClick={(e) => {
+          if (peekPress.consumeClick(e)) return;
+          onNavigate?.();
+        }}
+      >
         {person.profilePicture ? (
           <img src={person.profilePicture} alt={`@${person.username}`} className="avatar user-row__avatar" />
         ) : (

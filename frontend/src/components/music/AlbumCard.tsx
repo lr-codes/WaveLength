@@ -1,13 +1,39 @@
-import { useEffect, useRef, type MouseEvent, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import StarRating from '../common/StarRating';
 import { HeartIcon, VinylIcon } from '../common/MusicIcons';
 import { useAlbumTransition } from '../../context/AlbumTransitionContext';
 import { useAlbumActions } from '../../context/AlbumActionsContext';
+import { triggerHaptic } from '../../hooks/useLongPress';
 import { FALLBACK_COVER, yearOf } from '../../utils/helpers';
 
-const LONG_PRESS_MS = 420;
+const SLIDE_ARM_MS = 210;
+const LONG_PRESS_MS = 460;
 const MOVE_CANCEL_PX = 10;
+const SLIDE_TRIGGER_PX = 14;
+const PILL_WIDTH = 224;
+
+const STAR_PATH = 'M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3 6.1 20.6l1.3-6.6L2.5 9.4l6.6-.8z';
+
+const RATING_LABELS: Record<string, string> = {
+  '0.5': 'Horrible',
+  '1': 'Muy malo',
+  '1.5': 'Malo',
+  '2': 'Flojo',
+  '2.5': 'Regular',
+  '3': 'Bueno',
+  '3.5': 'Muy bueno',
+  '4': 'Genial',
+  '4.5': 'Excelente',
+  '5': 'Obra maestra',
+};
+
+interface SlideHudState {
+  left: number;
+  top: number;
+  value: number | null;
+}
 
 interface AlbumCardProps {
   mbid?: string | null;
@@ -39,62 +65,165 @@ export default function AlbumCard({
   id,
 }: AlbumCardProps) {
   const { openAlbum } = useAlbumTransition();
-  const { openAlbumActions } = useAlbumActions();
+  const { openAlbumActions, quickRateAlbum } = useAlbumActions();
   const coverRef = useRef<HTMLDivElement>(null);
 
-  const timerRef = useRef<number | null>(null);
+  const armTimerRef = useRef<number | null>(null);
+  const sheetTimerRef = useRef<number | null>(null);
   const startPosRef = useRef<{ x: number; y: number } | null>(null);
+  const slideArmedRef = useRef(false);
+  const slideActiveRef = useRef(false);
+  const slidePillLeftRef = useRef(0);
+  const lastSlideValRef = useRef<number | null>(null);
   const longPressedRef = useRef(false);
 
-  const clearTimer = () => {
-    if (timerRef.current !== null) {
-      window.clearTimeout(timerRef.current);
-      timerRef.current = null;
+  const [pressing, setPressing] = useState(false);
+  const [slideHud, setSlideHud] = useState<SlideHudState | null>(null);
+
+  const clearTimers = () => {
+    if (armTimerRef.current !== null) {
+      window.clearTimeout(armTimerRef.current);
+      armTimerRef.current = null;
     }
-    startPosRef.current = null;
+    if (sheetTimerRef.current !== null) {
+      window.clearTimeout(sheetTimerRef.current);
+      sheetTimerRef.current = null;
+    }
   };
 
-  useEffect(() => clearTimer, []);
+  const resetGesture = () => {
+    clearTimers();
+    startPosRef.current = null;
+    slideArmedRef.current = false;
+    slideActiveRef.current = false;
+    lastSlideValRef.current = null;
+    setPressing(false);
+    setSlideHud(null);
+  };
+
+  useEffect(() => clearTimers, []);
 
   const triggerActions = () => {
     if (!mbid) return;
-    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-      try {
-        navigator.vibrate(14);
-      } catch {
-        // ignore vibration failures
-      }
-    }
+    triggerHaptic(14);
     openAlbumActions({ mbid, title, artist, coverImage, releaseDate });
+  };
+
+  const computeSlideRating = (clientX: number): number | null => {
+    const pad = 14;
+    const trackLeft = slidePillLeftRef.current + pad;
+    const trackWidth = PILL_WIDTH - pad * 2;
+    const rel = clientX - trackLeft;
+    if (rel < -16) return null;
+    const ratio = Math.max(0, Math.min(1, rel / trackWidth));
+    const stepped = Math.ceil(ratio * 10) / 2;
+    return Math.max(0.5, Math.min(5, stepped));
   };
 
   const handlePointerDown = (e: PointerEvent) => {
     if (!mbid) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     longPressedRef.current = false;
+    resetGesture();
     startPosRef.current = { x: e.clientX, y: e.clientY };
-    clearTimer();
-    startPosRef.current = { x: e.clientX, y: e.clientY };
-    timerRef.current = window.setTimeout(() => {
+
+    armTimerRef.current = window.setTimeout(() => {
+      slideArmedRef.current = true;
+      setPressing(true);
+      armTimerRef.current = null;
+    }, SLIDE_ARM_MS);
+
+    sheetTimerRef.current = window.setTimeout(() => {
+      if (slideActiveRef.current) return;
       longPressedRef.current = true;
-      timerRef.current = null;
+      clearTimers();
+      setPressing(false);
       triggerActions();
     }, LONG_PRESS_MS);
   };
 
   const handlePointerMove = (e: PointerEvent) => {
-    if (!startPosRef.current || timerRef.current === null) return;
-    const dx = Math.abs(e.clientX - startPosRef.current.x);
-    const dy = Math.abs(e.clientY - startPosRef.current.y);
-    if (dx > MOVE_CANCEL_PX || dy > MOVE_CANCEL_PX) {
-      clearTimer();
+    if (!startPosRef.current) return;
+    const dx = e.clientX - startPosRef.current.x;
+    const dy = e.clientY - startPosRef.current.y;
+
+    // Si ya estamos en modo "deslizar para valorar", actualizar estrellas en vivo
+    if (slideActiveRef.current) {
+      e.preventDefault();
+      const nextVal = computeSlideRating(e.clientX);
+      if (nextVal !== lastSlideValRef.current) {
+        lastSlideValRef.current = nextVal;
+        if (nextVal !== null) triggerHaptic(7);
+        setSlideHud((prev) => (prev ? { ...prev, value: nextVal } : prev));
+      }
+      return;
     }
+
+    // Antes de armarse el gesto, cualquier movimiento cancela (scroll normal)
+    if (!slideArmedRef.current) {
+      if (Math.abs(dx) > MOVE_CANCEL_PX || Math.abs(dy) > MOVE_CANCEL_PX) {
+        resetGesture();
+      }
+      return;
+    }
+
+    // Gesto armado: si desliza horizontalmente, entramos en modo Slide-to-Rate
+    if (Math.abs(dx) > SLIDE_TRIGGER_PX && Math.abs(dx) > Math.abs(dy) * 1.15) {
+      clearTimers();
+      slideActiveRef.current = true;
+      longPressedRef.current = true;
+      try {
+        (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+      } catch {
+        // ignorar si no admite captura
+      }
+
+      const rect = (coverRef.current || (e.currentTarget as HTMLElement)).getBoundingClientRect();
+      const vw = window.innerWidth;
+      const margin = 12;
+      const pillLeft = Math.round(
+        Math.max(margin, Math.min(vw - PILL_WIDTH - margin, rect.left + rect.width / 2 - PILL_WIDTH / 2))
+      );
+      const pillTop = Math.round(Math.max(14, rect.top - 78));
+      slidePillLeftRef.current = pillLeft;
+
+      const initialVal = computeSlideRating(e.clientX) ?? (rating ?? 3);
+      lastSlideValRef.current = initialVal;
+      triggerHaptic(12);
+      setSlideHud({ left: pillLeft, top: pillTop, value: initialVal });
+      return;
+    }
+
+    // Si desliza verticalmente, cancelar todo para dejar hacer scroll
+    if (Math.abs(dy) > MOVE_CANCEL_PX) {
+      resetGesture();
+    }
+  };
+
+  const handlePointerUp = (e: PointerEvent) => {
+    if (slideActiveRef.current) {
+      if ((e.currentTarget as HTMLElement).hasPointerCapture?.(e.pointerId)) {
+        try {
+          (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
+        } catch {
+          // ignore
+        }
+      }
+      const chosen = lastSlideValRef.current;
+      resetGesture();
+      if (chosen != null && mbid) {
+        triggerHaptic(16);
+        void quickRateAlbum({ mbid, title, artist, coverImage, releaseDate }, chosen);
+      }
+      return;
+    }
+    resetGesture();
   };
 
   const handleContextMenu = (e: MouseEvent) => {
     if (!mbid) return;
     e.preventDefault();
-    clearTimer();
+    resetGesture();
     triggerActions();
   };
 
@@ -160,17 +289,98 @@ export default function AlbumCard({
     </>
   );
 
+  const hud =
+    slideHud &&
+    createPortal(
+      <div
+        className={`slide-rate-hud ${slideHud.value === null ? 'slide-rate-hud--cancel' : ''}`}
+        style={{ left: `${slideHud.left}px`, top: `${slideHud.top}px`, width: `${PILL_WIDTH}px` }}
+        role="status"
+        aria-live="polite"
+      >
+        <div className="slide-rate-hud__head">
+          <span className="slide-rate-hud__title">{title}</span>
+          <strong className="slide-rate-hud__score">
+            {slideHud.value !== null ? `${slideHud.value.toFixed(1)}★` : 'Cancelar'}
+          </strong>
+        </div>
+        <div className="slide-rate-hud__stars" aria-hidden="true">
+          {[1, 2, 3, 4, 5].map((i) => {
+            const shown = slideHud.value ?? 0;
+            const fill = Math.max(0, Math.min(1, shown - (i - 1)));
+            return (
+              <span key={i} className={`slide-rate-hud__star ${fill > 0 ? 'is-lit' : ''}`}>
+                <svg viewBox="0 0 24 24" width="24" height="24" className="star__bg">
+                  <path d={STAR_PATH} />
+                </svg>
+                <span className="star__fill" style={{ width: `${fill * 100}%` }}>
+                  <svg viewBox="0 0 24 24" width="24" height="24">
+                    <path d={STAR_PATH} />
+                  </svg>
+                </span>
+              </span>
+            );
+          })}
+        </div>
+        <span className="slide-rate-hud__label">
+          {slideHud.value !== null
+            ? RATING_LABELS[String(slideHud.value)] || 'Suelta para guardar'
+            : 'Suelta para cancelar'}
+        </span>
+      </div>,
+      document.body
+    );
+
+  const cardClass = `album-card ${pressing ? 'album-card--pressing' : ''} ${slideHud ? 'album-card--sliding' : ''}`;
+
   if (mbid && !onClick) {
     return (
-      <Link
+      <>
+        <Link
+          id={id}
+          to={`/album/${mbid}`}
+          className={cardClass}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onPointerCancel={resetGesture}
+          onPointerLeave={() => {
+            if (!slideActiveRef.current) resetGesture();
+          }}
+          onContextMenu={handleContextMenu}
+          onClick={(e) => {
+            if (longPressedRef.current) {
+              e.preventDefault();
+              e.stopPropagation();
+              longPressedRef.current = false;
+              return;
+            }
+            openAlbum(
+              { mbid, title, artist, coverImage, releaseDate },
+              coverRef.current || e.currentTarget,
+              e
+            );
+          }}
+        >
+          {body}
+        </Link>
+        {hud}
+      </>
+    );
+  }
+  return (
+    <>
+      <button
         id={id}
-        to={`/album/${mbid}`}
-        className="album-card"
+        type="button"
+        className={`${cardClass} album-card--btn`}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
-        onPointerUp={clearTimer}
-        onPointerCancel={clearTimer}
-        onPointerLeave={clearTimer}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={resetGesture}
+        onPointerLeave={() => {
+          if (!slideActiveRef.current) resetGesture();
+        }}
         onContextMenu={handleContextMenu}
         onClick={(e) => {
           if (longPressedRef.current) {
@@ -179,39 +389,12 @@ export default function AlbumCard({
             longPressedRef.current = false;
             return;
           }
-          openAlbum(
-            { mbid, title, artist, coverImage, releaseDate },
-            coverRef.current || e.currentTarget,
-            e
-          );
+          onClick?.();
         }}
       >
         {body}
-      </Link>
-    );
-  }
-  return (
-    <button
-      id={id}
-      type="button"
-      className="album-card album-card--btn"
-      onPointerDown={handlePointerDown}
-      onPointerMove={handlePointerMove}
-      onPointerUp={clearTimer}
-      onPointerCancel={clearTimer}
-      onPointerLeave={clearTimer}
-      onContextMenu={handleContextMenu}
-      onClick={(e) => {
-        if (longPressedRef.current) {
-          e.preventDefault();
-          e.stopPropagation();
-          longPressedRef.current = false;
-          return;
-        }
-        onClick?.();
-      }}
-    >
-      {body}
-    </button>
+      </button>
+      {hud}
+    </>
   );
 }
