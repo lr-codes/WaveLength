@@ -72,16 +72,29 @@ html, body {
   overflow-x: clip;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 a {
   color: inherit;
   text-decoration: none;
   transition: color 0.15s ease;
+  -webkit-touch-callout: none;
+  -webkit-user-drag: none;
 }
 
 a:hover {
   color: var(--rym-cyan);
+}
+
+img, svg {
+  -webkit-touch-callout: none;
+  -webkit-user-drag: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 img {
@@ -93,6 +106,17 @@ img {
 button, input, textarea, select {
   font: inherit;
   color: inherit;
+}
+
+button, [role="button"] {
+  -webkit-touch-callout: none;
+  -webkit-user-drag: none;
+}
+
+input, textarea, [contenteditable="true"], .entry__review, .profile-bio, .selectable-text {
+  user-select: text;
+  -webkit-user-select: text;
+  -webkit-touch-callout: default;
 }
 
 /* Layout */
@@ -779,6 +803,7 @@ button, input, textarea, select {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  pointer-events: none;
 }
 
 .album-card__badge {
