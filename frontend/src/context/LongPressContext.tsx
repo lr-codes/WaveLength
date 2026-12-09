@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import StarRating from '../components/common/StarRating';
@@ -57,6 +57,7 @@ export function LongPressProvider({ children }: { children: ReactNode }) {
   const { user: me } = useAuth();
   const { notifyChange, showToast } = useLogModal();
   const navigate = useNavigate();
+  const openedAtRef = useRef(0);
 
   // 1. Cover Inspect state
   const [coverTarget, setCoverTarget] = useState<CoverInspectTarget | null>(null);
@@ -104,8 +105,18 @@ export function LongPressProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [anyOpen, closeAll]);
 
+  const handleBackdropPointerDown = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (e.target === e.currentTarget && Date.now() - openedAtRef.current > 400) {
+        closeAll();
+      }
+    },
+    [closeAll]
+  );
+
   // --- Openers ---
   const openCoverInspect = useCallback((target: CoverInspectTarget) => {
+    openedAtRef.current = Date.now();
     setUserPeekTarget(null);
     setArtistPeekTarget(null);
     setEntryTarget(null);
@@ -113,6 +124,7 @@ export function LongPressProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const openUserPeek = useCallback((target: UserPeekTarget) => {
+    openedAtRef.current = Date.now();
     setCoverTarget(null);
     setArtistPeekTarget(null);
     setEntryTarget(null);
@@ -124,6 +136,7 @@ export function LongPressProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const openArtistPeek = useCallback((target: ArtistPeekTarget) => {
+    openedAtRef.current = Date.now();
     setCoverTarget(null);
     setUserPeekTarget(null);
     setEntryTarget(null);
@@ -132,6 +145,7 @@ export function LongPressProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const openEntryActions = useCallback((target: EntryActionsTarget) => {
+    openedAtRef.current = Date.now();
     setCoverTarget(null);
     setUserPeekTarget(null);
     setArtistPeekTarget(null);
@@ -400,7 +414,7 @@ export function LongPressProvider({ children }: { children: ReactNode }) {
         createPortal(
           <div
             className="cover-inspect-backdrop"
-            onMouseDown={(e) => e.target === e.currentTarget && closeAll()}
+            onPointerDown={handleBackdropPointerDown}
             role="dialog"
             aria-modal="true"
             aria-label={`Portada de ${coverTarget.title}`}
@@ -467,7 +481,7 @@ export function LongPressProvider({ children }: { children: ReactNode }) {
         createPortal(
           <div
             className="peek-backdrop"
-            onMouseDown={(e) => e.target === e.currentTarget && closeAll()}
+            onPointerDown={handleBackdropPointerDown}
             role="dialog"
             aria-modal="true"
             aria-label={`Vista rápida de @${userPeekTarget.username}`}
@@ -603,7 +617,7 @@ export function LongPressProvider({ children }: { children: ReactNode }) {
         createPortal(
           <div
             className="peek-backdrop"
-            onMouseDown={(e) => e.target === e.currentTarget && closeAll()}
+            onPointerDown={handleBackdropPointerDown}
             role="dialog"
             aria-modal="true"
             aria-label={`Resumen de ${artistPeekTarget.name}`}
@@ -701,7 +715,7 @@ export function LongPressProvider({ children }: { children: ReactNode }) {
         createPortal(
           <div
             className="action-sheet-backdrop"
-            onMouseDown={(e) => e.target === e.currentTarget && closeAll()}
+            onPointerDown={handleBackdropPointerDown}
           >
             <div
               className="action-sheet"

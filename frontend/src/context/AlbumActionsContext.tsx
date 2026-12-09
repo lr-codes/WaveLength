@@ -41,6 +41,7 @@ export function AlbumActionsProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState('');
   const dirtyRef = useRef(false);
   const needsSyncRef = useRef(false);
+  const openedAtRef = useRef(0);
   const [likeAnim, setLikeAnim] = useState(false);
   const [listenedAnim, setListenedAnim] = useState(false);
   const [watchAnim, setWatchAnim] = useState(false);
@@ -79,6 +80,7 @@ export function AlbumActionsProvider({ children }: { children: ReactNode }) {
       setOptWatchlist(Boolean(cachedWatch));
       setOptPriority(cachedWatch?.priority ?? 2);
       setOptListeningNow(Boolean(user?.currentlyListening?.mbid && user.currentlyListening.mbid === target.mbid));
+      openedAtRef.current = Date.now();
       setAlbum(target);
     },
     [user?.wantToListen, user?.currentlyListening?.mbid]
@@ -433,7 +435,11 @@ export function AlbumActionsProvider({ children }: { children: ReactNode }) {
       {album && (
         <div
           className="action-sheet-backdrop"
-          onMouseDown={(e) => e.target === e.currentTarget && close()}
+          onPointerDown={(e) => {
+            if (e.target === e.currentTarget && Date.now() - openedAtRef.current > 400) {
+              close();
+            }
+          }}
         >
           <div className="action-sheet" role="dialog" aria-modal="true" aria-label={`Acciones para ${album.title}`}>
             <div className="action-sheet__handle" aria-hidden />

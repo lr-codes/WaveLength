@@ -16,6 +16,7 @@ export default function BottomNav() {
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const fabWrapRef = useRef<HTMLDivElement>(null);
   const profileWrapRef = useRef<HTMLDivElement>(null);
+  const profileMenuOpenedAtRef = useRef(0);
 
   const isPlaying = Boolean(np && np.playing);
   const isPaused = Boolean(np && np.playing && np.isPaused);
@@ -27,7 +28,11 @@ export default function BottomNav() {
       if (menuOpen && !fabWrapRef.current?.contains(target)) {
         setMenuOpen(false);
       }
-      if (profileMenuOpen && !profileWrapRef.current?.contains(target)) {
+      if (
+        profileMenuOpen &&
+        Date.now() - profileMenuOpenedAtRef.current > 350 &&
+        !profileWrapRef.current?.contains(target)
+      ) {
         setProfileMenuOpen(false);
       }
     };
@@ -84,7 +89,8 @@ export default function BottomNav() {
         navigate('/login');
         return;
       }
-      setProfileMenuOpen((v) => !v);
+      profileMenuOpenedAtRef.current = Date.now();
+      setProfileMenuOpen(true);
     },
     { disabled: !user }
   );

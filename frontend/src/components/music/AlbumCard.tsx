@@ -223,6 +223,10 @@ export default function AlbumCard({
   const handleContextMenu = (e: MouseEvent) => {
     if (!mbid) return;
     e.preventDefault();
+    e.stopPropagation();
+    // Si el gesto táctil (long-press o slide-to-rate) ya se disparó, ignorar el contextmenu posterior del navegador
+    if (longPressedRef.current || slideActiveRef.current) return;
+    longPressedRef.current = true;
     resetGesture();
     triggerActions();
   };

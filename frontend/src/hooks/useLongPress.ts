@@ -95,6 +95,9 @@ export function useLongPress(
       if (disabled || !allowContextMenu) return;
       e.preventDefault();
       e.stopPropagation();
+      // Si el temporizador táctil ya disparó el long-press, no volver a ejecutar el callback
+      if (longPressedRef.current) return;
+      longPressedRef.current = true;
       clear();
       if (haptic) triggerHaptic(12);
       callbackRef.current({ x: e.clientX, y: e.clientY });

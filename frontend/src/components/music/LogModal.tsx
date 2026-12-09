@@ -15,6 +15,7 @@ interface Props {
 
 /** Modal "Registrar / Editar escucha y reseña". Soporta búsqueda rápida, edición, spoilers y medias estrellas deslizables. */
 export default function LogModal({ target: initialTarget, onClose, onSaved }: Props) {
+  const mountedAtRef = useRef(Date.now());
   const edit = initialTarget.editEntry;
   const isEditing = Boolean(edit);
 
@@ -180,7 +181,14 @@ export default function LogModal({ target: initialTarget, onClose, onSaved }: Pr
   const needsAlbum = !mbid && !target.suggestionId && !isEditing;
 
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div
+      className="modal-backdrop"
+      onPointerDown={(e) => {
+        if (e.target === e.currentTarget && Date.now() - mountedAtRef.current > 400) {
+          onClose();
+        }
+      }}
+    >
       <form className="modal glass" onSubmit={submit} role="dialog" aria-modal="true" aria-labelledby="log-modal-title">
         <button type="button" id="log-modal-close" className="modal__close" onClick={onClose} aria-label="Cerrar">
           ×
