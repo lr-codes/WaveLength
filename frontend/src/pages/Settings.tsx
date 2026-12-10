@@ -2,12 +2,13 @@ import { useEffect, useRef, useState, type ChangeEvent, type DragEvent, type For
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import * as api from '../services/api';
 import { useAuth } from '../context/AuthContext';
-import { compressAvatarFile } from '../utils/helpers';
+import { compressAvatarFile, formatDate, isCreatorAccount } from '../utils/helpers';
 import { getVinylHoverEnabled, setVinylHoverEnabled } from '../utils/preferences';
 import { RYM_EXTRACTOR_SCRIPT } from '../utils/rymExtractorScript';
 import Button from '../components/common/Button';
 import Input from '../components/common/Input';
-import type { CsvImportResult } from '../types';
+import BugReportModal, { BUG_CATEGORIES } from '../components/common/BugReportModal';
+import type { BugReport, BugReportStatus, CsvImportResult } from '../types';
 
 export default function Settings() {
   const { user, setUser, refreshUser, logout } = useAuth();
@@ -35,14 +36,44 @@ export default function Settings() {
   const [busy, setBusy] = useState<'' | 'dry' | 'import' | 'export' | 'unlink'>('');
   const [csvProgress, setCsvProgress] = useState<{ done: number; total: number; phase?: string } | null>(null);
   const [spotifyStatus, setSpotifyStatus] = useState<{ configured: boolean; redirectUri: string } | null>(null);
+  const [bugModalOpen, setBugModalOpen] = useState(false);
+
+  // Buzón privado de bugs (solo para el creador)
+  const isCreator = isCreatorAccount(user?.username, user?.email);
+  const [bugReports, setBugReports] = useState<BugReport[] | null>(null);
+  const [bugFilter, setBugFilter] = useState<'all' | BugReportStatus>('open');
+  const [bugError, setBugError] = useState('');
+  const [loadingBugs, setLoadingBugs] = useState(false);
 
   const fileRef = useRef<HTMLInputElement>(null);
   const avatarFileRef = useRef<HTMLInputElement>(null);
+
+  const loadBugReports = async () => {
+    if (!isCreator) return;
+    setLoadingBugs(true);
+    setBugError('');
+    try {
+      const list = await api.getBugReports();
+      setBugReports(list);
+    } catch (err) {
+      setBugError(api.errorMessage(err, 'No se pudieron cargar los reportes (¿has ejecutado la migración 0008_bug_reports.sql?).'));
+      setBugReports([]);
+    } finally {
+      setLoadingBugs(false);
+    }
+  };
 
   useEffect(() => {
     document.title = 'Ajustes · Wavelength';
     api.getSpotifyStatus().then(setSpotifyStatus).catch(() => setSpotifyStatus(null));
   }, []);
+
+  useEffect(() => {
+    if (isCreator) {
+      loadBugReports();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isCreator]);
 
   useEffect(() => {
     setUsername(user?.username || '');
@@ -729,6 +760,182 @@ export default function Settings() {
           </div>
         )}
       </section>
+
+      {/* REPORTAR UN BUG */}
+      <section className="card settings-card">
+        <div className="bug-settings-row">
+          <div>
+            <h2>🐛 Reportar un problema</h2>
+            <p className="muted small">
+              ¿Has encontrado algún fallo, algo que no carga o un error visual? Avísanos directamente desde aquí.
+            </p>
+          </div>
+          <Button
+            id="settings-report-bug"
+            variant="subtle"
+            size="sm"
+            onClick={() => setBugModalOpen(true)}
+          >
+            🐛 Reportar un bug
+          </Button>
+        </div>
+      </section>
+
+      {/* BUZÓN DE BUGS (SOLO CREADOR) */}
+      {isCreator && (
+        <section className="card settings-card bug-inbox">
+          <div className="bug-inbox__head">
+            <div>
+              <h2>
+                📥 Buzón de bugs{' '}
+                {bugReports && (
+                  <span className="bug-inbox__badge">
+                    {bugReports.filter((b) => b.status === 'open').length} pendientes
+                  </span>
+                )}
+              </h2>
+              <p className="muted small">Solo visible para tu cuenta de creador.</p>
+            </div>
+            <Button
+              size="sm"
+              variant="ghost"
+              loading={loadingBugs}
+              onClick={loadBugReports}
+            >
+              ↻ Actualizar
+            </Button>
+          </div>
+
+          <div className="bug-inbox__filters">
+            {(
+              [
+                ['open', 'Pendientes'],
+                ['in_progress', 'En revisión'],
+                ['resolved', 'Resueltos'],
+                ['all', 'Todos'],
+              ] as const
+            ).map(([val, label]) => {
+              const count =
+                bugReports == null
+                  ? 0
+                  : val === 'all'
+                    ? bugReports.length
+                    : bugReports.filter((b) => b.status === val).length;
+              return (
+                <button
+                  key={val}
+                  type="button"
+                  className={`chip chip--toggle ${bugFilter === val ? 'chip--on' : ''}`}
+                  onClick={() => setBugFilter(val)}
+                >
+                  {label} ({count})
+                </button>
+              );
+            })}
+          </div>
+
+          {bugError && <div className="toast toast--err toast--inline">{bugError}</div>}
+
+          {bugReports === null ? (
+            <p className="muted small">Cargando reportes…</p>
+          ) : (() => {
+            const visible =
+              bugFilter === 'all' ? bugReports : bugReports.filter((b) => b.status === bugFilter);
+            if (visible.length === 0) {
+              return (
+                <p className="muted small">
+                  {bugFilter === 'open'
+                    ? 'No hay bugs pendientes ahora mismo.'
+                    : 'No hay reportes en esta vista.'}
+                </p>
+              );
+            }
+            return (
+              <div className="bug-inbox__list">
+                {visible.map((b) => {
+                  const catLabel =
+                    BUG_CATEGORIES.find((c) => c.value === b.category)?.label || b.category;
+                  return (
+                    <article key={b.id} className={`bug-card bug-card--${b.status}`}>
+                      <div className="bug-card__top">
+                        <div className="bug-card__tags">
+                          <span className="bug-card__cat">{catLabel}</span>
+                          <span className="muted small">
+                            @{b.username} · {formatDate(b.createdAt)}
+                          </span>
+                        </div>
+                        <div className="bug-card__controls">
+                          <select
+                            aria-label={`Estado del bug ${b.title}`}
+                            className="input input--compact bug-card__status-select"
+                            value={b.status}
+                            onChange={async (e) => {
+                              const next = e.target.value as BugReportStatus;
+                              setBugReports((prev) =>
+                                prev ? prev.map((x) => (x.id === b.id ? { ...x, status: next } : x)) : prev
+                              );
+                              try {
+                                await api.updateBugReportStatus(b.id, next);
+                              } catch (err) {
+                                setToast({ type: 'err', msg: api.errorMessage(err) });
+                                loadBugReports();
+                              }
+                            }}
+                          >
+                            <option value="open">Pendiente</option>
+                            <option value="in_progress">En revisión</option>
+                            <option value="resolved">Resuelto</option>
+                          </select>
+                          <button
+                            type="button"
+                            className="notif-item__trash"
+                            title="Eliminar reporte"
+                            aria-label={`Eliminar reporte ${b.title}`}
+                            onClick={async () => {
+                              setBugReports((prev) => (prev ? prev.filter((x) => x.id !== b.id) : prev));
+                              try {
+                                await api.deleteBugReport(b.id);
+                              } catch (err) {
+                                setToast({ type: 'err', msg: api.errorMessage(err) });
+                                loadBugReports();
+                              }
+                            }}
+                          >
+                            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                              <path d="M3 6h18" />
+                              <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                              <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+                            </svg>
+                          </button>
+                        </div>
+                      </div>
+
+                      <h3 className="bug-card__title">{b.title}</h3>
+                      <p className="bug-card__desc">{b.description}</p>
+
+                      {(b.pageUrl || b.deviceInfo) && (
+                        <div className="bug-card__meta muted small">
+                          {b.pageUrl && <code>{b.pageUrl}</code>}
+                          {b.pageUrl && b.deviceInfo && ' · '}
+                          {b.deviceInfo && <span>{b.deviceInfo}</span>}
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+            );
+          })()}
+        </section>
+      )}
+
+      <BugReportModal
+        open={bugModalOpen}
+        onClose={() => {
+          setBugModalOpen(false);
+          if (isCreator) loadBugReports();
+        }}
+      />
     </div>
   );
 }

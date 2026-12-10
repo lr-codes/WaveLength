@@ -308,3 +308,20 @@ export interface CommunityLeaderboard {
     totalAlbumLogs: number;
   };
 }
+
+export type BugReportCategory = 'visual' | 'crash' | 'spotify' | 'profile' | 'other';
+export type BugReportStatus = 'open' | 'in_progress' | 'resolved';
+
+export interface BugReport {
+  id: string;
+  userId: string | null;
+  username: string;
+  userEmail: string;
+  category: BugReportCategory;
+  title: string;
+  description: string;
+  pageUrl: string;
+  deviceInfo: string;
+  status: BugReportStatus;
+  createdAt: string;
+}
