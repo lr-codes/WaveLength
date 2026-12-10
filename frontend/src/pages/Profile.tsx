@@ -195,13 +195,15 @@ export default function Profile() {
       setMyAlbumStates({});
       return;
     }
-    api.getMyAlbumStatesMap().then(setMyAlbumStates).catch(() => setMyAlbumStates({}));
+    api.getMyAlbumStatesMap(me._id).then(setMyAlbumStates).catch(() => setMyAlbumStates({}));
   }, [me, isOwn, version]);
 
   const myRatings = useMemo(() => {
     const map: Record<string, number> = {};
-    for (const [mbid, st] of Object.entries(myAlbumStates)) {
-      if (st.rating != null) map[mbid] = st.rating;
+    for (const [key, st] of Object.entries(myAlbumStates)) {
+      if (st.rating != null && !key.startsWith('exact:') && !key.startsWith('base:')) {
+        map[key] = st.rating;
+      }
     }
     return map;
   }, [myAlbumStates]);
@@ -1022,7 +1024,7 @@ export default function Profile() {
                   const fallbackAuto = manualFavorites.length === 0 ? autoTop5[pos - 1] : undefined;
                   const album = manual?.album || fallbackAuto?.album;
                   const autoRating = !manual ? fallbackAuto?.rating : undefined;
-                  const myTopState = !isOwn && album ? myAlbumStates[album.mbid] : undefined;
+                  const myTopState = !isOwn && album ? api.lookupMyAlbumState(myAlbumStates, album) : undefined;
                   const ownerTopEntry = !isOwn && album ? uniqueAlbums.find((x) => x.album.mbid === album.mbid) : undefined;
 
                   return (
@@ -1089,7 +1091,7 @@ export default function Profile() {
                 </div>
                 <div className="poster-row">
                   {albumsBySelectedGenre.map((e) => {
-                    const myState = !isOwn ? myAlbumStates[e.album.mbid] : undefined;
+                    const myState = !isOwn ? api.lookupMyAlbumState(myAlbumStates, e.album) : undefined;
                     return (
                       <AlbumCard
                         key={e.album.mbid}
@@ -1139,7 +1141,7 @@ export default function Profile() {
             ) : (
               <div className="poster-row">
                 {uniqueAlbums.slice(0, 12).map((e) => {
-                  const myState = !isOwn ? myAlbumStates[e.album.mbid] : undefined;
+                  const myState = !isOwn ? api.lookupMyAlbumState(myAlbumStates, e.album) : undefined;
                   return (
                     <AlbumCard
                       key={e.album.mbid}
@@ -1572,6 +1574,7 @@ export default function Profile() {
                 {filteredWatchlist.map((a) => {
                   const prio = (a.priority ?? 2) as WatchlistPriority;
                   const meta = priorityMeta(prio);
+                  const myWatchState = !isOwn ? api.lookupMyAlbumState(myAlbumStates, a) : undefined;
                   return (
                     <div key={a.mbid} className="watchlist-item">
                       <AlbumCard
@@ -1581,8 +1584,8 @@ export default function Profile() {
                         coverImage={a.coverImage}
                         releaseDate={a.releaseDate}
                         badge={prio >= 3 ? meta.label : undefined}
-                        listened={!isOwn ? Boolean(myAlbumStates[a.mbid]?.listened) : undefined}
-                        liked={!isOwn ? Boolean(myAlbumStates[a.mbid]?.liked) : undefined}
+                        listened={!isOwn ? Boolean(myWatchState?.listened) : undefined}
+                        liked={!isOwn ? Boolean(myWatchState?.liked) : undefined}
                       />
                       {isOwn ? (
                         <div className="watchlist-item__controls">

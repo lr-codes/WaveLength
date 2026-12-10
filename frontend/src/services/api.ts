@@ -889,39 +889,93 @@ export interface MyAlbumState {
   rating: number | null;
 }
 
-export async function getMyAlbumStatesMap(): Promise<Record<string, MyAlbumState>> {
+function normAlbumLookupPart(text: string, stripParens = false): string {
+  let s = String(text || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  if (stripParens) {
+    s = s.replace(/\(.*?\)|\[.*?\]/g, '');
+  }
+  return s.replace(/[^a-z0-9]/g, '');
+}
+
+function buildAlbumLookupKeys(album: { mbid?: string | null; title?: string | null; artist?: string | null }): string[] {
+  const keys: string[] = [];
+  if (album.mbid) {
+    keys.push(album.mbid);
+    const low = album.mbid.trim().toLowerCase();
+    if (low !== album.mbid) keys.push(low);
+  }
+  const artistKey = normAlbumLookupPart(album.artist || '', true);
+  const exactTitle = normAlbumLookupPart(album.title || '', false);
+  const baseTitle = normAlbumLookupPart(album.title || '', true);
+  if (artistKey && exactTitle) keys.push(`exact:${artistKey}::${exactTitle}`);
+  if (artistKey && baseTitle) keys.push(`base:${artistKey}::${baseTitle}`);
+  return keys;
+}
+
+export function lookupMyAlbumState(
+  states: Record<string, MyAlbumState>,
+  album?: { mbid?: string | null; title?: string | null; artist?: string | null } | null
+): MyAlbumState | undefined {
+  if (!album) return undefined;
+  for (const key of buildAlbumLookupKeys(album)) {
+    const hit = states[key];
+    if (hit) return hit;
+  }
+  return undefined;
+}
+
+export async function getMyAlbumStatesMap(explicitUserId?: string): Promise<Record<string, MyAlbumState>> {
   if (!isSupabaseConfigured()) return {};
   return cachedFetch(
-    'ratings:states:me',
+    `ratings:states:me:${explicitUserId || 'auth'}`,
     async () => {
-      const { data: authData } = await supabase.auth.getUser();
-      if (!authData?.user) return {};
+      let userId = explicitUserId;
+      if (!userId) {
+        const { data: authData } = await supabase.auth.getUser();
+        userId = authData?.user?.id;
+      }
+      if (!userId) return {};
 
       const rows = await fetchAllRows<any>((from, to) =>
         supabase
           .from('log_entries')
-          .select('rating, liked, listened_at, album:albums(mbid)', { count: 'exact' })
-          .eq('user_id', authData.user.id)
+          .select(
+            'rating, liked, listened_at, album:albums!log_entries_album_id_fkey(mbid, title, artist)',
+            { count: 'exact' }
+          )
+          .eq('user_id', userId)
           .order('listened_at', { ascending: false })
           .order('id', { ascending: false })
           .range(from, to)
       );
 
       const map: Record<string, MyAlbumState> = {};
-      for (const r of rows) {
-        const mbid = (r as any).album?.mbid;
-        if (!mbid) continue;
-        const prev = map[mbid];
-        const rowRating = r.rating != null ? Number(r.rating) : null;
+      const mergeInto = (key: string, rowRating: number | null, rowLiked: boolean) => {
+        if (!key) return;
+        const prev = map[key];
         if (!prev) {
-          map[mbid] = {
+          map[key] = {
             listened: true,
-            liked: Boolean(r.liked),
+            liked: rowLiked,
             rating: rowRating,
           };
         } else {
-          if (r.liked) prev.liked = true;
+          if (rowLiked) prev.liked = true;
           if (prev.rating == null && rowRating != null) prev.rating = rowRating;
+        }
+      };
+
+      for (const r of rows) {
+        const rawAlbum = (r as any).album;
+        const alb = Array.isArray(rawAlbum) ? rawAlbum[0] : rawAlbum;
+        if (!alb) continue;
+        const rowRating = r.rating != null ? Number(r.rating) : null;
+        const rowLiked = Boolean(r.liked);
+        for (const key of buildAlbumLookupKeys(alb)) {
+          mergeInto(key, rowRating, rowLiked);
         }
       }
       return map;
@@ -933,8 +987,10 @@ export async function getMyAlbumStatesMap(): Promise<Record<string, MyAlbumState
 export async function getMyRatingsMap(): Promise<Record<string, number>> {
   const states = await getMyAlbumStatesMap();
   const map: Record<string, number> = {};
-  for (const [mbid, st] of Object.entries(states)) {
-    if (st.rating != null) map[mbid] = st.rating;
+  for (const [key, st] of Object.entries(states)) {
+    if (st.rating != null && !key.startsWith('exact:') && !key.startsWith('base:')) {
+      map[key] = st.rating;
+    }
   }
   return map;
 }

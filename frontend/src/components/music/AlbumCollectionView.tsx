@@ -3,7 +3,7 @@ import AlbumCard from './AlbumCard';
 import { EmptyState } from '../common/Skeleton';
 import { normalizeTag } from '../../utils/helpers';
 import type { LogEntry } from '../../types';
-import type { MyAlbumState } from '../../services/api';
+import { lookupMyAlbumState, type MyAlbumState } from '../../services/api';
 
 export type AlbumSort =
   | 'their_desc'
@@ -211,7 +211,8 @@ export default function AlbumCollectionView({
       return true;
     });
 
-    const myScore = (e: LogEntry) => (isOwn ? (e.rating ?? -1) : (myRatings[e.album.mbid] ?? -1));
+    const myScore = (e: LogEntry) =>
+      isOwn ? (e.rating ?? -1) : (lookupMyAlbumState(myAlbumStates, e.album)?.rating ?? myRatings[e.album.mbid] ?? -1);
 
     list.sort((a, b) => {
       switch (sortBy) {
@@ -251,6 +252,7 @@ export default function AlbumCollectionView({
     sortBy,
     isOwn,
     myRatings,
+    myAlbumStates,
   ]);
 
   return (
@@ -514,7 +516,7 @@ export default function AlbumCollectionView({
         <>
           <div className="album-grid">
             {filteredAndSorted.slice(0, visibleCount).map((e) => {
-              const myState = !isOwn ? myAlbumStates[e.album.mbid] : undefined;
+              const myState = !isOwn ? lookupMyAlbumState(myAlbumStates, e.album) : undefined;
               const mine = !isOwn ? (myState?.rating ?? myRatings[e.album.mbid]) : undefined;
               let badge: string | undefined;
               if (mine != null) badge = `Tú: ${mine.toFixed(1)}★`;
