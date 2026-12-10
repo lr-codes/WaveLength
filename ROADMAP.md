@@ -183,6 +183,18 @@ Documento vivo con el estado actual del proyecto, las funcionalidades ya complet
 
 ---
 
+### 12. ⬜ Notificaciones push nativas en móvil (Web Push PWA)
+- **Progreso actual:** Centro de notificaciones in-app completado ([`SuggestionsBell.tsx`](frontend/src/components/spotify/SuggestionsBell.tsx) — 4 visibles a la vez, swipe-to-delete en móvil, botón de papelera en escritorio y cola dinámica). Base PWA lista ([`manifest.webmanifest`](frontend/public/manifest.webmanifest) con `display: standalone` y [`sw.js`](frontend/public/sw.js)).
+- **Qué falta para recibir notificaciones push nativas en Android e iOS (16.4+ instalada en pantalla de inicio):**
+  - [ ] Generar par de claves **VAPID** (`npx web-push generate-vapid-keys`) y configurarlas como variables de entorno en Vercel.
+  - [ ] Añadir opción en **Ajustes** (*«Activar notificaciones en este dispositivo»*) que solicite permiso (`Notification.requestPermission()`) y suscriba el Service Worker mediante `pushManager.subscribe(...)`.
+  - [ ] Crear tabla `push_subscriptions` en Supabase (con RLS por `user_id`) para almacenar las suscripciones de cada dispositivo del usuario.
+  - [ ] Añadir listeners `push` y `notificationclick` en [`frontend/public/sw.js`](frontend/public/sw.js) para mostrar la notificación nativa con portada, título y artista del álbum y abrir Wavelength al tocarla.
+  - [ ] Configurar un **Cron Job en Vercel** (o Edge Function programada en Supabase cada 10–15 min) que revise Spotify en segundo plano para los usuarios suscritos y envíe el aviso con `web-push` al detectar un álbum ≥ 65%.
+  - [ ] *(Alternativa si se compila con Capacitor)* Integrar `@capacitor/push-notifications` conectado a Firebase Cloud Messaging (Android) y APNs (iOS).
+
+---
+
 ## 🗂️ Orden sugerido de implementación
 
 1. ✅ **Conectividad completa con Spotify + Pop-up 70% (±5%)** *(credenciales y widget activos; pendiente solo tabla ligera de escuchas de pistas en Supabase)*.
@@ -191,7 +203,8 @@ Documento vivo con el estado actual del proyecto, las funcionalidades ya complet
 4. ✅ **Estadísticas mensuales por género, año, década y artista**.
 5. ✅ **Perfiles de artistas** *(Top 3, géneros, barra de progreso, separación por formato/edición, coexistencia Original/Deluxe y fechas reales vía MusicBrainz)*.
 6. 🟡 **Precisión de géneros y subgéneros (estilo RYM)** *(árbol de 3 niveles + MusicBrainz hechos; pendiente solo votación comunitaria a futuro)*.
-7. ⬜ **Nuevos lanzamientos añadidos por usuarios + control de veracidad**.
-8. ⬜ **Página de recomendaciones** *(detección de géneros/artistas que más escuchas + sugerencias personalizadas)*.
-9. ⬜ **Posible migración del backend a NestJS** *(cuando se necesiten cron jobs, caché compartida, WebSockets o una API centralizada dedicada)*.
-10. ⬜ **Publicación en Google Play y Apple App Store** *(empaquetado con Capacitor, requisitos legales/técnicos y despliegue Android/iOS)*.
+7. ⬜ **Notificaciones push nativas en móvil (Web Push PWA)** *(claves VAPID, suscripciones en Supabase, Service Worker `push` y Cron Job para revisar Spotify en segundo plano)*.
+8. ⬜ **Nuevos lanzamientos añadidos por usuarios + control de veracidad**.
+9. ⬜ **Página de recomendaciones** *(detección de géneros/artistas que más escuchas + sugerencias personalizadas)*.
+10. ⬜ **Posible migración del backend a NestJS** *(cuando se necesiten cron jobs, caché compartida, WebSockets o una API centralizada dedicada)*.
+11. ⬜ **Publicación en Google Play y Apple App Store** *(empaquetado con Capacitor, requisitos legales/técnicos y despliegue Android/iOS)*.

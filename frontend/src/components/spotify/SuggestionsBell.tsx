@@ -1,94 +1,459 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type TouchEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useSpotifySuggestions } from '../../context/SpotifySuggestionsContext';
-import { FALLBACK_COVER } from '../../utils/helpers';
+import type { Suggestion } from '../../types';
+import { FALLBACK_COVER, formatDate } from '../../utils/helpers';
 
-/** Campana de sugerencias de Spotify (sincronizada con el pop-up automático del 70% ± 5%). */
-export default function SuggestionsBell() {
-  const { user } = useAuth();
-  const { suggestions, busyId, addToWatchlist, rateNow, dismiss } = useSpotifySuggestions();
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  const connected = !!user?.spotify?.connected;
+const MAX_VISIBLE = 4;
+const REMOVE_ANIMATION_MS = 220;
+
+function formatRelativeTime(iso?: string): string {
+  if (!iso) return '';
+  const diffMs = Date.now() - new Date(iso).getTime();
+  if (!Number.isFinite(diffMs) || diffMs < 0) return 'ahora';
+  const mins = Math.floor(diffMs / 60_000);
+  if (mins < 1) return 'ahora';
+  if (mins < 60) return `hace ${mins} min`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `hace ${hours} h`;
+  const days = Math.floor(hours / 24);
+  if (days === 1) return 'ayer';
+  if (days < 7) return `hace ${days} d`;
+  return formatDate(iso);
+}
+
+function TrashIcon({ size = 16 }: { size?: number }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M3 6h18" />
+      <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+      <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+      <line x1="10" y1="11" x2="10" y2="17" />
+      <line x1="14" y1="11" x2="14" y2="17" />
+    </svg>
+  );
+}
+
+function useIsMobile(breakpoint = 768): boolean {
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth <= breakpoint : false
+  );
 
   useEffect(() => {
-    const onDoc = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    const mq = window.matchMedia(`(max-width: ${breakpoint}px)`);
+    const update = () => setIsMobile(mq.matches);
+    update();
+    mq.addEventListener('change', update);
+    return () => mq.removeEventListener('change', update);
+  }, [breakpoint]);
+
+  return isMobile;
+}
+
+interface NotificationItemProps {
+  suggestion: Suggestion;
+  busy: boolean;
+  onWatchlist: () => void;
+  onRate: () => void;
+  onDismiss: () => void;
+}
+
+function NotificationItem({
+  suggestion,
+  busy,
+  onWatchlist,
+  onRate,
+  onDismiss,
+}: NotificationItemProps) {
+  const cardRef = useRef<HTMLDivElement>(null);
+  const removedRef = useRef(false);
+  const timerRef = useRef<number | null>(null);
+  const touchRef = useRef<{
+    x: number;
+    y: number;
+    time: number;
+    locked: 'none' | 'horizontal' | 'vertical';
+  } | null>(null);
+
+  const [offsetX, setOffsetX] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  const [removing, setRemoving] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
     };
-    document.addEventListener('mousedown', onDoc);
-    return () => document.removeEventListener('mousedown', onDoc);
   }, []);
+
+  const triggerRemove = useCallback(() => {
+    if (removedRef.current) return;
+    removedRef.current = true;
+    setDragging(false);
+    setRemoving(true);
+    setOffsetX(-420);
+    timerRef.current = window.setTimeout(() => {
+      onDismiss();
+    }, REMOVE_ANIMATION_MS);
+  }, [onDismiss]);
+
+  const getThreshold = () => {
+    const w = cardRef.current?.offsetWidth || 320;
+    return Math.max(88, Math.min(130, w * 0.3));
+  };
+
+  const handleTouchStart = (e: TouchEvent<HTMLDivElement>) => {
+    if (removing || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    touchRef.current = { x: t.clientX, y: t.clientY, time: Date.now(), locked: 'none' };
+  };
+
+  const handleTouchMove = (e: TouchEvent<HTMLDivElement>) => {
+    const start = touchRef.current;
+    if (!start || removing || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    const dx = t.clientX - start.x;
+    const dy = t.clientY - start.y;
+
+    if (start.locked === 'none') {
+      if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+        start.locked = 'horizontal';
+        setDragging(true);
+      } else if (Math.abs(dy) > 8) {
+        start.locked = 'vertical';
+        return;
+      } else {
+        return;
+      }
+    }
+
+    if (start.locked !== 'horizontal') return;
+
+    // Deslizar a la izquierda para borrar; pequeña resistencia si se tira a la derecha
+    const next = dx < 0 ? Math.max(-280, dx) : Math.min(18, dx * 0.15);
+    setOffsetX(next);
+  };
+
+  const handleTouchEnd = () => {
+    const start = touchRef.current;
+    touchRef.current = null;
+    if (!start || start.locked !== 'horizontal' || removing) {
+      setDragging(false);
+      return;
+    }
+
+    const elapsed = Math.max(1, Date.now() - start.time);
+    const velocity = offsetX / elapsed; // px/ms (negativo hacia la izquierda)
+    const threshold = getThreshold();
+
+    if (offsetX <= -threshold || (velocity < -0.45 && offsetX < -42)) {
+      triggerRemove();
+    } else {
+      setDragging(false);
+      setOffsetX(0);
+    }
+  };
+
+  const threshold = getThreshold();
+  const swipeProgress = Math.min(1, Math.abs(Math.min(0, offsetX)) / threshold);
+  const armed = offsetX <= -threshold;
+  const relTime = formatRelativeTime(suggestion.detectedAt);
+
+  return (
+    <div
+      ref={cardRef}
+      className={`notif-item ${removing ? 'notif-item--removing' : ''}`}
+      role="listitem"
+    >
+      {/* Fondo rojo visible al deslizar a la izquierda en móvil */}
+      <div
+        className={`notif-item__swipe-bg ${armed ? 'is-armed' : ''}`}
+        style={{ opacity: removing ? 1 : Math.max(0.15, swipeProgress) }}
+        aria-hidden="true"
+      >
+        <span
+          className="notif-item__swipe-label"
+          style={{ transform: `scale(${0.85 + swipeProgress * 0.2})` }}
+        >
+          <TrashIcon size={18} />
+          <span>{armed ? 'Soltar para borrar' : 'Eliminar'}</span>
+        </span>
+      </div>
+
+      {/* Superficie interactiva de la notificación */}
+      <div
+        className={`notif-item__card ${dragging ? 'is-dragging' : ''}`}
+        style={{ transform: `translate3d(${offsetX}px, 0, 0)` }}
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+        onTouchCancel={handleTouchEnd}
+      >
+        <img
+          src={suggestion.album.coverImage || FALLBACK_COVER}
+          alt={suggestion.album.title}
+          className="notif-item__cover"
+          onError={(e) => {
+            e.currentTarget.src = FALLBACK_COVER;
+          }}
+        />
+
+        <div className="notif-item__body">
+          <div className="notif-item__top">
+            <span className="notif-item__meta">
+              <span className="notif-item__dot" aria-hidden="true" />
+              Spotify · {Math.round(suggestion.percentListened)}%
+              {suggestion.album.tracksPlayed && suggestion.album.totalTracks
+                ? ` (${suggestion.album.tracksPlayed}/${suggestion.album.totalTracks})`
+                : ''}
+              {relTime ? ` · ${relTime}` : ''}
+            </span>
+
+            <button
+              type="button"
+              id={`suggestion-dismiss-${suggestion._id}`}
+              className="notif-item__trash"
+              aria-label={`Eliminar notificación de ${suggestion.album.title}`}
+              title="Eliminar notificación"
+              onClick={triggerRemove}
+            >
+              <TrashIcon size={15} />
+            </button>
+          </div>
+
+          <p className="notif-item__title" title={suggestion.album.title}>
+            {suggestion.album.title}
+          </p>
+          <p className="notif-item__artist" title={suggestion.album.artist}>
+            {suggestion.album.artist}
+          </p>
+
+          <div className="notif-item__actions">
+            <button
+              type="button"
+              id={`suggestion-watchlist-${suggestion._id}`}
+              className="btn btn--primary btn--sm notif-item__btn"
+              disabled={busy || removing}
+              onClick={onWatchlist}
+            >
+              ⏱ Más tarde
+            </button>
+            <button
+              type="button"
+              id={`suggestion-accept-${suggestion._id}`}
+              className="btn btn--subtle btn--sm notif-item__btn"
+              disabled={removing}
+              onClick={onRate}
+            >
+              ★ Valorar
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Campana y centro de notificaciones (4 visibles a la vez, con cola dinámica). */
+export default function SuggestionsBell() {
+  const { user } = useAuth();
+  const { suggestions, busyId, refresh, addToWatchlist, rateNow, dismiss } = useSpotifySuggestions();
+  const [open, setOpen] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const bellRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const isMobile = useIsMobile(768);
+  const connected = !!user?.spotify?.connected;
+
+  const visibleSuggestions = suggestions.slice(0, MAX_VISIBLE);
+  const remainingCount = Math.max(0, suggestions.length - MAX_VISIBLE);
+
+  useEffect(() => {
+    if (!open) return;
+
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node;
+      if (bellRef.current?.contains(target)) return;
+      if (panelRef.current?.contains(target)) return;
+      setOpen(false);
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+
+    document.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open]);
+
+  // Bloquear scroll del fondo mientras la hoja de notificaciones está abierta en móvil
+  useEffect(() => {
+    if (!open || !isMobile) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [open, isMobile]);
 
   if (!connected) return null;
 
+  const handleRefresh = async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    try {
+      await refresh();
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const panelContent = (
+    <div
+      ref={panelRef}
+      className={`notif-panel ${isMobile ? 'notif-panel--sheet' : 'notif-panel--popover'}`}
+      role="dialog"
+      aria-label="Centro de notificaciones"
+    >
+      {isMobile && <div className="notif-panel__handle" aria-hidden="true" />}
+
+      <div className="notif-panel__header">
+        <div className="notif-panel__heading">
+          <h3 className="notif-panel__title">Notificaciones</h3>
+          {suggestions.length > 0 && (
+            <span className="notif-panel__count">
+              {suggestions.length > MAX_VISIBLE
+                ? `${visibleSuggestions.length} de ${suggestions.length}`
+                : suggestions.length}
+            </span>
+          )}
+        </div>
+
+        <div className="notif-panel__header-actions">
+          <button
+            type="button"
+            className={`notif-panel__icon-btn ${refreshing ? 'is-spinning' : ''}`}
+            onClick={handleRefresh}
+            aria-label="Actualizar notificaciones"
+            title="Comprobar Spotify ahora"
+          >
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+              <polyline points="21 3 21 9 15 9" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            className="notif-panel__icon-btn"
+            onClick={() => setOpen(false)}
+            aria-label="Cerrar notificaciones"
+            title="Cerrar"
+          >
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <line x1="18" y1="6" x2="6" y2="18" />
+              <line x1="6" y1="6" x2="18" y2="18" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      {suggestions.length === 0 ? (
+        <div className="notif-panel__empty">
+          <div className="notif-panel__empty-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.6">
+              <path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+              <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+            </svg>
+          </div>
+          <p className="notif-panel__empty-title">Todo al día</p>
+          <p className="notif-panel__empty-desc">
+            Cuando escuches en torno al 70% de un álbum en Spotify aparecerá aquí para valorarlo o guardarlo.
+          </p>
+        </div>
+      ) : (
+        <>
+          <p className="notif-panel__hint">
+            {isMobile
+              ? 'Desliza a la izquierda sobre un aviso para eliminarlo'
+              : 'Detectado en Spotify (≥ 65%) · Pulsa la papelera para descartar'}
+          </p>
+
+          <div className="notif-list" role="list">
+            {visibleSuggestions.map((s) => (
+              <NotificationItem
+                key={s._id}
+                suggestion={s}
+                busy={busyId === s._id}
+                onWatchlist={() => addToWatchlist(s)}
+                onRate={() => {
+                  setOpen(false);
+                  rateNow(s);
+                }}
+                onDismiss={() => dismiss(s._id)}
+              />
+            ))}
+          </div>
+
+          {remainingCount > 0 && (
+            <div className="notif-panel__footer">
+              <span className="notif-panel__queue-dot" aria-hidden="true" />
+              <span>
+                +{remainingCount} {remainingCount === 1 ? 'notificación más' : 'notificaciones más'} en cola
+              </span>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+
   return (
-    <div className="bell" ref={ref}>
+    <div className="bell" ref={bellRef}>
       <button
         type="button"
         id="suggestions-bell"
-        className="icon-btn"
-        aria-label="Sugerencias de Spotify"
-        onClick={() => setOpen(!open)}
+        className={`icon-btn bell__btn ${open ? 'bell__btn--active' : ''}`}
+        aria-label={`Notificaciones${suggestions.length > 0 ? ` (${suggestions.length} pendientes)` : ''}`}
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        onClick={() => setOpen((v) => !v)}
       >
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
           <path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
           <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
         </svg>
-        {suggestions.length > 0 && <span className="bell__dot">{suggestions.length}</span>}
+        {suggestions.length > 0 && (
+          <span className="bell__dot" aria-hidden="true">
+            {suggestions.length > 99 ? '99+' : suggestions.length}
+          </span>
+        )}
       </button>
-      {open && (
-        <div className="dropdown glass">
-          <p className="eyebrow">Detectado en Spotify (≥ 65%)</p>
-          {suggestions.length === 0 && (
-            <p className="muted small">
-              Nada pendiente. Cuando escuches en torno al 70% de un álbum en Spotify aparecerá aquí y en un aviso rápido.
-            </p>
-          )}
-          {suggestions.map((s) => (
-            <div key={s._id} className="suggestion">
-              <img src={s.album.coverImage || FALLBACK_COVER} alt="" />
-              <div>
-                <p>
-                  Has escuchado el <strong>{Math.round(s.percentListened)}%</strong> de{' '}
-                  <strong>{s.album.title}</strong> <span className="muted">· {s.album.artist}</span>
-                </p>
-                <div className="suggestion__actions">
-                  <button
-                    type="button"
-                    id={`suggestion-watchlist-${s._id}`}
-                    className="btn btn--primary btn--sm"
-                    disabled={busyId === s._id}
-                    onClick={() => {
-                      addToWatchlist(s);
-                    }}
-                  >
-                    ⏱ Escuchar más tarde
-                  </button>
-                  <button
-                    type="button"
-                    id={`suggestion-accept-${s._id}`}
-                    className="btn btn--subtle btn--sm"
-                    onClick={() => {
-                      setOpen(false);
-                      rateNow(s);
-                    }}
-                  >
-                    ★ Valorar
-                  </button>
-                  <button
-                    type="button"
-                    id={`suggestion-dismiss-${s._id}`}
-                    className="btn btn--ghost btn--sm"
-                    onClick={() => dismiss(s._id)}
-                  >
-                    Descartar
-                  </button>
+
+      {open &&
+        (isMobile
+          ? createPortal(
+              <div className="notif-backdrop" onClick={() => setOpen(false)}>
+                <div className="notif-sheet-wrap" onClick={(e) => e.stopPropagation()}>
+                  {panelContent}
                 </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
+              </div>,
+              document.body
+            )
+          : panelContent)}
     </div>
   );
 }
