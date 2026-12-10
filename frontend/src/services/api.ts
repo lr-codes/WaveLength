@@ -883,10 +883,16 @@ export async function setFavoriteAlbum(position: number, mbid: string | null): P
   }
 }
 
-export async function getMyRatingsMap(): Promise<Record<string, number>> {
+export interface MyAlbumState {
+  listened: boolean;
+  liked: boolean;
+  rating: number | null;
+}
+
+export async function getMyAlbumStatesMap(): Promise<Record<string, MyAlbumState>> {
   if (!isSupabaseConfigured()) return {};
   return cachedFetch(
-    'ratings:me',
+    'ratings:states:me',
     async () => {
       const { data: authData } = await supabase.auth.getUser();
       if (!authData?.user) return {};
@@ -894,25 +900,43 @@ export async function getMyRatingsMap(): Promise<Record<string, number>> {
       const rows = await fetchAllRows<any>((from, to) =>
         supabase
           .from('log_entries')
-          .select('rating, listened_at, album:albums(mbid)', { count: 'exact' })
+          .select('rating, liked, listened_at, album:albums(mbid)', { count: 'exact' })
           .eq('user_id', authData.user.id)
-          .not('rating', 'is', null)
           .order('listened_at', { ascending: false })
           .order('id', { ascending: false })
           .range(from, to)
       );
 
-      const map: Record<string, number> = {};
+      const map: Record<string, MyAlbumState> = {};
       for (const r of rows) {
         const mbid = (r as any).album?.mbid;
-        if (mbid && map[mbid] === undefined) {
-          map[mbid] = Number(r.rating);
+        if (!mbid) continue;
+        const prev = map[mbid];
+        const rowRating = r.rating != null ? Number(r.rating) : null;
+        if (!prev) {
+          map[mbid] = {
+            listened: true,
+            liked: Boolean(r.liked),
+            rating: rowRating,
+          };
+        } else {
+          if (r.liked) prev.liked = true;
+          if (prev.rating == null && rowRating != null) prev.rating = rowRating;
         }
       }
       return map;
     },
     { ttlMs: 60_000 }
   );
+}
+
+export async function getMyRatingsMap(): Promise<Record<string, number>> {
+  const states = await getMyAlbumStatesMap();
+  const map: Record<string, number> = {};
+  for (const [mbid, st] of Object.entries(states)) {
+    if (st.rating != null) map[mbid] = st.rating;
+  }
+  return map;
 }
 
 export async function getUserProfile(username: string): Promise<{ user: User; stats: UserStats }> {

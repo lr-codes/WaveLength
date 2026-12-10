@@ -97,9 +97,9 @@ export default function Profile() {
   const [selectedFavGenre, setSelectedFavGenre] = useState<string>('');
   const [editingFavSlot, setEditingFavSlot] = useState<number | null>(null);
 
-  // Mini-lista de etiqueta abierta + mapa de mis notas para comparar + gestor de etiquetas
+  // Mini-lista de etiqueta abierta + estado de mis propios álbumes (escuchado/like/nota) + gestor de etiquetas
   const [activeTag, setActiveTag] = useState<string | null>(null);
-  const [myRatings, setMyRatings] = useState<Record<string, number>>({});
+  const [myAlbumStates, setMyAlbumStates] = useState<Record<string, api.MyAlbumState>>({});
   const [tagModalMode, setTagModalMode] = useState<'create' | 'add-albums' | 'rename' | null>(null);
   const [tagModalSource, setTagModalSource] = useState('');
   const [tagModalName, setTagModalName] = useState('');
@@ -189,14 +189,22 @@ export default function Profile() {
     };
   }, [profileUsername, profileSpotifyOn, profileShowLive]);
 
-  // Cargar mapa de mis propias notas cuando visito otro perfil (para ordenar por «Mi nota»)
+  // Cargar estado de mis propios álbumes cuando visito otro perfil (escuchados, likes propios y notas)
   useEffect(() => {
     if (!me || isOwn) {
-      setMyRatings({});
+      setMyAlbumStates({});
       return;
     }
-    api.getMyRatingsMap().then(setMyRatings).catch(() => setMyRatings({}));
+    api.getMyAlbumStatesMap().then(setMyAlbumStates).catch(() => setMyAlbumStates({}));
   }, [me, isOwn, version]);
+
+  const myRatings = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const [mbid, st] of Object.entries(myAlbumStates)) {
+      if (st.rating != null) map[mbid] = st.rating;
+    }
+    return map;
+  }, [myAlbumStates]);
 
   useEffect(() => {
     if (tab !== 'spotify' || !spotifyOn) return;
@@ -1014,6 +1022,8 @@ export default function Profile() {
                   const fallbackAuto = manualFavorites.length === 0 ? autoTop5[pos - 1] : undefined;
                   const album = manual?.album || fallbackAuto?.album;
                   const autoRating = !manual ? fallbackAuto?.rating : undefined;
+                  const myTopState = !isOwn && album ? myAlbumStates[album.mbid] : undefined;
+                  const ownerTopEntry = !isOwn && album ? uniqueAlbums.find((x) => x.album.mbid === album.mbid) : undefined;
 
                   return (
                     <div key={pos} className="top5-slot">
@@ -1027,6 +1037,10 @@ export default function Profile() {
                             coverImage={album.coverImage}
                             releaseDate={album.releaseDate}
                             rating={autoRating}
+                            listened={!isOwn ? Boolean(myTopState?.listened) : undefined}
+                            liked={!isOwn ? Boolean(myTopState?.liked) : undefined}
+                            otherLiked={!isOwn && Boolean(ownerTopEntry?.liked)}
+                            otherLikedLabel={!isOwn ? `Le gustó a @${profile?.user.username || username}` : undefined}
                           />
                           {isOwn && (
                             <button
@@ -1074,19 +1088,24 @@ export default function Profile() {
                   ))}
                 </div>
                 <div className="poster-row">
-                  {albumsBySelectedGenre.map((e) => (
-                    <AlbumCard
-                      key={e.album.mbid}
-                      mbid={e.album.mbid}
-                      title={e.album.title}
-                      artist={e.album.artist}
-                      coverImage={e.album.coverImage}
-                      releaseDate={e.album.releaseDate}
-                      rating={e.rating}
-                      listened
-                      liked={Boolean(e.liked)}
-                    />
-                  ))}
+                  {albumsBySelectedGenre.map((e) => {
+                    const myState = !isOwn ? myAlbumStates[e.album.mbid] : undefined;
+                    return (
+                      <AlbumCard
+                        key={e.album.mbid}
+                        mbid={e.album.mbid}
+                        title={e.album.title}
+                        artist={e.album.artist}
+                        coverImage={e.album.coverImage}
+                        releaseDate={e.album.releaseDate}
+                        rating={e.rating}
+                        listened={isOwn ? true : Boolean(myState?.listened)}
+                        liked={isOwn ? Boolean(e.liked) : Boolean(myState?.liked)}
+                        otherLiked={!isOwn && Boolean(e.liked)}
+                        otherLikedLabel={!isOwn ? `Le gustó a @${profile?.user.username || username}` : undefined}
+                      />
+                    );
+                  })}
                 </div>
               </>
             )}
@@ -1119,19 +1138,24 @@ export default function Profile() {
               </EmptyState>
             ) : (
               <div className="poster-row">
-                {uniqueAlbums.slice(0, 12).map((e) => (
-                  <AlbumCard
-                    key={e.album.mbid}
-                    mbid={e.album.mbid}
-                    title={e.album.title}
-                    artist={e.album.artist}
-                    coverImage={e.album.coverImage}
-                    releaseDate={e.album.releaseDate}
-                    rating={e.rating}
-                    listened
-                    liked={Boolean(e.liked)}
-                  />
-                ))}
+                {uniqueAlbums.slice(0, 12).map((e) => {
+                  const myState = !isOwn ? myAlbumStates[e.album.mbid] : undefined;
+                  return (
+                    <AlbumCard
+                      key={e.album.mbid}
+                      mbid={e.album.mbid}
+                      title={e.album.title}
+                      artist={e.album.artist}
+                      coverImage={e.album.coverImage}
+                      releaseDate={e.album.releaseDate}
+                      rating={e.rating}
+                      listened={isOwn ? true : Boolean(myState?.listened)}
+                      liked={isOwn ? Boolean(e.liked) : Boolean(myState?.liked)}
+                      otherLiked={!isOwn && Boolean(e.liked)}
+                      otherLikedLabel={!isOwn ? `Le gustó a @${profile?.user.username || username}` : undefined}
+                    />
+                  );
+                })}
               </div>
             )}
           </section>
@@ -1228,6 +1252,8 @@ export default function Profile() {
               isOwn={isOwn}
               hasMe={!!me}
               myRatings={myRatings}
+              myAlbumStates={myAlbumStates}
+              ownerUsername={!isOwn ? (profile?.user.username || username) : undefined}
               emptyMessage="Sin álbumes registrados todavía."
             />
           )}
@@ -1296,6 +1322,8 @@ export default function Profile() {
                 isOwn={isOwn}
                 hasMe={!!me}
                 myRatings={myRatings}
+                myAlbumStates={myAlbumStates}
+                ownerUsername={!isOwn ? (profile?.user.username || username) : undefined}
                 hideTagFilter
                 onRemoveItem={
                   isOwn ? (entry) => handleRemoveAlbumFromTag(activeTagList.tag, entry) : undefined
@@ -1553,6 +1581,8 @@ export default function Profile() {
                         coverImage={a.coverImage}
                         releaseDate={a.releaseDate}
                         badge={prio >= 3 ? meta.label : undefined}
+                        listened={!isOwn ? Boolean(myAlbumStates[a.mbid]?.listened) : undefined}
+                        liked={!isOwn ? Boolean(myAlbumStates[a.mbid]?.liked) : undefined}
                       />
                       {isOwn ? (
                         <div className="watchlist-item__controls">

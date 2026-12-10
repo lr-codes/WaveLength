@@ -46,6 +46,8 @@ interface AlbumCardProps {
   genres?: string[];
   listened?: boolean;
   liked?: boolean;
+  otherLiked?: boolean;
+  otherLikedLabel?: string;
   onClick?: () => void;
   id?: string;
 }
@@ -61,6 +63,8 @@ export default function AlbumCard({
   genres,
   listened,
   liked,
+  otherLiked,
+  otherLikedLabel,
   onClick,
   id,
 }: AlbumCardProps) {
@@ -288,7 +292,20 @@ export default function AlbumCard({
             ))}
           </div>
         )}
-        {rating != null && <StarRating value={rating} size={14} />}
+        {(rating != null || otherLiked) && (
+          <div className="album-card__rating-row">
+            {rating != null && <StarRating value={rating} size={14} />}
+            {otherLiked && (
+              <span
+                className="album-card__other-liked"
+                title={otherLikedLabel || 'Le gustó'}
+                aria-label={otherLikedLabel || 'Le gustó'}
+              >
+                <HeartIcon size={13} filled={false} />
+              </span>
+            )}
+          </div>
+        )}
       </div>
     </>
   );

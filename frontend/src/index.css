@@ -5514,6 +5514,27 @@ input, textarea, [contenteditable="true"], .entry__review, .profile-bio, .select
   pointer-events: none;
 }
 
+.album-card__rating-row {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+/* Like de otro usuario (distinto del corazón rosa relleno propio en portada) */
+.album-card__other-liked {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-full);
+  color: #c084fc;
+  background: rgba(192, 132, 252, 0.14);
+  border: 1px solid rgba(192, 132, 252, 0.38);
+  flex-shrink: 0;
+}
+
 .album-listened-pill {
   display: inline-flex;
   align-items: center;

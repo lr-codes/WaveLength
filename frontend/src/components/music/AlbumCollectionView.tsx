@@ -3,6 +3,7 @@ import AlbumCard from './AlbumCard';
 import { EmptyState } from '../common/Skeleton';
 import { normalizeTag } from '../../utils/helpers';
 import type { LogEntry } from '../../types';
+import type { MyAlbumState } from '../../services/api';
 
 export type AlbumSort =
   | 'their_desc'
@@ -23,6 +24,8 @@ interface Props {
   isOwn: boolean;
   hasMe?: boolean;
   myRatings?: Record<string, number>;
+  myAlbumStates?: Record<string, MyAlbumState>;
+  ownerUsername?: string;
   hideTagFilter?: boolean;
   emptyMessage?: string;
   onRemoveItem?: (entry: LogEntry) => void;
@@ -53,6 +56,8 @@ export default function AlbumCollectionView({
   isOwn,
   hasMe = false,
   myRatings = {},
+  myAlbumStates = {},
+  ownerUsername,
   hideTagFilter = false,
   emptyMessage = 'No hay álbumes en esta colección.',
   onRemoveItem,
@@ -509,7 +514,8 @@ export default function AlbumCollectionView({
         <>
           <div className="album-grid">
             {filteredAndSorted.slice(0, visibleCount).map((e) => {
-              const mine = !isOwn ? myRatings[e.album.mbid] : undefined;
+              const myState = !isOwn ? myAlbumStates[e.album.mbid] : undefined;
+              const mine = !isOwn ? (myState?.rating ?? myRatings[e.album.mbid]) : undefined;
               let badge: string | undefined;
               if (mine != null) badge = `Tú: ${mine.toFixed(1)}★`;
               else if (sortBy === 'avg_desc' && e.album.ratingCount > 0) {
@@ -525,8 +531,12 @@ export default function AlbumCollectionView({
                   releaseDate={e.album.releaseDate}
                   rating={e.rating}
                   badge={badge}
-                  listened
-                  liked={Boolean(e.liked)}
+                  listened={isOwn ? true : Boolean(myState?.listened)}
+                  liked={isOwn ? Boolean(e.liked) : Boolean(myState?.liked)}
+                  otherLiked={!isOwn && Boolean(e.liked)}
+                  otherLikedLabel={
+                    !isOwn ? (ownerUsername ? `Le gustó a @${ownerUsername}` : 'Le gustó') : undefined
+                  }
                 />
               );
               if (!onRemoveItem) return card;
