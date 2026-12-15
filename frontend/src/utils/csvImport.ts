@@ -185,7 +185,7 @@ interface TagMergeOp {
 }
 
 interface PreparedPlan {
-  format: 'wavelength' | 'rym';
+  format: 'wavelength' | 'rym' | 'rym-html';
   toInsert: { item: ParsedRow; meta: ResolvedAlbumMeta }[];
   toWatchlist: ResolvedAlbumMeta[];
   tagsToUpdate: TagMergeOp[];
@@ -209,47 +209,266 @@ function fileSignature(file: File, userId: string, wishlistTags?: string[]) {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function fastSearchAlbum(artist: string, title: string): Promise<ResolvedAlbumMeta | null> {
+function isRymPrintHtml(fileName: string, text: string): boolean {
+  if (/\.html?$/i.test(fileName)) return true;
+  const head = text.slice(0, 4000);
+  if (/^\s*(?:<!--[\s\S]*?-->\s*)*(?:<!doctype\s+html|<html\b)/i.test(head)) return true;
+  return head.includes('or_q_album') && head.includes('or_q_artist');
+}
+
+function cleanWs(raw: string): string {
+  return raw.replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Extrae el artista de una celda `td.or_q_artist` de RYM Print Page.
+ * Si un artista en escritura no latina incluye `<span class="subtext">[Parannoul]</span>`,
+ * usa el nombre romanizado para maximizar coincidencias en iTunes/Deezer/MusicBrainz.
+ */
+function extractRymArtist(td: Element | null): string {
+  if (!td) return '';
+  const clone = td.cloneNode(true) as Element;
+  const artistLinks = Array.from(clone.querySelectorAll('a.artist'));
+  for (const a of artistLinks) {
+    const sub = a.querySelector('.subtext');
+    if (!sub) continue;
+    const romanized = cleanWs(sub.textContent || '').replace(/^\[|\]$/g, '').trim();
+    sub.remove();
+    const primary = cleanWs(a.textContent || '');
+    if (romanized && !/[a-z]/i.test(primary)) {
+      a.textContent = romanized;
+    } else {
+      a.textContent = primary;
+    }
+  }
+  return cleanWs(clone.textContent || '');
+}
+
+/**
+ * Extrae el título de `td.or_q_album`. Si el título principal no tiene letras latinas
+ * y trae traducción/romanización entre corchetes o paréntesis (p. ej. `狂言 [Kyougen]`),
+ * conserva la versión limpia para búsqueda y visualización.
+ */
+function extractRymTitle(td: Element | null): string {
+  if (!td) return '';
+  const link = td.querySelector('a.album') || td;
+  return cleanWs(link.textContent || '');
+}
+
+function extractRymTags(td: Element | null): string[] {
+  if (!td) return [];
+  const anchors = Array.from(td.querySelectorAll('.or_q_tagcloud a, a[href*="/stag/"], a[href*="/tag/"]'));
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const a of anchors) {
+    const clean = normalizeTag(a.textContent || '');
+    if (clean && !seen.has(clean)) {
+      seen.add(clean);
+      out.push(clean);
+    }
+  }
+  return out;
+}
+
+function extractRymReview(td: Element | null): string | undefined {
+  if (!td) return undefined;
+  const container = td.querySelector('.or_q_review') || td;
+  const clone = container.cloneNode(true) as Element;
+  clone
+    .querySelectorAll('.track_rating_header, table.trackratings, script, style')
+    .forEach((el) => el.remove());
+  const text = cleanWs(clone.textContent || '');
+  return text || undefined;
+}
+
+function detectRymWishlistPage(html: string, doc: Document): boolean {
+  const urls: string[] = [];
+  const savedMatch = html.match(/<!--\s*saved from url=\(\d+\)(https?:\/\/[^\s>]+)\s*-->/i);
+  if (savedMatch?.[1]) urls.push(savedMatch[1]);
+  const headerHref = doc.querySelector('th.or_q_header a[href]')?.getAttribute('href');
+  if (headerHref) urls.push(headerHref);
+
+  for (const u of urls) {
+    const m = u.match(/\/collection(?:_p)?\/[^/?#]+\/([^?#]+)/i);
+    if (!m?.[1]) continue;
+    const tokens = m[1]
+      .split(/[,/]/)
+      .map((t) => decodeURIComponent(t).trim().toLowerCase())
+      .filter(Boolean);
+    if (tokens.some((t) => t === 'w' || t === 'wishlist')) return true;
+  }
+  return false;
+}
+
+/**
+ * Parsea el archivo HTML guardado desde el botón oficial «Print this page» de Rate Your Music
+ * (`https://rateyourmusic.com/collection_p/<usuario>/...`).
+ * Soporta filas estándar y filas divididas en 2 `<tr>` (cuando el álbum tiene reseña o track ratings
+ * y la columna `or_q_tags_td` baja a la segunda fila).
+ */
+export function parseRymPrintHtml(html: string, wishlistTags?: string[]): ParsedRow[] {
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(html, 'text/html');
+  const pageIsWishlist = detectRymWishlistPage(html, doc);
+
+  const tableRows = Array.from(doc.querySelectorAll('table.mbgen tr'));
+  const allRows = tableRows.length > 0 ? tableRows : Array.from(doc.querySelectorAll('table tr'));
+
+  const parsed: ParsedRow[] = [];
+  const byAlbumId = new Map<string, ParsedRow>();
+  let lastRow: ParsedRow | null = null;
+  let itemIndex = 0;
+
+  for (const tr of allRows) {
+    const albumTd = tr.querySelector('td.or_q_album');
+    if (albumTd) {
+      itemIndex += 1;
+      const artistTd = tr.querySelector('td.or_q_artist');
+      const ratingTd = tr.querySelector('td.or_q_rating');
+      const ownershipTd = tr.querySelector('td.or_q_ownership');
+      const tagsTd = tr.querySelector('td.or_q_tags_td');
+
+      const artist = extractRymArtist(artistTd);
+      const title = extractRymTitle(albumTd);
+      const ratingText = cleanWs(ratingTd?.textContent || '');
+      const rating = toRating(ratingText, 1);
+      const ownership = cleanWs(ownershipTd?.textContent || '').toLowerCase();
+      const tags = extractRymTags(tagsTd);
+
+      const isWishlist =
+        pageIsWishlist ||
+        ownership === 'w' ||
+        ownership.includes('wishlist') ||
+        matchesWishlistTag(tags, wishlistTags);
+
+      const rowObj: ParsedRow = {
+        row: itemIndex,
+        mbid: null,
+        artist,
+        title,
+        rating,
+        review: undefined,
+        listenedAt: undefined,
+        relisten: false,
+        liked: false,
+        tags,
+        wantOnly: isWishlist && rating == null,
+        alsoWatchlist: isWishlist,
+      };
+
+      parsed.push(rowObj);
+      lastRow = rowObj;
+
+      const albumTitleAttr = albumTd.querySelector('a.album')?.getAttribute('title') || '';
+      const idFromTitle = albumTitleAttr.match(/\[Album(\d+)\]/i)?.[1];
+      const idFromRating = ratingTd?.getAttribute('id')?.match(/ratingl(\d+)/i)?.[1];
+      const albumId = idFromTitle || idFromRating;
+      if (albumId) byAlbumId.set(albumId, rowObj);
+      continue;
+    }
+
+    // Fila de continuación (cuando RYM muestra reseña / track ratings + columna de tags en un segundo <tr>)
+    const reviewTd = tr.querySelector('td.or_q_review_td');
+    const tagsTd = tr.querySelector('td.or_q_tags_td');
+    if (!reviewTd && !tagsTd) continue;
+
+    const tagCloudId = tagsTd?.querySelector('.or_q_tagcloud')?.getAttribute('id')?.match(/tagl(\d+)/i)?.[1];
+    const target = (tagCloudId && byAlbumId.get(tagCloudId)) || lastRow;
+    if (!target) continue;
+
+    const extraTags = extractRymTags(tagsTd);
+    if (extraTags.length > 0) {
+      target.tags = Array.from(new Set([...target.tags, ...extraTags]));
+    }
+    const review = extractRymReview(reviewTd);
+    if (review) {
+      target.review = review;
+    }
+
+    if (matchesWishlistTag(target.tags, wishlistTags)) {
+      target.alsoWatchlist = true;
+    }
+    target.wantOnly = target.alsoWatchlist && target.rating == null && !target.review;
+  }
+
+  if (parsed.length === 0) {
+    throw new Error(
+      'No se encontraron álbumes en el archivo HTML. Asegúrate de guardarlo desde el botón «Print this page» de tu colección en Rate Your Music.'
+    );
+  }
+
+  return parsed;
+}
+
+function buildSearchQueries(artist: string, title: string): { query: string; matchTitle: string }[] {
   const cleanTitle =
     title
       .replace(/\s*[-([\s]*(remaster(ed)?|deluxe|expanded|anniversary).*$/i, '')
       .trim() || title;
 
-  const q = `${artist} ${cleanTitle}`.trim();
+  const queries: { query: string; matchTitle: string }[] = [];
+  const bracketMatch = cleanTitle.match(/^([^\[\(]+?)\s*[\[\(]([^\]\)]+)[\]\)]\s*$/);
+
+  if (bracketMatch) {
+    const mainPart = bracketMatch[1].trim();
+    const altPart = bracketMatch[2].trim();
+    if (!/[a-z]/i.test(mainPart) && /[a-z]/i.test(altPart)) {
+      // Título en escritura no latina con romanización/traducción (p. ej. `狂言 [Kyougen]`)
+      queries.push({ query: `${artist} ${mainPart}`.trim(), matchTitle: mainPart });
+      queries.push({ query: `${artist} ${altPart}`.trim(), matchTitle: altPart });
+    } else {
+      queries.push({ query: `${artist} ${mainPart}`.trim(), matchTitle: mainPart });
+    }
+  } else {
+    queries.push({ query: `${artist} ${cleanTitle}`.trim(), matchTitle: cleanTitle });
+  }
+
+  return queries;
+}
+
+async function fastSearchAlbum(artist: string, title: string): Promise<ResolvedAlbumMeta | null> {
+  const candidates = buildSearchQueries(artist, title);
   const delays = [0, 600, 1500];
+  const aNorm = norm(artist);
 
-  for (let attempt = 0; attempt < delays.length; attempt++) {
-    if (delays[attempt] > 0) await sleep(delays[attempt]);
-    try {
-      const res = await api.get<{ results: SearchResult[] }>('/search', {
-        params: { q, fast: '1' },
-      });
-      const results = res.data?.results || [];
-      const tNorm = norm(cleanTitle);
-      const aNorm = norm(artist);
+  for (const { query: q, matchTitle } of candidates) {
+    const tNorm = norm(matchTitle);
+    for (let attempt = 0; attempt < delays.length; attempt++) {
+      if (delays[attempt] > 0) await sleep(delays[attempt]);
+      try {
+        const res = await api.get<{ results: SearchResult[] }>('/search', {
+          params: { q, fast: '1' },
+        });
+        const results = res.data?.results || [];
 
-      const best =
-        results.find((r) => norm(r.title) === tNorm && (!aNorm || norm(r.artist).includes(aNorm))) ||
-        results.find(
-          (r) =>
-            (norm(r.title).includes(tNorm) || tNorm.includes(norm(r.title))) &&
-            (!aNorm || norm(r.artist).includes(aNorm))
-        ) ||
-        results.find((r) => norm(r.title) === tNorm) ||
-        results[0];
+        const best =
+          (tNorm &&
+            results.find((r) => norm(r.title) === tNorm && (!aNorm || norm(r.artist).includes(aNorm)))) ||
+          (tNorm &&
+            results.find(
+              (r) =>
+                (norm(r.title).includes(tNorm) || tNorm.includes(norm(r.title))) &&
+                (!aNorm || norm(r.artist).includes(aNorm))
+            )) ||
+          (tNorm && results.find((r) => norm(r.title) === tNorm)) ||
+          results.find((r) => !aNorm || norm(r.artist).includes(aNorm)) ||
+          results[0];
 
-      if (!best) return null;
-      return {
-        mbid: best.mbid,
-        title: best.title,
-        artist: best.artist,
-        coverImage: best.coverImage || '',
-        releaseDate: best.releaseDate,
-        primaryType: best.primaryType || 'Album',
-      };
-    } catch {
-      // Reintenta ante rate limit (429), timeout o fallo temporal de red
-      if (attempt === delays.length - 1) return null;
+        if (best) {
+          return {
+            mbid: best.mbid,
+            title: best.title,
+            artist: best.artist,
+            coverImage: best.coverImage || '',
+            releaseDate: best.releaseDate,
+            primaryType: best.primaryType || 'Album',
+          };
+        }
+        break; // Sin resultados para esta variante, probar siguiente variante si existe
+      } catch {
+        // Reintenta ante rate limit (429), timeout o fallo temporal de red
+        if (attempt === delays.length - 1) break;
+      }
     }
   }
   return null;
@@ -286,86 +505,94 @@ async function buildPlan(
   wishlistTags?: string[]
 ): Promise<PreparedPlan> {
   const text = await file.text();
-  const { headers, records } = parseRecords(text);
+  let format: 'wavelength' | 'rym' | 'rym-html';
+  let rows: ParsedRow[];
 
-  const isRym = headers.some(
-    (h) => h.toLowerCase().includes('rym album') || h.toLowerCase() === 'first name'
-  );
-  const format: 'wavelength' | 'rym' = isRym ? 'rym' : 'wavelength';
+  if (isRymPrintHtml(file.name, text)) {
+    format = 'rym-html';
+    rows = parseRymPrintHtml(text, wishlistTags);
+  } else {
+    const { headers, records } = parseRecords(text);
 
-  const rymMaxRating = isRym
-    ? Math.max(
-        0,
-        ...records.map((r) => {
-          const s = pick(r, 'Rating').replace(',', '.');
-          if (!/^\d+(\.\d+)?$/.test(s)) return 0;
-          const v = Number(s);
-          return Number.isFinite(v) && v > 0 && v <= 10 ? v : 0;
-        })
-      )
-    : 5;
-  const rymDivide = isRym && rymMaxRating > 5 ? 2 : 1;
+    const isRym = headers.some(
+      (h) => h.toLowerCase().includes('rym album') || h.toLowerCase() === 'first name'
+    );
+    format = isRym ? 'rym' : 'wavelength';
 
-  const rows: ParsedRow[] = records.map((r, i) => {
-    if (format === 'rym') {
-      const artist =
-        [pick(r, 'First Name'), pick(r, 'Last Name')].filter(Boolean).join(' ') ||
-        [pick(r, 'First Name localized'), pick(r, 'Last Name localized')].filter(Boolean).join(' ') ||
-        pick(r, 'Artist');
-      const rating = toRating(pick(r, 'Rating'), rymDivide);
-      const review = pick(r, 'Review') || undefined;
-      const listenedAt = toDateIso(pick(r, 'Purchase Date', 'Date'));
-      const rawTags = pick(r, 'Tags', 'Tag', 'Etiquetas', 'RYM Tags', 'Labels');
+    const rymMaxRating = isRym
+      ? Math.max(
+          0,
+          ...records.map((r) => {
+            const s = pick(r, 'Rating').replace(',', '.');
+            if (!/^\d+(\.\d+)?$/.test(s)) return 0;
+            const v = Number(s);
+            return Number.isFinite(v) && v > 0 && v <= 10 ? v : 0;
+          })
+        )
+      : 5;
+    const rymDivide = isRym && rymMaxRating > 5 ? 2 : 1;
+
+    rows = records.map((r, i) => {
+      if (format === 'rym') {
+        const artist =
+          [pick(r, 'First Name'), pick(r, 'Last Name')].filter(Boolean).join(' ') ||
+          [pick(r, 'First Name localized'), pick(r, 'Last Name localized')].filter(Boolean).join(' ') ||
+          pick(r, 'Artist');
+        const rating = toRating(pick(r, 'Rating'), rymDivide);
+        const review = pick(r, 'Review') || undefined;
+        const listenedAt = toDateIso(pick(r, 'Purchase Date', 'Date'));
+        const rawTags = pick(r, 'Tags', 'Tag', 'Etiquetas', 'RYM Tags', 'Labels');
+        const parsedTags = parseTags(rawTags);
+        const ownership = pick(r, 'Ownership').toLowerCase();
+        const isWishlist =
+          ownership === 'w' ||
+          ownership === 'wishlist' ||
+          truthy(pick(r, 'want_to_listen', 'wishlist')) ||
+          matchesWishlistTag(parsedTags, wishlistTags);
+        const wantOnly = isWishlist && rating == null && !review;
+        return {
+          row: i + 2,
+          mbid: null,
+          artist,
+          title: pick(r, 'Title'),
+          releaseDate: pick(r, 'Release_Date') || undefined,
+          rating,
+          review,
+          listenedAt,
+          relisten: false,
+          liked: false,
+          tags: parsedTags,
+          wantOnly,
+          alsoWatchlist: isWishlist,
+        };
+      }
+
+      const rawMbid = pick(r, 'mbid');
+      const rating = toRating(pick(r, 'rating', 'nota'));
+      const review = pick(r, 'review', 'reseña', 'resena') || undefined;
+      const listenedAt = toDateIso(pick(r, 'listened_at', 'fecha', 'date'));
+      const rawTags = pick(r, 'tags', 'tag', 'etiquetas', 'rym tags', 'labels');
       const parsedTags = parseTags(rawTags);
-      const ownership = pick(r, 'Ownership').toLowerCase();
       const isWishlist =
-        ownership === 'w' ||
-        ownership === 'wishlist' ||
         truthy(pick(r, 'want_to_listen', 'wishlist')) ||
         matchesWishlistTag(parsedTags, wishlistTags);
-      const wantOnly = isWishlist && rating == null && !review;
       return {
         row: i + 2,
-        mbid: null,
-        artist,
-        title: pick(r, 'Title'),
-        releaseDate: pick(r, 'Release_Date') || undefined,
+        mbid: VALID_ID_RE.test(rawMbid) ? rawMbid : null,
+        artist: pick(r, 'artist', 'artista'),
+        title: pick(r, 'title', 'titulo', 'título', 'album', 'álbum'),
+        releaseDate: pick(r, 'release_date') || undefined,
         rating,
         review,
         listenedAt,
-        relisten: false,
-        liked: false,
+        relisten: truthy(pick(r, 'relisten', 'reescucha')),
+        liked: truthy(pick(r, 'liked', 'favorito')),
         tags: parsedTags,
-        wantOnly,
+        wantOnly: isWishlist && rating == null && !review && !listenedAt,
         alsoWatchlist: isWishlist,
       };
-    }
-
-    const rawMbid = pick(r, 'mbid');
-    const rating = toRating(pick(r, 'rating', 'nota'));
-    const review = pick(r, 'review', 'reseña', 'resena') || undefined;
-    const listenedAt = toDateIso(pick(r, 'listened_at', 'fecha', 'date'));
-    const rawTags = pick(r, 'tags', 'tag', 'etiquetas', 'rym tags', 'labels');
-    const parsedTags = parseTags(rawTags);
-    const isWishlist =
-      truthy(pick(r, 'want_to_listen', 'wishlist')) ||
-      matchesWishlistTag(parsedTags, wishlistTags);
-    return {
-      row: i + 2,
-      mbid: VALID_ID_RE.test(rawMbid) ? rawMbid : null,
-      artist: pick(r, 'artist', 'artista'),
-      title: pick(r, 'title', 'titulo', 'título', 'album', 'álbum'),
-      releaseDate: pick(r, 'release_date') || undefined,
-      rating,
-      review,
-      listenedAt,
-      relisten: truthy(pick(r, 'relisten', 'reescucha')),
-      liked: truthy(pick(r, 'liked', 'favorito')),
-      tags: parsedTags,
-      wantOnly: isWishlist && rating == null && !review && !listenedAt,
-      alsoWatchlist: isWishlist,
-    };
-  });
+    });
+  }
 
   // 1. Pre-cargar en paralelo (paginado en lotes de 1.000): entradas existentes, watchlist y caché de álbumes
   onProgress?.(0, rows.length, 'Comprobando caché en base de datos');

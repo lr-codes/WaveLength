@@ -161,7 +161,7 @@ export interface DiaryPayload {
 }
 
 export interface CsvImportResult {
-  format: 'wavelength' | 'rym';
+  format: 'wavelength' | 'rym' | 'rym-html';
   imported: number;
   skipped: number;
   duplicates: number;

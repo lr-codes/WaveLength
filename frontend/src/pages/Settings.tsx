@@ -4,7 +4,6 @@ import * as api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { compressAvatarFile, formatDate, isCreatorAccount } from '../utils/helpers';
 import { getVinylHoverEnabled, setVinylHoverEnabled } from '../utils/preferences';
-import { RYM_EXTRACTOR_SCRIPT } from '../utils/rymExtractorScript';
 import Button from '../components/common/Button';
 import Input from '../components/common/Input';
 import BugReportModal, { BUG_CATEGORIES } from '../components/common/BugReportModal';
@@ -490,51 +489,34 @@ export default function Settings() {
 
         <details className="unmatched mt-sm mb-md">
           <summary id="settings-rym-helper-toggle">
-            🏷️ ¿Cómo importar tus <strong>Tags (etiquetas)</strong> y <strong>Wishlist</strong> desde RYM?
+            🏷️ ¿Cómo importar desde RYM con tus <strong>Tags (etiquetas)</strong> y <strong>Wishlist</strong> de forma 100% segura?
           </summary>
           <div className="stack mt-xs small muted">
             <p>
-              El botón oficial <em>«Export your data»</em> de RYM sí incluye el <strong>Wishlist</strong> (los álbumes con{' '}
-              <code>Ownership = w</code> van automáticamente a tu lista <strong>Por escuchar</strong>), pero{' '}
-              <strong>RYM no exporta tus etiquetas personalizadas (Tags)</strong> en ese archivo.
+              El botón <em>«Export your data»</em> (CSV) de RYM incluye notas y Wishlist, pero{' '}
+              <strong>no incluye tus etiquetas (Tags)</strong>. En cambio, el botón oficial{' '}
+              <strong>«Print this page»</strong> de RYM muestra toda tu colección en una sola página con{' '}
+              <strong>artista, álbum, nota, reseña, ownership y todos tus Tags</strong>, sin scripts ni riesgo para tu
+              cuenta:
             </p>
-            <p>Para traer también todos tus Tags y tu Wishlist completo en 1 minuto:</p>
             <ol style={{ paddingLeft: '1.25rem', display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
               <li>
-                Abre en <strong>rateyourmusic.com</strong> tu pestaña <strong>tags</strong> (dentro de tu colección) con
-                tu sesión iniciada.
+                Entra a tu colección en <strong>rateyourmusic.com</strong> (en la pestaña que quieras importar: tu
+                colección completa, <strong>Catalog</strong>, <strong>Wishlist</strong>, etc.).
               </li>
               <li>
-                Pulsa <code>F12</code> → pestaña <strong>Console</strong>, pega el script de abajo y pulsa{' '}
-                <code>Enter</code>.
+                Haz clic en el botón oficial <strong>«Print this page»</strong> (abajo del listado).
               </li>
               <li>
-                El script recorrerá tus páginas con pausas seguras y descargará{' '}
-                <code>rym-tags-wishlist-tuusuario.csv</code>. Arrástralo al recuadro de abajo: Wavelength{' '}
-                <strong>añadirá tu Wishlist y fusionará las etiquetas en tus álbumes ya importados sin duplicarlos</strong>.
+                Cuando se abra la vista de impresión, pulsa <code>Ctrl + S</code> (o <code>Cmd + S</code> en Mac) y
+                guárdala como archivo <code>.html</code> (<em>Página web, solo HTML</em>).
+              </li>
+              <li>
+                Arrastra ese archivo <code>.html</code> al recuadro de abajo. Wavelength importará tus álbumes, notas,
+                reseñas, <strong>Tags</strong> y <strong>Wishlist</strong> sin duplicar los que ya tengas (si ya
+                importaste tu CSV antes, simplemente fusionará los Tags faltantes).
               </li>
             </ol>
-            <div>
-              <Button
-                type="button"
-                size="sm"
-                variant="subtle"
-                id="settings-copy-rym-script"
-                onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(RYM_EXTRACTOR_SCRIPT);
-                    setToast({
-                      type: 'ok',
-                      msg: 'Script extractor de RYM copiado. Pégalo en la consola (F12) de rateyourmusic.com.',
-                    });
-                  } catch {
-                    setToast({ type: 'err', msg: 'No se pudo copiar al portapapeles.' });
-                  }
-                }}
-              >
-                📋 Copiar script extractor de RYM
-              </Button>
-            </div>
           </div>
         </details>
 
@@ -631,7 +613,7 @@ export default function Settings() {
             ref={fileRef}
             id="settings-file-input"
             type="file"
-            accept=".csv,text/csv"
+            accept=".csv,text/csv,.html,.htm,text/html"
             hidden
             onChange={(e) => pick(e.target.files?.[0])}
           />
@@ -657,7 +639,7 @@ export default function Settings() {
             <>📄 {file.name}</>
           ) : (
             <>
-              Arrastra aquí tu archivo CSV o <u>haz clic para elegirlo</u>
+              Arrastra aquí tu archivo CSV o HTML de RYM, o <u>haz clic para elegirlo</u>
             </>
           )}
         </div>
@@ -665,7 +647,14 @@ export default function Settings() {
         {preview && (
           <div className="import-preview">
             <div className="import-preview__summary">
-              <span className="chip">Formato: {preview.format === 'rym' ? 'Rate Your Music' : 'Wavelength'}</span>
+              <span className="chip">
+                Formato:{' '}
+                {preview.format === 'rym-html'
+                  ? 'Rate Your Music (Print HTML)'
+                  : preview.format === 'rym'
+                    ? 'Rate Your Music (CSV)'
+                    : 'Wavelength'}
+              </span>
               <span className="chip chip--ok">{preview.imported} al diario</span>
               {(preview.watchlistAdded ?? 0) > 0 && (
                 <span className="chip chip--ok">{preview.watchlistAdded} a Por escuchar</span>
