@@ -1,26 +1,103 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
+    <!-- Fondo oscuro Wavelength -->
     <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#0b1118"/>
-      <stop offset="50%" stop-color="#121b27"/>
-      <stop offset="100%" stop-color="#182535"/>
+      <stop offset="0%" stop-color="#0a0f17"/>
+      <stop offset="55%" stop-color="#101826"/>
+      <stop offset="100%" stop-color="#162234"/>
     </linearGradient>
-    <linearGradient id="wave" x1="0%" y1="0%" x2="100%" y2="100%">
+
+    <!-- Superficie del vinilo negro brillante -->
+    <radialGradient id="vinylBase" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#1c222d"/>
+      <stop offset="46%" stop-color="#0d1117"/>
+      <stop offset="86%" stop-color="#080b10"/>
+      <stop offset="96%" stop-color="#1b2432"/>
+      <stop offset="100%" stop-color="#070a0f"/>
+    </radialGradient>
+
+    <!-- Brillo diagonal característico de un disco de vinilo -->
+    <linearGradient id="vinylSheen1" x1="15%" y1="10%" x2="85%" y2="90%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="38%" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="48%" stop-color="#38bdf8" stop-opacity="0.16"/>
+      <stop offset="51%" stop-color="#ffffff" stop-opacity="0.22"/>
+      <stop offset="55%" stop-color="#38bdf8" stop-opacity="0.10"/>
+      <stop offset="65%" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+
+    <linearGradient id="vinylSheen2" x1="85%" y1="12%" x2="15%" y2="88%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="43%" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#f59e0b" stop-opacity="0.13"/>
+      <stop offset="57%" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Etiqueta central del vinilo (degradado Wavelength azul/cian/ámbar) -->
+    <linearGradient id="labelGrad" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="#38bdf8"/>
-      <stop offset="50%" stop-color="#2563eb"/>
+      <stop offset="48%" stop-color="#2563eb"/>
       <stop offset="100%" stop-color="#f59e0b"/>
     </linearGradient>
-    <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
-      <feGaussianBlur stdDeviation="12" result="blur"/>
-      <feComposite in="SourceGraphic" in2="blur" operator="over"/>
+
+    <!-- Sombra suave del vinilo -->
+    <filter id="discShadow" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#000000" flood-opacity="0.65"/>
+    </filter>
+
+    <!-- Sombra sutil para la W -->
+    <filter id="wShadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="4" stdDeviation="5" flood-color="#060a12" flood-opacity="0.5"/>
     </filter>
   </defs>
-  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
-  <circle cx="256" cy="256" r="190" fill="none" stroke="rgba(56, 189, 248, 0.15)" stroke-width="4"/>
-  <circle cx="256" cy="256" r="140" fill="none" stroke="rgba(56, 189, 248, 0.2)" stroke-width="3"/>
-  <circle cx="256" cy="256" r="90" fill="none" stroke="rgba(56, 189, 248, 0.25)" stroke-width="3"/>
-  <path d="M76 256 c 40 -100, 50 -100, 90 0 s 50 160, 90 0 s 50 -200, 90 0 s 50 120, 90 0" 
-        fill="none" stroke="url(#wave)" stroke-width="26" stroke-linecap="round" stroke-linejoin="round" filter="url(#glow)"/>
-  <circle cx="256" cy="256" r="28" fill="#f59e0b"/>
-  <circle cx="256" cy="256" r="10" fill="#0b1118"/>
+
+  <!-- Fondo cuadrado completo (maskable-friendly para Android e iOS) -->
+  <rect width="512" height="512" fill="url(#bg)"/>
+
+  <!-- Disco de vinilo -->
+  <g filter="url(#discShadow)">
+    <circle cx="256" cy="256" r="214" fill="url(#vinylBase)" stroke="rgba(148, 163, 184, 0.24)" stroke-width="2.5"/>
+  </g>
+
+  <!-- Brillos realistas sobre el vinilo -->
+  <circle cx="256" cy="256" r="212" fill="url(#vinylSheen1)"/>
+  <circle cx="256" cy="256" r="212" fill="url(#vinylSheen2)"/>
+
+  <!-- Surcos concéntricos del vinilo -->
+  <g fill="none" stroke-linecap="round">
+    <circle cx="256" cy="256" r="198" stroke="rgba(255,255,255,0.085)" stroke-width="1.6"/>
+    <circle cx="256" cy="256" r="188" stroke="rgba(255,255,255,0.055)" stroke-width="1.2"/>
+    <circle cx="256" cy="256" r="178" stroke="rgba(56,189,248,0.09)" stroke-width="1.5"/>
+    <circle cx="256" cy="256" r="168" stroke="rgba(255,255,255,0.06)" stroke-width="1.2"/>
+    <circle cx="256" cy="256" r="158" stroke="rgba(255,255,255,0.08)" stroke-width="1.4"/>
+    <circle cx="256" cy="256" r="147" stroke="rgba(255,255,255,0.05)" stroke-width="1.2"/>
+    <circle cx="256" cy="256" r="136" stroke="rgba(245,158,11,0.085)" stroke-width="1.5"/>
+    <circle cx="256" cy="256" r="125" stroke="rgba(255,255,255,0.065)" stroke-width="1.2"/>
+    <circle cx="256" cy="256" r="114" stroke="rgba(255,255,255,0.09)" stroke-width="1.4"/>
+    <!-- Separador brillante entre surcos y etiqueta -->
+    <circle cx="256" cy="256" r="102" stroke="rgba(255,255,255,0.14)" stroke-width="2"/>
+  </g>
+
+  <!-- Etiqueta central del vinilo -->
+  <circle cx="256" cy="256" r="95" fill="url(#labelGrad)"/>
+  <!-- Aro interior sutil en la etiqueta -->
+  <circle cx="256" cy="256" r="85" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="2"/>
+  <!-- Fondo oscuro central para máximo contraste de la W -->
+  <circle cx="256" cy="256" r="74" fill="#0b111b" fill-opacity="0.72"/>
+
+  <!-- Letra W estilizada en el centro del vinilo -->
+  <path
+    d="M198 220 L220 294 L256 232 L292 294 L314 220"
+    fill="none"
+    stroke="#ffffff"
+    stroke-width="18"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    filter="url(#wShadow)"
+  />
+
+  <!-- Pequeño orificio central del vinilo -->
+  <circle cx="256" cy="256" r="6" fill="#0a0f17" stroke="rgba(255,255,255,0.4)" stroke-width="1.5"/>
 </svg>

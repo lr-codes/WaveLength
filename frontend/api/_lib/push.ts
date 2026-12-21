@@ -1,5 +1,7 @@
-import webpush from 'web-push';
+import * as webpushMod from 'web-push';
 import { db } from './supabase.js';
+
+const webpush = ((webpushMod as any).default || webpushMod) as typeof webpushMod;
 
 export interface PushPayload {
   title: string;

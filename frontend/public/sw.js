@@ -1,5 +1,5 @@
 // Wavelength Service Worker for PWA compliance, offline support & Web Push notifications
-const CACHE_NAME = 'wavelength-v2';
+const CACHE_NAME = 'wavelength-v3';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',

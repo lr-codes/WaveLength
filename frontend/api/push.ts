@@ -1,68 +1,15 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { HttpError, qs, route } from './_lib/http.js';
+import { HttpError, route } from './_lib/http.js';
 import { getVapidPublicKey, isPushConfigured, sendPushToUser } from './_lib/push.js';
 import { db, requireUser } from './_lib/supabase.js';
-import { checkSpotifySuggestionsForUser } from './spotify.js';
 
 export default route(async (req: VercelRequest, res: VercelResponse) => {
   const method = req.method || 'GET';
-  const queryAction = qs(req.query.action).trim();
 
-  // 1. Cron job en segundo plano para revisar Spotify (>= 65%) en usuarios con push activo
-  // Protegido con CRON_SECRET (cabecera Authorization: Bearer <CRON_SECRET> o ?secret=<CRON_SECRET>)
-  if (queryAction === 'cron') {
-    const expected = (process.env.CRON_SECRET || '').trim();
-    if (expected) {
-      const authHeader = qs(req.headers.authorization);
-      const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-      const qSecret = qs(req.query.secret).trim();
-      if (bearer !== expected && qSecret !== expected) {
-        throw new HttpError(401, 'No autorizado');
-      }
-    }
-
-    if (!isPushConfigured()) {
-      return res.status(200).json({ ok: true, checked: 0, reason: 'VAPID not configured' });
-    }
-
-    const supabase = db();
-    const [{ data: pushRows }, { data: spRows }] = await Promise.all([
-      supabase.from('push_subscriptions').select('user_id'),
-      supabase.from('spotify_accounts').select('user_id'),
-    ]);
-
-    const pushUserIds = new Set((pushRows || []).map((r: any) => String(r.user_id)));
-    const targetUsers = (spRows || [])
-      .map((r: any) => String(r.user_id))
-      .filter((id) => pushUserIds.has(id));
-
-    let checked = 0;
-    let notified = 0;
-
-    // Procesar en pequeños lotes de 4 para no saturar Spotify
-    for (let i = 0; i < targetUsers.length; i += 4) {
-      const slice = targetUsers.slice(i, i + 4);
-      const results = await Promise.all(
-        slice.map(async (uid) => {
-          try {
-            const created = await checkSpotifySuggestionsForUser(uid);
-            return created;
-          } catch {
-            return 0;
-          }
-        })
-      );
-      checked += slice.length;
-      notified += results.reduce((a, b) => a + b, 0);
-    }
-
-    return res.status(200).json({ ok: true, checked, notified });
-  }
-
-  // 2. Estado de configuración VAPID (GET /api/push)
+  // 1. Estado de configuración VAPID (GET /api/push)
   if (method === 'GET') {
     const configured = isPushConfigured();
-    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.setHeader('Cache-Control', 'no-store');
     return res.status(200).json({
       configured,
       publicKey: configured ? getVapidPublicKey() : null,

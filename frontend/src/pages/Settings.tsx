@@ -46,6 +46,7 @@ export default function Settings() {
   const [pushStatus, setPushStatus] = useState<{ configured: boolean; publicKey: string | null } | null>(null);
   const [pushSubscribed, setPushSubscribed] = useState(false);
   const [pushBusy, setPushBusy] = useState<'' | 'toggle' | 'test'>('');
+  const [pushFeedback, setPushFeedback] = useState<{ type: 'ok' | 'err'; msg: string } | null>(null);
   const [bugModalOpen, setBugModalOpen] = useState(false);
 
   const pushSupported = isPushSupported();
@@ -203,6 +204,7 @@ export default function Settings() {
   const togglePush = async () => {
     if (pushBusy) return;
     setPushBusy('toggle');
+    setPushFeedback(null);
     try {
       if (pushSubscribed) {
         const endpoint = await unsubscribeBrowserPush();
@@ -210,18 +212,29 @@ export default function Settings() {
           await api.removePushSubscription(endpoint).catch(() => undefined);
         }
         setPushSubscribed(false);
-        setToast({ type: 'ok', msg: 'Notificaciones push desactivadas en este dispositivo.' });
+        const msg = 'Notificaciones push desactivadas en este dispositivo.';
+        setPushFeedback({ type: 'ok', msg });
+        setToast({ type: 'ok', msg });
       } else {
-        if (!pushStatus?.configured || !pushStatus.publicKey) {
+        let status = pushStatus;
+        if (!status) {
+          status = await api.getPushStatus();
+          setPushStatus(status);
+        }
+        if (!status?.configured || !status.publicKey) {
           throw new Error('Faltan VAPID_PUBLIC_KEY y VAPID_PRIVATE_KEY en Vercel.');
         }
-        const sub = await subscribeBrowserPush(pushStatus.publicKey);
+        const sub = await subscribeBrowserPush(status.publicKey);
         await api.savePushSubscription(sub.toJSON());
         setPushSubscribed(true);
-        setToast({ type: 'ok', msg: '🔔 Notificaciones push activadas en este dispositivo.' });
+        const msg = '🔔 Notificaciones push activadas en este dispositivo.';
+        setPushFeedback({ type: 'ok', msg });
+        setToast({ type: 'ok', msg });
       }
     } catch (err) {
-      setToast({ type: 'err', msg: api.errorMessage(err, 'No se pudieron configurar las notificaciones push.') });
+      const msg = api.errorMessage(err, 'No se pudieron configurar las notificaciones push.');
+      setPushFeedback({ type: 'err', msg });
+      setToast({ type: 'err', msg });
     } finally {
       setPushBusy('');
     }
@@ -230,17 +243,19 @@ export default function Settings() {
   const handleTestPush = async () => {
     if (pushBusy) return;
     setPushBusy('test');
+    setPushFeedback(null);
     try {
       const res = await api.sendTestPush();
-      setToast({
-        type: 'ok',
-        msg:
-          res.sent > 0
-            ? 'Notificación de prueba enviada. Debería aparecer en unos segundos.'
-            : 'No se encontró ninguna suscripción activa para tu cuenta.',
-      });
+      const msg =
+        res.sent > 0
+          ? 'Notificación de prueba enviada. Debería aparecer en unos segundos.'
+          : 'No se encontró ninguna suscripción activa para tu cuenta.';
+      setPushFeedback({ type: res.sent > 0 ? 'ok' : 'err', msg });
+      setToast({ type: res.sent > 0 ? 'ok' : 'err', msg });
     } catch (err) {
-      setToast({ type: 'err', msg: api.errorMessage(err, 'No se pudo enviar la notificación de prueba.') });
+      const msg = api.errorMessage(err, 'No se pudo enviar la notificación de prueba.');
+      setPushFeedback({ type: 'err', msg });
+      setToast({ type: 'err', msg });
     } finally {
       setPushBusy('');
     }
@@ -600,6 +615,12 @@ export default function Settings() {
                 Enviar prueba
               </Button>
             )}
+          </div>
+        )}
+
+        {pushFeedback && (
+          <div className={`toast toast--${pushFeedback.type} toast--inline mt-sm`} role="status">
+            {pushFeedback.msg}
           </div>
         )}
 

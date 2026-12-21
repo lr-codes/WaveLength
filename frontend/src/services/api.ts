@@ -49,8 +49,19 @@ export const TOKEN_KEY = 'wavelength_token';
 export const getToken = () => localStorage.getItem(TOKEN_KEY);
 
 const http = axios.create({ baseURL: API_URL });
-http.interceptors.request.use((config) => {
-  const token = getToken();
+http.interceptors.request.use(async (config) => {
+  let token = getToken();
+  if (isSupabaseConfigured()) {
+    try {
+      const { data } = await supabase.auth.getSession();
+      if (data?.session?.access_token) {
+        token = data.session.access_token;
+        localStorage.setItem(TOKEN_KEY, token);
+      }
+    } catch {
+      // mantener token en caché si falla
+    }
+  }
   if (token) config.headers.Authorization = `Bearer ${token}`;
   return config;
 });
