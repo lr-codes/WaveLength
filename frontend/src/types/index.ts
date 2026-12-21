@@ -320,6 +320,29 @@ export interface FriendRecommendation {
   createdAt: string;
 }
 
+export interface ReviewReply {
+  id: string;
+  entryId: string;
+  user: PublicUserRef;
+  body: string;
+  createdAt: string;
+}
+
+export type SocialNotificationType = 'review_reply' | 'review_like' | 'follow' | 'unfollow';
+
+export interface SocialNotification {
+  id: string;
+  type: SocialNotificationType;
+  actor: PublicUserRef;
+  entryId?: string;
+  albumMbid?: string;
+  albumTitle?: string;
+  albumCover?: string;
+  excerpt?: string;
+  read: boolean;
+  createdAt: string;
+}
+
 export type BugReportCategory = 'visual' | 'crash' | 'spotify' | 'profile' | 'other';
 export type BugReportStatus = 'open' | 'in_progress' | 'resolved';
 

@@ -8940,3 +8940,101 @@ html.no-vinyl-peek .album-hero__sleeve {
   color: var(--text-muted);
   line-height: 1.35;
 }
+
+/* =====================================================================
+ * Respuestas a reseñas y notificaciones sociales
+ * ===================================================================== */
+
+.entry__replies {
+  margin-top: 0.7rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.entry__replies-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.entry__reply-item {
+  padding: 0.5rem 0.65rem;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border-subtle);
+}
+
+.entry__reply-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.2rem;
+}
+
+.entry__reply-user {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text-white);
+  text-decoration: none;
+}
+
+.entry__reply-user:hover {
+  text-decoration: underline;
+}
+
+.entry__reply-del {
+  margin-left: auto;
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 1rem;
+  line-height: 1;
+  padding: 0 0.2rem;
+}
+
+.entry__reply-del:hover {
+  color: #f87171;
+}
+
+.entry__reply-body {
+  margin: 0;
+  font-size: 0.84rem;
+  color: var(--text-main);
+  line-height: 1.4;
+  white-space: pre-wrap;
+}
+
+.entry__reply-form {
+  display: flex;
+  gap: 0.45rem;
+  align-items: center;
+}
+
+.entry__reply-form .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.notif-item__dot--social {
+  background: #38bdf8 !important;
+  box-shadow: 0 0 8px rgba(56, 189, 248, 0.7);
+}
+
+.notif-item__cover--avatar {
+  border-radius: 50% !important;
+}
+
+.notif-item__cover--letter {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50% !important;
+  background: rgba(56, 189, 248, 0.16);
+  color: var(--text-white);
+  font-weight: 700;
+  font-size: 1.1rem;
+}

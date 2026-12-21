@@ -177,5 +177,72 @@ export default route(async (req: VercelRequest, res: VercelResponse) => {
     return res.status(200).json({ ok: true, ...result });
   }
 
+  // 7. Notificaciones sociales: respuesta a review, like a review, nuevo seguidor, dejar de seguir
+  if (action === 'social-event') {
+    const type = String(req.body?.type || '').trim();
+    const recipientId = String(req.body?.recipientId || '').trim();
+    const albumMbid = String(req.body?.albumMbid || '').trim();
+    const albumTitle = String(req.body?.albumTitle || '').trim();
+    const coverImage = String(req.body?.coverImage || '').trim();
+    const excerpt = String(req.body?.excerpt || '').trim().slice(0, 140);
+
+    if (
+      !recipientId ||
+      recipientId === userId ||
+      !['review_reply', 'review_like', 'follow', 'unfollow'].includes(type)
+    ) {
+      return res.status(200).json({ ok: true, sent: 0 });
+    }
+
+    const { data: actorProfile } = await supabase
+      .from('profiles')
+      .select('username')
+      .eq('id', userId)
+      .maybeSingle();
+
+    const actorHandle = actorProfile?.username ? `@${actorProfile.username}` : 'Alguien';
+    const actorUrl = actorProfile?.username ? `/u/${encodeURIComponent(actorProfile.username)}` : '/';
+    const albumUrl = albumMbid ? `/album/${encodeURIComponent(albumMbid)}` : '/';
+
+    let title = 'Wavelength';
+    let body = '';
+    let url = '/';
+    let tag = `social-${type}-${userId}`;
+
+    if (type === 'review_reply') {
+      title = `💬 ${actorHandle} respondió a tu reseña`;
+      body = albumTitle
+        ? `${albumTitle}${excerpt ? `: «${excerpt}»` : ''}`
+        : excerpt || 'Toca para ver la respuesta.';
+      url = albumUrl;
+      tag = `reply-${userId}-${albumMbid || Date.now()}`;
+    } else if (type === 'review_like') {
+      title = `♥ A ${actorHandle} le gustó tu reseña`;
+      body = albumTitle ? `En «${albumTitle}»` : 'Le pareció útil tu reseña.';
+      url = albumUrl;
+      tag = `rlike-${userId}-${albumMbid || 'x'}`;
+    } else if (type === 'follow') {
+      title = `👤 ${actorHandle} te empezó a seguir`;
+      body = 'Toca para ver su perfil y qué está escuchando.';
+      url = actorUrl;
+      tag = `follow-${userId}`;
+    } else if (type === 'unfollow') {
+      title = `👋 ${actorHandle} dejó de seguirte`;
+      body = 'Toca para ver su perfil.';
+      url = actorUrl;
+      tag = `unfollow-${userId}`;
+    }
+
+    const result = await sendPushToUser(recipientId, {
+      title,
+      body,
+      image: coverImage || undefined,
+      url,
+      tag,
+    });
+
+    return res.status(200).json({ ok: true, ...result });
+  }
+
   throw new HttpError(400, 'Acción push no reconocida');
 });

@@ -5,7 +5,7 @@ import * as api from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { useLogModal } from '../../context/LogModalContext';
 import { useSpotifySuggestions } from '../../context/SpotifySuggestionsContext';
-import type { FriendRecommendation, Suggestion } from '../../types';
+import type { FriendRecommendation, SocialNotification, Suggestion } from '../../types';
 import { FALLBACK_COVER, formatDate } from '../../utils/helpers';
 
 const MAX_VISIBLE = 4;
@@ -376,12 +376,132 @@ function FriendRecNotificationItem({
   );
 }
 
-/** Campana y centro de notificaciones (recomendaciones de amigos + sugerencias de Spotify). */
+interface SocialNotifItemProps {
+  notif: SocialNotification;
+  onOpen: () => void;
+  onDismiss: () => void;
+}
+
+function SocialNotificationItem({ notif, onOpen, onDismiss }: SocialNotifItemProps) {
+  const [removing, setRemoving] = useState(false);
+  const timerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    };
+  }, []);
+
+  const triggerRemove = () => {
+    if (removing) return;
+    setRemoving(true);
+    timerRef.current = window.setTimeout(() => {
+      onDismiss();
+    }, REMOVE_ANIMATION_MS);
+  };
+
+  const relTime = formatRelativeTime(notif.createdAt);
+  const metaText =
+    notif.type === 'review_reply'
+      ? `💬 @${notif.actor.username} respondió a tu reseña`
+      : notif.type === 'review_like'
+        ? `♥ A @${notif.actor.username} le gustó tu reseña`
+        : notif.type === 'follow'
+          ? `👤 @${notif.actor.username} te empezó a seguir`
+          : `👋 @${notif.actor.username} dejó de seguirte`;
+
+  const actionLabel =
+    notif.type === 'review_reply' || notif.type === 'review_like' ? '→ Ver álbum' : '→ Ver perfil';
+
+  return (
+    <div
+      className={`notif-item ${removing ? 'notif-item--removing' : ''}`}
+      role="listitem"
+    >
+      <div className="notif-item__card">
+        {notif.albumCover ? (
+          <img
+            src={notif.albumCover}
+            alt={notif.albumTitle || ''}
+            className="notif-item__cover"
+            onClick={onOpen}
+            style={{ cursor: 'pointer' }}
+            onError={(e) => {
+              e.currentTarget.src = FALLBACK_COVER;
+            }}
+          />
+        ) : notif.actor.profilePicture ? (
+          <img
+            src={notif.actor.profilePicture}
+            alt={notif.actor.username}
+            className="notif-item__cover notif-item__cover--avatar"
+            onClick={onOpen}
+            style={{ cursor: 'pointer' }}
+          />
+        ) : (
+          <div
+            className="notif-item__cover notif-item__cover--letter"
+            onClick={onOpen}
+            style={{ cursor: 'pointer' }}
+          >
+            {notif.actor.username[0]?.toUpperCase()}
+          </div>
+        )}
+
+        <div className="notif-item__body">
+          <div className="notif-item__top">
+            <span className="notif-item__meta">
+              <span className="notif-item__dot notif-item__dot--social" aria-hidden="true" />
+              {metaText}
+              {relTime ? ` · ${relTime}` : ''}
+            </span>
+
+            <button
+              type="button"
+              className="notif-item__trash"
+              aria-label="Descartar notificación"
+              title="Descartar"
+              onClick={triggerRemove}
+            >
+              <TrashIcon size={15} />
+            </button>
+          </div>
+
+          {notif.albumTitle && (
+            <p
+              className="notif-item__title"
+              title={notif.albumTitle}
+              onClick={onOpen}
+              style={{ cursor: 'pointer' }}
+            >
+              {notif.albumTitle}
+            </p>
+          )}
+          {notif.excerpt && <p className="notif-item__quote">«{notif.excerpt}»</p>}
+
+          <div className="notif-item__actions">
+            <button
+              type="button"
+              className="btn btn--subtle btn--sm notif-item__btn"
+              disabled={removing}
+              onClick={onOpen}
+            >
+              {actionLabel}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Campana y centro de notificaciones (actividad social + recomendaciones de amigos + Spotify). */
 export default function SuggestionsBell() {
   const { user, refreshUser } = useAuth();
   const { notifyChange, showToast } = useLogModal();
   const navigate = useNavigate();
   const { suggestions, busyId, refresh, addToWatchlist, rateNow, dismiss } = useSpotifySuggestions();
+  const [socialNotifs, setSocialNotifs] = useState<SocialNotification[]>([]);
   const [friendRecs, setFriendRecs] = useState<FriendRecommendation[]>([]);
   const [friendBusyId, setFriendBusyId] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
@@ -391,42 +511,46 @@ export default function SuggestionsBell() {
   const isMobile = useIsMobile(768);
   const connected = !!user?.spotify?.connected;
 
-  const loadFriendRecs = useCallback(async () => {
+  const loadSocialAndRecs = useCallback(async () => {
     if (!user) {
+      setSocialNotifs([]);
       setFriendRecs([]);
       return;
     }
-    try {
-      const list = await api.getReceivedFriendRecommendations();
-      setFriendRecs(list);
-    } catch {
-      // Silencioso si la tabla aún no existe
-    }
+    const [notifs, recs] = await Promise.all([
+      api.getSocialNotifications().catch(() => [] as SocialNotification[]),
+      api.getReceivedFriendRecommendations().catch(() => [] as FriendRecommendation[]),
+    ]);
+    setSocialNotifs(notifs);
+    setFriendRecs(recs);
   }, [user]);
 
   useEffect(() => {
     if (!user) {
+      setSocialNotifs([]);
       setFriendRecs([]);
       return;
     }
-    loadFriendRecs();
-    const timer = window.setInterval(loadFriendRecs, 90_000);
+    loadSocialAndRecs();
+    const timer = window.setInterval(loadSocialAndRecs, 90_000);
     const onVisible = () => {
-      if (document.visibilityState === 'visible') loadFriendRecs();
+      if (document.visibilityState === 'visible') loadSocialAndRecs();
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [user, loadFriendRecs]);
+  }, [user, loadSocialAndRecs]);
 
   const activeSpotify = connected ? suggestions : [];
-  const totalCount = friendRecs.length + activeSpotify.length;
-  const visibleFriendRecs = friendRecs.slice(0, MAX_VISIBLE);
-  const spotifySlots = Math.max(0, MAX_VISIBLE - visibleFriendRecs.length);
+  const totalCount = socialNotifs.length + friendRecs.length + activeSpotify.length;
+  const visibleSocialNotifs = socialNotifs.slice(0, MAX_VISIBLE);
+  const friendSlots = Math.max(0, MAX_VISIBLE - visibleSocialNotifs.length);
+  const visibleFriendRecs = friendRecs.slice(0, friendSlots);
+  const spotifySlots = Math.max(0, MAX_VISIBLE - visibleSocialNotifs.length - visibleFriendRecs.length);
   const visibleSuggestions = activeSpotify.slice(0, spotifySlots);
-  const visibleCount = visibleFriendRecs.length + visibleSuggestions.length;
+  const visibleCount = visibleSocialNotifs.length + visibleFriendRecs.length + visibleSuggestions.length;
   const remainingCount = Math.max(0, totalCount - visibleCount);
 
   useEffect(() => {
@@ -468,11 +592,26 @@ export default function SuggestionsBell() {
     setRefreshing(true);
     try {
       await Promise.all([
-        loadFriendRecs(),
+        loadSocialAndRecs(),
         connected ? refresh() : Promise.resolve(),
       ]);
     } finally {
       setRefreshing(false);
+    }
+  };
+
+  const handleDismissSocial = async (id: string) => {
+    setSocialNotifs((prev) => prev.filter((x) => x.id !== id));
+    await api.dismissSocialNotification(id).catch(() => undefined);
+  };
+
+  const handleOpenSocial = (notif: SocialNotification) => {
+    setOpen(false);
+    void handleDismissSocial(notif.id);
+    if ((notif.type === 'review_reply' || notif.type === 'review_like') && notif.albumMbid) {
+      navigate(`/album/${notif.albumMbid}`);
+    } else {
+      navigate(`/u/${notif.actor.username}`);
     }
   };
 
@@ -575,6 +714,14 @@ export default function SuggestionsBell() {
           </p>
 
           <div className="notif-list" role="list">
+            {visibleSocialNotifs.map((n) => (
+              <SocialNotificationItem
+                key={n.id}
+                notif={n}
+                onOpen={() => handleOpenSocial(n)}
+                onDismiss={() => handleDismissSocial(n.id)}
+              />
+            ))}
             {visibleFriendRecs.map((rec) => (
               <FriendRecNotificationItem
                 key={rec.id}

@@ -29,6 +29,18 @@ const norm = (s: string) =>
     .replace(/\(.*?\)|\[.*?\]/g, '')
     .replace(/[^a-z0-9]/g, '');
 
+/** Clave Unicode sin colisiones para deduplicar búsquedas (conserva escritura no latina y apodos entre `[...]`). */
+const normKeyPart = (s: string) =>
+  s
+    .toLowerCase()
+    .normalize('NFKC')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^\p{L}\p{N}]/gu, '');
+
+const makeLookupKey = (artist: string, title: string) =>
+  `${normKeyPart(artist)}|${normKeyPart(title)}`;
+
 const truthy = (v: unknown) => /^(true|1|yes|y|si|sí)$/i.test(String(v ?? '').trim());
 
 export const DEFAULT_WISHLIST_TAGS = [
@@ -263,6 +275,8 @@ function cleanWs(raw: string): string {
 function extractRymArtist(td: Element | null): string {
   if (!td) return '';
   const clone = td.cloneNode(true) as Element;
+  // Eliminar popups ocultos de RYM (`<div class="credited_list">`) que duplican los créditos de colaboraciones/orquestas
+  clone.querySelectorAll('.credited_list').forEach((el) => el.remove());
   const artistLinks = Array.from(clone.querySelectorAll('a.artist'));
   for (const a of artistLinks) {
     const sub = a.querySelector('.subtext');
@@ -451,6 +465,10 @@ function buildSearchQueries(artist: string, title: string): { query: string; mat
       // Título en escritura no latina con romanización/traducción (p. ej. `狂言 [Kyougen]`)
       queries.push({ query: `${artist} ${mainPart}`.trim(), matchTitle: mainPart });
       queries.push({ query: `${artist} ${altPart}`.trim(), matchTitle: altPart });
+    } else if (norm(mainPart) === norm(artist) && altPart) {
+      // Álbumes homónimos con apodo entre corchetes (ej. `Led Zeppelin [IV]`, `Kyuss [Welcome to Sky Valley]`, `Autechre [LP5]`)
+      queries.push({ query: `${artist} ${altPart}`.trim(), matchTitle: altPart });
+      queries.push({ query: `${artist} ${mainPart}`.trim(), matchTitle: mainPart });
     } else {
       queries.push({ query: `${artist} ${mainPart}`.trim(), matchTitle: mainPart });
     }
@@ -734,7 +752,7 @@ async function buildPlan(
       primaryType: a.primary_type || 'Album',
     };
     knownByMbid.set(a.mbid, meta);
-    knownByKey.set(`${norm(a.artist)}|${norm(a.title)}`, meta);
+    knownByKey.set(makeLookupKey(a.artist, a.title), meta);
   }
 
   // 2. Identificar las claves únicas que realmente necesitan consulta externa
@@ -754,7 +772,7 @@ async function buildPlan(
       }
       continue;
     }
-    const key = `${norm(item.artist)}|${norm(item.title)}`;
+    const key = makeLookupKey(item.artist, item.title);
     if (!knownByKey.has(key) && !uniqueToLookup.has(key)) {
       uniqueToLookup.set(key, { artist: item.artist, title: item.title });
     }
@@ -804,7 +822,7 @@ async function buildPlan(
     if (item.mbid) {
       meta = knownByMbid.get(item.mbid) || null;
     } else {
-      const key = `${norm(item.artist)}|${norm(item.title)}`;
+      const key = makeLookupKey(item.artist, item.title);
       meta = knownByKey.get(key) || lookupResults.get(key) || null;
     }
 

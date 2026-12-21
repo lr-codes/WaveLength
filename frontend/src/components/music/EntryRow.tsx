@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import StarRating from '../common/StarRating';
 import * as api from '../../services/api';
@@ -7,7 +7,7 @@ import { useAlbumTransition } from '../../context/AlbumTransitionContext';
 import { useLongPressOverlays } from '../../context/LongPressContext';
 import { useLongPress } from '../../hooks/useLongPress';
 import { entryUsername, FALLBACK_COVER, formatDate, normalizeTag } from '../../utils/helpers';
-import type { LogEntry } from '../../types';
+import type { LogEntry, ReviewReply } from '../../types';
 
 interface Props {
   entry: LogEntry;
@@ -74,6 +74,59 @@ export default function EntryRow({
   const [likesCount, setLikesCount] = useState(entry.likesCount || 0);
   const [likeBusy, setLikeBusy] = useState(false);
   const [likePop, setLikePop] = useState(false);
+
+  const [repliesOpen, setRepliesOpen] = useState(false);
+  const [replies, setReplies] = useState<ReviewReply[] | null>(null);
+  const [repliesLoading, setRepliesLoading] = useState(false);
+  const [replyDraft, setReplyDraft] = useState('');
+  const [replyBusy, setReplyBusy] = useState(false);
+  const [replyError, setReplyError] = useState('');
+
+  const handleToggleReplies = async () => {
+    const next = !repliesOpen;
+    setRepliesOpen(next);
+    if (next && replies === null) {
+      setRepliesLoading(true);
+      try {
+        const list = await api.getReviewReplies(entry._id);
+        setReplies(list);
+      } catch {
+        setReplies([]);
+      } finally {
+        setRepliesLoading(false);
+      }
+    }
+  };
+
+  const handleSubmitReply = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!user) {
+      navigate('/login');
+      return;
+    }
+    const text = replyDraft.trim();
+    if (!text || replyBusy) return;
+    setReplyBusy(true);
+    setReplyError('');
+    try {
+      const created = await api.createReviewReply(entry._id, text);
+      setReplies((prev) => [...(prev || []), created]);
+      setReplyDraft('');
+    } catch (err) {
+      setReplyError(api.errorMessage(err, 'No se pudo enviar la respuesta.'));
+    } finally {
+      setReplyBusy(false);
+    }
+  };
+
+  const handleDeleteReply = async (replyId: string) => {
+    try {
+      await api.deleteReviewReply(replyId);
+      setReplies((prev) => (prev ? prev.filter((r) => r.id !== replyId) : prev));
+    } catch {
+      // ignore
+    }
+  };
 
   const reviewText = entry.review || '';
   const isLong = reviewText.length > LONG_REVIEW_LIMIT;
@@ -275,6 +328,76 @@ export default function EntryRow({
               <span>{likedByMe ? '♥' : '♡'}</span>
               <span>{likesCount > 0 ? likesCount : 'Útil'}</span>
             </button>
+            <button
+              type="button"
+              className={`review-like-btn ${repliesOpen ? 'review-like-btn--on' : ''}`}
+              onClick={handleToggleReplies}
+              aria-expanded={repliesOpen}
+              title="Ver o escribir respuestas a esta reseña"
+            >
+              <span>💬</span>
+              <span>{replies && replies.length > 0 ? replies.length : 'Responder'}</span>
+            </button>
+          </div>
+        )}
+
+        {repliesOpen && (
+          <div className="entry__replies" onClick={(e) => e.stopPropagation()}>
+            {repliesLoading ? (
+              <p className="muted small">Cargando respuestas…</p>
+            ) : replies && replies.length > 0 ? (
+              <div className="entry__replies-list">
+                {replies.map((r) => {
+                  const isMine = Boolean(user && r.user._id === user._id);
+                  return (
+                    <div key={r.id} className="entry__reply-item">
+                      <div className="entry__reply-head">
+                        <Link to={`/u/${r.user.username}`} className="entry__reply-user">
+                          @{r.user.username}
+                        </Link>
+                        <time className="muted small">{formatDate(r.createdAt)}</time>
+                        {isMine && (
+                          <button
+                            type="button"
+                            className="entry__reply-del"
+                            onClick={() => handleDeleteReply(r.id)}
+                            title="Eliminar respuesta"
+                            aria-label="Eliminar respuesta"
+                          >
+                            ×
+                          </button>
+                        )}
+                      </div>
+                      <p className="entry__reply-body">{r.body}</p>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="muted small">Aún no hay respuestas. ¡Sé el primero en comentar!</p>
+            )}
+
+            <form className="entry__reply-form" onSubmit={handleSubmitReply}>
+              <input
+                type="text"
+                className="input input--compact"
+                placeholder={user ? 'Escribe una respuesta…' : 'Inicia sesión para responder…'}
+                maxLength={1000}
+                value={replyDraft}
+                onChange={(e) => setReplyDraft(e.target.value)}
+                onFocus={() => {
+                  if (!user) navigate('/login');
+                }}
+              />
+              <button
+                type="submit"
+                className="btn btn--primary btn--sm"
+                disabled={replyBusy || !replyDraft.trim()}
+              >
+                {replyBusy ? '…' : 'Enviar'}
+              </button>
+            </form>
+            {replyError && <p className="error small">{replyError}</p>}
           </div>
         )}
       </div>

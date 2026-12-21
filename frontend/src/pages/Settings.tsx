@@ -559,7 +559,8 @@ export default function Settings() {
       <section className="card glass">
         <h2>🔔 Notificaciones push (móvil y escritorio)</h2>
         <p className="muted small mb-md">
-          Recibe avisos nativos cuando un amigo te recomiende un álbum o cuando escuches ≥ 65% de un disco en Spotify.
+          Recibe avisos nativos cuando te recomienden un álbum, respondan o den me gusta a tu reseña, te sigan o dejen
+          de seguirte, o escuches ≥ 65% de un disco en Spotify.
         </p>
 
         {iosNeedsInstall ? (

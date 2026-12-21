@@ -24,7 +24,10 @@ import type {
   LogEntry,
   NowPlaying,
   RecommendationsPayload,
+  ReviewReply,
   SearchResult,
+  SocialNotification,
+  SocialNotificationType,
   SpotifyAlbum,
   SpotifyRange,
   Suggestion,
@@ -1602,6 +1605,31 @@ export async function toggleReviewLike(entryId: string): Promise<{ liked: boolea
     .select('entry_id', { count: 'exact', head: true })
     .eq('entry_id', entryId);
 
+  if (liked) {
+    // Notificar al autor de la reseña (en segundo plano)
+    supabase
+      .from('log_entries')
+      .select('user_id, album:albums!log_entries_album_id_fkey(mbid, title, cover_image)')
+      .eq('id', entryId)
+      .maybeSingle()
+      .then(
+        ({ data: row }: any) => {
+          if (!row?.user_id || row.user_id === userId) return;
+          const alb = Array.isArray(row.album) ? row.album[0] : row.album;
+          void emitSocialNotification({
+            recipientId: String(row.user_id),
+            actorId: userId,
+            type: 'review_like',
+            entryId,
+            albumMbid: alb?.mbid || undefined,
+            albumTitle: alb?.title || undefined,
+            albumCover: alb?.cover_image || undefined,
+          });
+        },
+        () => undefined
+      );
+  }
+
   return { liked, count: count || 0 };
 }
 
@@ -2465,6 +2493,11 @@ export async function followUser(targetUserId: string): Promise<{ following: boo
     }
     throw new Error(error.message);
   }
+  void emitSocialNotification({
+    recipientId: targetUserId,
+    actorId: authData.user.id,
+    type: 'follow',
+  });
   return { following: true };
 }
 
@@ -2480,6 +2513,11 @@ export async function unfollowUser(targetUserId: string): Promise<{ following: b
     .eq('following_id', targetUserId);
 
   if (error) throw new Error(error.message);
+  void emitSocialNotification({
+    recipientId: targetUserId,
+    actorId: authData.user.id,
+    type: 'unfollow',
+  });
   return { following: false };
 }
 
@@ -3483,5 +3521,188 @@ export const notifyFriendRecommendationPush = (payload: {
   http
     .post<{ ok: true; sent: number }>('/push', { action: 'friend-recommendation', ...payload })
     .then((r) => r.data);
+
+// =====================================================================
+// Respuestas a reseñas y Notificaciones sociales (in-app + Web Push)
+// =====================================================================
+
+async function emitSocialNotification(payload: {
+  recipientId: string;
+  actorId: string;
+  type: SocialNotificationType;
+  entryId?: string;
+  albumMbid?: string;
+  albumTitle?: string;
+  albumCover?: string;
+  excerpt?: string;
+}): Promise<void> {
+  if (!isSupabaseConfigured()) return;
+  if (!payload.recipientId || payload.recipientId === payload.actorId) return;
+
+  const cleanExcerpt = payload.excerpt?.trim().slice(0, 200) || null;
+
+  await supabase
+    .from('user_notifications')
+    .insert({
+      recipient_id: payload.recipientId,
+      actor_id: payload.actorId,
+      type: payload.type,
+      entry_id: payload.entryId || null,
+      album_mbid: payload.albumMbid || null,
+      album_title: payload.albumTitle || null,
+      album_cover: payload.albumCover || null,
+      excerpt: cleanExcerpt,
+    })
+    .then(() => undefined, () => undefined);
+
+  http
+    .post('/push', {
+      action: 'social-event',
+      type: payload.type,
+      recipientId: payload.recipientId,
+      albumMbid: payload.albumMbid,
+      albumTitle: payload.albumTitle,
+      coverImage: payload.albumCover,
+      excerpt: cleanExcerpt || undefined,
+    })
+    .catch(() => undefined);
+}
+
+export async function getReviewReplies(entryId: string): Promise<ReviewReply[]> {
+  if (!isSupabaseConfigured() || !entryId) return [];
+  const { data, error } = await supabase
+    .from('review_replies')
+    .select('id, entry_id, body, created_at, user:profiles!review_replies_user_id_fkey(id, username, profile_picture)')
+    .eq('entry_id', entryId)
+    .order('created_at', { ascending: true })
+    .limit(50);
+
+  if (error || !data) return [];
+  return data.map((r: any) => {
+    const u = Array.isArray(r.user) ? r.user[0] : r.user;
+    return {
+      id: String(r.id),
+      entryId: String(r.entry_id),
+      user: {
+        _id: String(u?.id || ''),
+        username: String(u?.username || 'usuario'),
+        profilePicture: u?.profile_picture || undefined,
+      },
+      body: String(r.body || ''),
+      createdAt: r.created_at || new Date().toISOString(),
+    };
+  });
+}
+
+export async function createReviewReply(entryId: string, body: string): Promise<ReviewReply> {
+  if (!isSupabaseConfigured()) throw new Error('Inicia sesión para responder a una reseña.');
+  const { data: authData } = await supabase.auth.getUser();
+  const userId = authData?.user?.id;
+  if (!userId) throw new Error('Inicia sesión para responder a una reseña.');
+
+  const cleanBody = body.trim().slice(0, 1000);
+  if (!cleanBody) throw new Error('Escribe una respuesta antes de enviar.');
+
+  const { data, error } = await supabase
+    .from('review_replies')
+    .insert({ entry_id: entryId, user_id: userId, body: cleanBody })
+    .select('id, entry_id, body, created_at, user:profiles!review_replies_user_id_fkey(id, username, profile_picture)')
+    .single();
+
+  if (error || !data) {
+    if (error?.message?.toLowerCase().includes('review_replies') || error?.code === '42P01') {
+      throw new Error('Ejecuta la migración 0011_social_notifications_and_replies.sql en Supabase.');
+    }
+    throw new Error(error?.message || 'No se pudo publicar tu respuesta.');
+  }
+
+  // Notificar al autor de la reseña (en segundo plano)
+  supabase
+    .from('log_entries')
+    .select('user_id, album:albums!log_entries_album_id_fkey(mbid, title, cover_image)')
+    .eq('id', entryId)
+    .maybeSingle()
+    .then(
+      ({ data: row }: any) => {
+        if (!row?.user_id || row.user_id === userId) return;
+        const alb = Array.isArray(row.album) ? row.album[0] : row.album;
+        void emitSocialNotification({
+          recipientId: String(row.user_id),
+          actorId: userId,
+          type: 'review_reply',
+          entryId,
+          albumMbid: alb?.mbid || undefined,
+          albumTitle: alb?.title || undefined,
+          albumCover: alb?.cover_image || undefined,
+          excerpt: cleanBody,
+        });
+      },
+      () => undefined
+    );
+
+  const u = Array.isArray((data as any).user) ? (data as any).user[0] : (data as any).user;
+  return {
+    id: String((data as any).id),
+    entryId: String((data as any).entry_id),
+    user: {
+      _id: String(u?.id || userId),
+      username: String(u?.username || 'usuario'),
+      profilePicture: u?.profile_picture || undefined,
+    },
+    body: String((data as any).body || cleanBody),
+    createdAt: (data as any).created_at || new Date().toISOString(),
+  };
+}
+
+export async function deleteReviewReply(replyId: string): Promise<void> {
+  if (!isSupabaseConfigured()) return;
+  const { error } = await supabase.from('review_replies').delete().eq('id', replyId);
+  if (error) throw new Error(error.message);
+}
+
+export async function getSocialNotifications(): Promise<SocialNotification[]> {
+  if (!isSupabaseConfigured()) return [];
+  const { data: authData } = await supabase.auth.getUser();
+  const myId = authData?.user?.id;
+  if (!myId) return [];
+
+  const { data, error } = await supabase
+    .from('user_notifications')
+    .select(
+      'id, type, entry_id, album_mbid, album_title, album_cover, excerpt, read, created_at, actor:profiles!user_notifications_actor_id_fkey(id, username, profile_picture)'
+    )
+    .eq('recipient_id', myId)
+    .eq('read', false)
+    .order('created_at', { ascending: false })
+    .limit(50);
+
+  if (error || !data) return [];
+  return data
+    .filter((r: any) => r.actor)
+    .map((r: any) => {
+      const a = Array.isArray(r.actor) ? r.actor[0] : r.actor;
+      return {
+        id: String(r.id),
+        type: r.type as SocialNotificationType,
+        actor: {
+          _id: String(a?.id || ''),
+          username: String(a?.username || 'usuario'),
+          profilePicture: a?.profile_picture || undefined,
+        },
+        entryId: r.entry_id || undefined,
+        albumMbid: r.album_mbid || undefined,
+        albumTitle: r.album_title || undefined,
+        albumCover: r.album_cover || undefined,
+        excerpt: r.excerpt || undefined,
+        read: Boolean(r.read),
+        createdAt: r.created_at || new Date().toISOString(),
+      };
+    });
+}
+
+export async function dismissSocialNotification(id: string): Promise<void> {
+  if (!isSupabaseConfigured()) return;
+  await supabase.from('user_notifications').update({ read: true }).eq('id', id);
+}
 
 export default http;
