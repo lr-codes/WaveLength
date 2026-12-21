@@ -4,6 +4,7 @@ import { route, HttpError, originOf, qs } from './_lib/http.js';
 import { db, requireUser } from './_lib/supabase.js';
 import { encrypt, decrypt } from './_lib/crypto.js';
 import { fetchAlbumDetails, searchDeezer, searchItunes } from './_lib/music.js';
+import { sendPushToUser } from './_lib/push.js';
 
 const ACCOUNTS = 'https://accounts.spotify.com';
 const API = 'https://api.spotify.com/v1';
@@ -283,8 +284,9 @@ function dayKeyUtc(d: Date) {
  * Analiza las escuchas recientes (+ canción actual) de Spotify y crea sugerencias
  * cuando el usuario escucha >= 65% (70% con ±5% de margen de error) de un álbum.
  */
-async function detectAlbumSuggestions(userId: string, token: string) {
+async function detectAlbumSuggestions(userId: string, token: string): Promise<number> {
   const supabase = db();
+  let newlyCreated = 0;
 
   const [recentData, currentData] = await Promise.all([
     spotifyFetch(token, '/me/player/recently-played?limit=50').catch(() => null),
@@ -391,7 +393,7 @@ async function detectAlbumSuggestions(userId: string, token: string) {
     }
 
     const percentListened = Math.round(Math.min(1, ratio) * 100);
-    await supabase
+    const { data: inserted } = await supabase
       .from('listen_suggestions')
       .upsert(
         {
@@ -408,8 +410,29 @@ async function detectAlbumSuggestions(userId: string, token: string) {
           status: 'pending',
         },
         { onConflict: 'user_id,spotify_id,day_key', ignoreDuplicates: true }
-      );
+      )
+      .select('id');
+
+    if (inserted && inserted.length > 0) {
+      newlyCreated += 1;
+      await sendPushToUser(userId, {
+        title: `🎧 Has escuchado el ${percentListened}% de un álbum`,
+        body: `${mapped.title} — ${mapped.artist}. Tócalo para valorarlo o guardarlo en Por escuchar.`,
+        image: mapped.coverImage || undefined,
+        url: mapped.mbid ? `/album/${encodeURIComponent(mapped.mbid)}` : '/',
+        tag: `spotify-${album.id}-${dKey}`,
+      }).catch(() => undefined);
+    }
   }
+  return newlyCreated;
+}
+
+/** Usado por el cron de /api/push?action=cron para detectar álbumes >= 65% en segundo plano. */
+export async function checkSpotifySuggestionsForUser(userId: string): Promise<number> {
+  if (!isSpotifyConfigured()) return 0;
+  const redirectUri = process.env.SPOTIFY_REDIRECT_URI || 'https://wave-length-five.vercel.app/api/spotify/callback';
+  const token = await getAccessToken(userId, redirectUri);
+  return detectAlbumSuggestions(userId, token);
 }
 
 export default route(async (req: VercelRequest, res: VercelResponse) => {

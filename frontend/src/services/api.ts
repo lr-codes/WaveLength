@@ -3391,6 +3391,16 @@ export async function recommendAlbumToFriend(
     }
     throw new Error(error.message || 'No se pudo enviar la recomendación.');
   }
+
+  // Enviar notificación push al dispositivo del amigo (en segundo plano, sin bloquear)
+  notifyFriendRecommendationPush({
+    recipientId,
+    albumTitle: album.title,
+    albumArtist: album.artist,
+    albumMbid: album.mbid,
+    coverImage: album.coverImage,
+    message: cleanMsg || undefined,
+  }).catch(() => undefined);
 }
 
 export async function getRecommendedRecipientIdsForAlbum(mbid: string): Promise<string[]> {
@@ -3445,5 +3455,33 @@ export async function updateFriendRecommendationStatus(
     .eq('id', id);
   if (error) throw new Error(error.message);
 }
+
+// =====================================================================
+// Notificaciones Web Push (PWA)
+// =====================================================================
+
+export const getPushStatus = () =>
+  http.get<{ configured: boolean; publicKey: string | null }>('/push').then((r) => r.data);
+
+export const savePushSubscription = (subscription: PushSubscriptionJSON) =>
+  http.post<{ ok: true }>('/push', { action: 'subscribe', subscription }).then((r) => r.data);
+
+export const removePushSubscription = (endpoint: string) =>
+  http.post<{ ok: true }>('/push', { action: 'unsubscribe', endpoint }).then((r) => r.data);
+
+export const sendTestPush = () =>
+  http.post<{ ok: true; sent: number }>('/push', { action: 'test' }).then((r) => r.data);
+
+export const notifyFriendRecommendationPush = (payload: {
+  recipientId: string;
+  albumTitle: string;
+  albumArtist?: string;
+  albumMbid?: string;
+  coverImage?: string;
+  message?: string;
+}) =>
+  http
+    .post<{ ok: true; sent: number }>('/push', { action: 'friend-recommendation', ...payload })
+    .then((r) => r.data);
 
 export default http;

@@ -183,15 +183,18 @@ Documento vivo con el estado actual del proyecto, las funcionalidades ya complet
 
 ---
 
-### 12. ⬜ Notificaciones push nativas en móvil (Web Push PWA)
-- **Progreso actual:** Centro de notificaciones in-app completado ([`SuggestionsBell.tsx`](frontend/src/components/spotify/SuggestionsBell.tsx) — 4 visibles a la vez, swipe-to-delete en móvil, botón de papelera en escritorio y cola dinámica). Base PWA lista ([`manifest.webmanifest`](frontend/public/manifest.webmanifest) con `display: standalone` y [`sw.js`](frontend/public/sw.js)).
-- **Qué falta para recibir notificaciones push nativas en Android e iOS (16.4+ instalada en pantalla de inicio):**
-  - [ ] Generar par de claves **VAPID** (`npx web-push generate-vapid-keys`) y configurarlas como variables de entorno en Vercel.
-  - [ ] Añadir opción en **Ajustes** (*«Activar notificaciones en este dispositivo»*) que solicite permiso (`Notification.requestPermission()`) y suscriba el Service Worker mediante `pushManager.subscribe(...)`.
-  - [ ] Crear tabla `push_subscriptions` en Supabase (con RLS por `user_id`) para almacenar las suscripciones de cada dispositivo del usuario.
-  - [ ] Añadir listeners `push` y `notificationclick` en [`frontend/public/sw.js`](frontend/public/sw.js) para mostrar la notificación nativa con portada, título y artista del álbum y abrir Wavelength al tocarla.
-  - [ ] Configurar un **Cron Job en Vercel** (o Edge Function programada en Supabase cada 10–15 min) que revise Spotify en segundo plano para los usuarios suscritos y envíe el aviso con `web-push` al detectar un álbum ≥ 65%.
-  - [ ] *(Alternativa si se compila con Capacitor)* Integrar `@capacitor/push-notifications` conectado a Firebase Cloud Messaging (Android) y APNs (iOS).
+### 12. 🟡 Notificaciones push nativas en móvil (Web Push PWA)
+- **Progreso actual:** Implementación completa en código ([`frontend/public/sw.js`](frontend/public/sw.js), [`frontend/api/push.ts`](frontend/api/push.ts), [`frontend/api/_lib/push.ts`](frontend/api/_lib/push.ts), [`frontend/src/utils/push.ts`](frontend/src/utils/push.ts), [`Settings.tsx`](frontend/src/pages/Settings.tsx), [`0010_push_subscriptions.sql`](supabase/migrations/0010_push_subscriptions.sql)). Solo falta ejecutar la migración SQL y añadir las claves VAPID en Vercel.
+- **Hecho:**
+  - [x] Tabla `push_subscriptions` en Supabase con RLS por `user_id` ([`0010_push_subscriptions.sql`](supabase/migrations/0010_push_subscriptions.sql)).
+  - [x] Opción en **Ajustes** (*«Activar notificaciones en este dispositivo»* + botón *«Enviar prueba»* + guía iOS PWA) con suscripción mediante `pushManager.subscribe(...)`.
+  - [x] Listeners `push` y `notificationclick` en [`frontend/public/sw.js`](frontend/public/sw.js) con portada, título, artista y navegación directa al álbum.
+  - [x] Envío instantáneo de push al recomendar un álbum a un amigo y al detectar un álbum ≥ 65% en Spotify.
+  - [x] Endpoint `/api/push?action=cron` (protegido con `CRON_SECRET`) listo para revisar Spotify en segundo plano.
+- **Qué falta (configuración en producción):**
+  - [ ] Ejecutar [`0010_push_subscriptions.sql`](supabase/migrations/0010_push_subscriptions.sql) en Supabase → SQL Editor.
+  - [ ] Generar par de claves **VAPID** (`npx web-push generate-vapid-keys`) y configurar `VAPID_PUBLIC_KEY` y `VAPID_PRIVATE_KEY` en Vercel.
+  - [ ] *(Opcional)* Configurar un cron externo o Vercel Cron cada 15 min llamando a `https://wave-length-five.vercel.app/api/push?action=cron` con `CRON_SECRET`.
 
 ---
 
@@ -203,7 +206,7 @@ Documento vivo con el estado actual del proyecto, las funcionalidades ya complet
 4. ✅ **Estadísticas mensuales por género, año, década y artista**.
 5. ✅ **Perfiles de artistas** *(Top 3, géneros, barra de progreso, separación por formato/edición, coexistencia Original/Deluxe y fechas reales vía MusicBrainz)*.
 6. 🟡 **Precisión de géneros y subgéneros (estilo RYM)** *(árbol de 3 niveles + MusicBrainz hechos; pendiente solo votación comunitaria a futuro)*.
-7. ⬜ **Notificaciones push nativas en móvil (Web Push PWA)** *(claves VAPID, suscripciones en Supabase, Service Worker `push` y Cron Job para revisar Spotify en segundo plano)*.
+7. 🟡 **Notificaciones push nativas en móvil (Web Push PWA)** *(código completo: Service Worker, `/api/push`, Ajustes y push al recomendar álbumes; pendiente solo ejecutar migración `0010` y añadir claves VAPID en Vercel)*.
 8. ⬜ **Nuevos lanzamientos añadidos por usuarios + control de veracidad**.
 9. ⬜ **Página de recomendaciones** *(detección de géneros/artistas que más escuchas + sugerencias personalizadas)*.
 10. ⬜ **Posible migración del backend a NestJS** *(cuando se necesiten cron jobs, caché compartida, WebSockets o una API centralizada dedicada)*.

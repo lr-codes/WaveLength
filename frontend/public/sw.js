@@ -1,12 +1,12 @@
-// Wavelength Service Worker for PWA compliance and offline support
-const CACHE_NAME = 'wavelength-v1';
+// Wavelength Service Worker for PWA compliance, offline support & Web Push notifications
+const CACHE_NAME = 'wavelength-v2';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
   '/manifest.webmanifest',
   '/pwa-192x192.png',
   '/pwa-512x512.png',
-  '/icon.svg'
+  '/icon.svg',
 ];
 
 self.addEventListener('install', (event) => {
@@ -53,5 +53,64 @@ self.addEventListener('fetch', (event) => {
           return new Response('Offline', { status: 503 });
         });
       })
+  );
+});
+
+// Web Push: mostrar notificación nativa en Android, iOS (PWA instalada) y escritorio
+self.addEventListener('push', (event) => {
+  let data = {
+    title: 'Wavelength',
+    body: 'Tienes una nueva notificación en Wavelength.',
+    icon: '/pwa-192x192.png',
+    badge: '/pwa-192x192.png',
+    url: '/',
+  };
+
+  if (event.data) {
+    try {
+      const parsed = event.data.json();
+      data = { ...data, ...parsed };
+    } catch {
+      const txt = event.data.text();
+      if (txt) data.body = txt;
+    }
+  }
+
+  const options = {
+    body: data.body,
+    icon: data.icon || '/pwa-192x192.png',
+    badge: data.badge || '/pwa-192x192.png',
+    image: data.image || undefined,
+    tag: data.tag || undefined,
+    renotify: Boolean(data.tag),
+    data: { url: data.url || '/' },
+  };
+
+  event.waitUntil(self.registration.showNotification(data.title || 'Wavelength', options));
+});
+
+// Al tocar la notificación, enfocar una pestaña abierta de Wavelength o abrir la ruta correspondiente
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetPath = (event.notification.data && event.notification.data.url) || '/';
+  const targetUrl = new URL(targetPath, self.location.origin).href;
+
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
+      for (const client of windowClients) {
+        if (client.url.startsWith(self.location.origin) && 'focus' in client) {
+          return client.focus().then((focused) => {
+            if (focused && 'navigate' in focused) {
+              return focused.navigate(targetUrl).catch(() => focused);
+            }
+            return focused;
+          });
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow(targetUrl);
+      }
+      return undefined;
+    })
   );
 });

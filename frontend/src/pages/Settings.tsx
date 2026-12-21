@@ -4,6 +4,14 @@ import * as api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { compressAvatarFile, formatDate, isCreatorAccount } from '../utils/helpers';
 import { getVinylHoverEnabled, setVinylHoverEnabled } from '../utils/preferences';
+import {
+  getCurrentPushSubscription,
+  isIosDevice,
+  isPushSupported,
+  isStandalonePwa,
+  subscribeBrowserPush,
+  unsubscribeBrowserPush,
+} from '../utils/push';
 import Button from '../components/common/Button';
 import Input from '../components/common/Input';
 import BugReportModal, { BUG_CATEGORIES } from '../components/common/BugReportModal';
@@ -35,7 +43,13 @@ export default function Settings() {
   const [busy, setBusy] = useState<'' | 'dry' | 'import' | 'export' | 'unlink'>('');
   const [csvProgress, setCsvProgress] = useState<{ done: number; total: number; phase?: string } | null>(null);
   const [spotifyStatus, setSpotifyStatus] = useState<{ configured: boolean; redirectUri: string } | null>(null);
+  const [pushStatus, setPushStatus] = useState<{ configured: boolean; publicKey: string | null } | null>(null);
+  const [pushSubscribed, setPushSubscribed] = useState(false);
+  const [pushBusy, setPushBusy] = useState<'' | 'toggle' | 'test'>('');
   const [bugModalOpen, setBugModalOpen] = useState(false);
+
+  const pushSupported = isPushSupported();
+  const iosNeedsInstall = isIosDevice() && !isStandalonePwa();
 
   // Buzón privado de bugs (solo para el creador)
   const isCreator = isCreatorAccount(user?.username, user?.email);
@@ -66,6 +80,10 @@ export default function Settings() {
   useEffect(() => {
     document.title = 'Ajustes · Wavelength';
     api.getSpotifyStatus().then(setSpotifyStatus).catch(() => setSpotifyStatus(null));
+    api.getPushStatus().then(setPushStatus).catch(() => setPushStatus(null));
+    getCurrentPushSubscription()
+      .then((sub) => setPushSubscribed(Boolean(sub)))
+      .catch(() => setPushSubscribed(false));
   }, []);
 
   useEffect(() => {
@@ -179,6 +197,52 @@ export default function Settings() {
       setToast({ type: 'err', msg: api.errorMessage(err) });
     } finally {
       setBusy('');
+    }
+  };
+
+  const togglePush = async () => {
+    if (pushBusy) return;
+    setPushBusy('toggle');
+    try {
+      if (pushSubscribed) {
+        const endpoint = await unsubscribeBrowserPush();
+        if (endpoint) {
+          await api.removePushSubscription(endpoint).catch(() => undefined);
+        }
+        setPushSubscribed(false);
+        setToast({ type: 'ok', msg: 'Notificaciones push desactivadas en este dispositivo.' });
+      } else {
+        if (!pushStatus?.configured || !pushStatus.publicKey) {
+          throw new Error('Faltan VAPID_PUBLIC_KEY y VAPID_PRIVATE_KEY en Vercel.');
+        }
+        const sub = await subscribeBrowserPush(pushStatus.publicKey);
+        await api.savePushSubscription(sub.toJSON());
+        setPushSubscribed(true);
+        setToast({ type: 'ok', msg: '🔔 Notificaciones push activadas en este dispositivo.' });
+      }
+    } catch (err) {
+      setToast({ type: 'err', msg: api.errorMessage(err, 'No se pudieron configurar las notificaciones push.') });
+    } finally {
+      setPushBusy('');
+    }
+  };
+
+  const handleTestPush = async () => {
+    if (pushBusy) return;
+    setPushBusy('test');
+    try {
+      const res = await api.sendTestPush();
+      setToast({
+        type: 'ok',
+        msg:
+          res.sent > 0
+            ? 'Notificación de prueba enviada. Debería aparecer en unos segundos.'
+            : 'No se encontró ninguna suscripción activa para tu cuenta.',
+      });
+    } catch (err) {
+      setToast({ type: 'err', msg: api.errorMessage(err, 'No se pudo enviar la notificación de prueba.') });
+    } finally {
+      setPushBusy('');
     }
   };
 
@@ -488,6 +552,63 @@ export default function Settings() {
                 Copiar URI
               </Button>
             </div>
+          </div>
+        )}
+      </section>
+
+      <section className="card glass">
+        <h2>🔔 Notificaciones push (móvil y escritorio)</h2>
+        <p className="muted small mb-md">
+          Recibe avisos nativos cuando un amigo te recomiende un álbum o cuando escuches ≥ 65% de un disco en Spotify.
+        </p>
+
+        {iosNeedsInstall ? (
+          <div className="auth__notice auth__notice--warn">
+            <p>
+              <strong>En iPhone / iPad (iOS 16.4+):</strong> pulsa el botón <strong>Compartir</strong> en Safari →{' '}
+              <strong>«Añadir a pantalla de inicio»</strong> y abre Wavelength desde ese icono para poder activar las
+              notificaciones push.
+            </p>
+          </div>
+        ) : !pushSupported ? (
+          <p className="muted small">
+            Este navegador no admite notificaciones Web Push. Prueba desde Chrome, Edge, Firefox o instalando Wavelength
+            como app en tu móvil.
+          </p>
+        ) : (
+          <div className="profile-actions">
+            <Button
+              id="settings-push-toggle"
+              variant={pushSubscribed ? 'subtle' : 'primary'}
+              loading={pushBusy === 'toggle'}
+              disabled={!pushSubscribed && pushStatus !== null && !pushStatus.configured}
+              onClick={togglePush}
+            >
+              {pushSubscribed
+                ? '✓ Activadas en este dispositivo (desactivar)'
+                : '🔔 Activar notificaciones en este dispositivo'}
+            </Button>
+            {pushSubscribed && (
+              <Button
+                id="settings-push-test"
+                variant="ghost"
+                size="sm"
+                loading={pushBusy === 'test'}
+                onClick={handleTestPush}
+              >
+                Enviar prueba
+              </Button>
+            )}
+          </div>
+        )}
+
+        {pushStatus && !pushStatus.configured && (
+          <div className="auth__notice auth__notice--warn mt">
+            <p>
+              <strong>Falta configurar las claves VAPID en Vercel:</strong> genera un par con{' '}
+              <code>npx web-push generate-vapid-keys</code> y añade <code>VAPID_PUBLIC_KEY</code> y{' '}
+              <code>VAPID_PRIVATE_KEY</code> en las variables de entorno de tu proyecto en Vercel.
+            </p>
           </div>
         )}
       </section>
