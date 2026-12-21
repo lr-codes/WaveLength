@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import * as api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useLogModal } from '../context/LogModalContext';
+import { useAlbumActions } from '../context/AlbumActionsContext';
 import { useLongPressOverlays } from '../context/LongPressContext';
 import { useLongPress } from '../hooks/useLongPress';
 import type { AlbumTransitionPayload } from '../context/AlbumTransitionContext';
@@ -24,6 +25,7 @@ export default function AlbumDetail() {
   const preload = (location.state as { preloadAlbum?: AlbumTransitionPayload } | null)?.preloadAlbum;
   const { user, refreshUser } = useAuth();
   const { openLog, notifyChange, version } = useLogModal();
+  const { openRecommendModal } = useAlbumActions();
   const { openCoverInspect, openArtistPeek } = useLongPressOverlays();
   const navigate = useNavigate();
   const [album, setAlbum] = useState<Album | null>(() =>
@@ -539,6 +541,25 @@ export default function AlbumDetail() {
                       ? 'Escuchar de nuevo'
                       : 'Por escuchar'}
                 </span>
+              </Button>
+              <Button
+                id="album-recommend-btn"
+                variant="ghost"
+                onClick={() =>
+                  user
+                    ? openRecommendModal({
+                        mbid: album.mbid,
+                        title: album.title,
+                        artist: album.artist,
+                        coverImage: album.coverImage,
+                        releaseDate: album.releaseDate,
+                      })
+                    : navigate('/login')
+                }
+                title="Recomendar este álbum a un amigo"
+              >
+                <span aria-hidden>💌</span>
+                <span>Recomendar</span>
               </Button>
               {me?.wantToListen && (
                 <select

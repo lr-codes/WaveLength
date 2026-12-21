@@ -458,12 +458,91 @@ export async function searchMusicBrainz(
   }
 }
 
+export async function searchFastAlbumsWithStatus(
+  q: string
+): Promise<{ results: MusicSearchResult[]; rateLimited: boolean }> {
+  let itunesRateLimited = false;
+  let deezerRateLimited = false;
+
+  const itunesPromise = fetchJson(
+    `https://itunes.apple.com/search?term=${encodeURIComponent(q)}&entity=album&country=es&limit=8`,
+    {},
+    5500
+  )
+    .then((data) =>
+      (data.results || [])
+        .filter((item: any) => item.collectionId && item.collectionName && item.artistName)
+        .map((item: any): MusicSearchResult => {
+          const title = String(item.collectionName);
+          const trackCount = Number(item.trackCount || 0);
+          const primaryType =
+            /\s-\s*single$/i.test(title) || (trackCount > 0 && trackCount <= 2)
+              ? 'Single'
+              : /\s-\s*ep$/i.test(title) || (trackCount >= 3 && trackCount <= 6)
+                ? 'EP'
+                : item.collectionType === 'Album'
+                  ? 'Album'
+                  : 'EP';
+          return {
+            mbid: `itunes-${item.collectionId}`,
+            title,
+            artist: item.artistName,
+            releaseDate: item.releaseDate ? String(item.releaseDate).slice(0, 10) : undefined,
+            primaryType,
+            coverImage: upgradeItunesCover(item.artworkUrl100),
+          };
+        })
+    )
+    .catch((err) => {
+      if (err instanceof HttpError && (err.status === 403 || err.status === 429 || err.status >= 500)) {
+        itunesRateLimited = true;
+      }
+      return [] as MusicSearchResult[];
+    });
+
+  const deezerPromise = fetchJson(
+    `https://api.deezer.com/search/album?q=${encodeURIComponent(q)}&limit=8`,
+    {},
+    5500
+  )
+    .then((data) => {
+      if (data?.error) {
+        if (data.error.code === 4 || /quota|limit/i.test(String(data.error.message || ''))) {
+          deezerRateLimited = true;
+        }
+        return [] as MusicSearchResult[];
+      }
+      return (data.data || [])
+        .filter((item: any) => item.id && item.title && item.artist?.name)
+        .map(
+          (item: any): MusicSearchResult => ({
+            mbid: `deezer-${item.id}`,
+            title: item.title,
+            artist: item.artist.name,
+            primaryType:
+              item.record_type === 'ep' ? 'EP' : item.record_type === 'single' ? 'Single' : 'Album',
+            coverImage: item.cover_xl || item.cover_big || item.cover_medium || '',
+          })
+        );
+    })
+    .catch((err) => {
+      if (err instanceof HttpError && (err.status === 429 || err.status >= 500)) {
+        deezerRateLimited = true;
+      }
+      return [] as MusicSearchResult[];
+    });
+
+  const [itunesResults, deezerResults] = await Promise.all([itunesPromise, deezerPromise]);
+  const results = dedupeResults([...itunesResults, ...deezerResults]);
+  return {
+    results,
+    rateLimited: results.length === 0 && (itunesRateLimited || deezerRateLimited),
+  };
+}
+
 export async function searchFastAlbums(q: string): Promise<MusicSearchResult[]> {
-  const [itunesResults, deezerResults] = await Promise.all([
-    searchItunes(q, 8),
-    searchDeezer(q, 8),
-  ]);
-  return dedupeResults([...itunesResults, ...deezerResults]);
+  const { results } = await searchFastAlbumsWithStatus(q);
+  return results;
 }
 
 // =====================================================================

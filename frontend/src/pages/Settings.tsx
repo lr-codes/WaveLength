@@ -46,6 +46,7 @@ export default function Settings() {
 
   const fileRef = useRef<HTMLInputElement>(null);
   const avatarFileRef = useRef<HTMLInputElement>(null);
+  const importAbortRef = useRef<AbortController | null>(null);
 
   const loadBugReports = async () => {
     if (!isCreator) return;
@@ -216,26 +217,42 @@ export default function Settings() {
     Array.from(new Set([...wishlistTagList, ...parseTagString(wishlistTagDraft)]));
 
   const pick = (f: File | undefined, customTags = getEffectiveWishlistTags()) => {
-    if (!f) return;
+    if (!f || busy === 'dry' || busy === 'import') return;
+    importAbortRef.current?.abort();
+    const ac = new AbortController();
+    importAbortRef.current = ac;
     setFile(f);
     setPreview(null);
     setResult(null);
     setCsvProgress(null);
     setBusy('dry');
     api
-      .importCsv(f, true, (done, total, phase) => setCsvProgress({ done, total, phase }), customTags)
+      .importCsv(f, true, (done, total, phase) => setCsvProgress({ done, total, phase }), customTags, ac.signal)
       .then(setPreview)
-      .catch((err) => setToast({ type: 'err', msg: api.errorMessage(err) }))
+      .catch((err) => {
+        if ((err as any)?.name === 'AbortError') {
+          setFile(null);
+          setToast({ type: 'ok', msg: 'Análisis cancelado.' });
+        } else {
+          setToast({ type: 'err', msg: api.errorMessage(err) });
+        }
+      })
       .finally(() => {
+        if (importAbortRef.current === ac) importAbortRef.current = null;
         setBusy('');
         setCsvProgress(null);
         if (fileRef.current) fileRef.current.value = '';
       });
   };
 
+  const cancelImportAnalysis = () => {
+    importAbortRef.current?.abort();
+  };
+
   const onDrop = (e: DragEvent) => {
     e.preventDefault();
     setDrag(false);
+    if (busy === 'dry' || busy === 'import') return;
     pick(e.dataTransfer.files?.[0]);
   };
 
@@ -605,7 +622,10 @@ export default function Settings() {
           }}
           onDragLeave={() => setDrag(false)}
           onDrop={onDrop}
-          onClick={() => fileRef.current?.click()}
+          onClick={() => {
+            if (busy === 'dry' || busy === 'import') return;
+            fileRef.current?.click();
+          }}
           role="button"
           tabIndex={0}
         >
@@ -618,7 +638,7 @@ export default function Settings() {
             onChange={(e) => pick(e.target.files?.[0])}
           />
           {busy === 'dry' || busy === 'import' ? (
-            <div className="csv-progress">
+            <div className="csv-progress" onClick={(e) => e.stopPropagation()}>
               <div>
                 <span className="spinner" />{' '}
                 {csvProgress?.phase || (busy === 'dry' ? `Analizando ${file?.name}` : 'Guardando en lote')}
@@ -632,6 +652,13 @@ export default function Settings() {
                     className="csv-progress__fill"
                     style={{ width: `${Math.min(100, Math.round((csvProgress.done / csvProgress.total) * 100))}%` }}
                   />
+                </div>
+              )}
+              {busy === 'dry' && (
+                <div className="mt-xs">
+                  <Button type="button" size="sm" variant="ghost" onClick={cancelImportAnalysis}>
+                    Cancelar análisis
+                  </Button>
                 </div>
               )}
             </div>
@@ -745,7 +772,13 @@ export default function Settings() {
                 , <strong>{result.tagsUpdated}</strong> con etiquetas fusionadas
               </>
             )}
-            , {result.duplicates} duplicadas, {result.skipped} omitidas, {result.unmatched.length} sin coincidencia.
+            , {result.duplicates} duplicadas, {result.skipped} omitidas, {result.unmatched.length} sin coincidencia
+            {(result.failedCount ?? 0) > 0 && (
+              <>
+                , <strong>{result.failedCount}</strong> con error al guardar
+              </>
+            )}
+            .
           </div>
         )}
       </section>

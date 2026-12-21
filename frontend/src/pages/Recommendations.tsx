@@ -7,9 +7,9 @@ import { useAlbumTransition } from '../context/AlbumTransitionContext';
 import Button from '../components/common/Button';
 import { EmptyState, SkeletonGrid } from '../components/common/Skeleton';
 import { FALLBACK_COVER, yearOf } from '../utils/helpers';
-import type { RecommendationsPayload, RecommendedAlbum, RecommendedArtist } from '../types';
+import type { FriendRecommendation, RecommendationsPayload, RecommendedAlbum, RecommendedArtist } from '../types';
 
-type RecFilter = 'all' | 'habits' | 'favorites' | 'artists' | 'genres';
+type RecFilter = 'all' | 'friends' | 'habits' | 'favorites' | 'artists' | 'genres';
 
 const DISMISS_STORAGE_PREFIX = 'wavelength_dismissed_recs_v1_';
 
@@ -67,6 +67,7 @@ export default function Recommendations() {
   const [filter, setFilter] = useState<RecFilter>('all');
   const [seedOffset, setSeedOffset] = useState(0);
   const [busyMbid, setBusyMbid] = useState<string | null>(null);
+  const [friendRecs, setFriendRecs] = useState<FriendRecommendation[]>([]);
   const [dismissed, setDismissed] = useState<{ mbids: string[]; keys: string[] }>({
     mbids: [],
     keys: [],
@@ -76,6 +77,10 @@ export default function Recommendations() {
     document.title = 'Recomendaciones · Wavelength';
     if (user?._id) {
       setDismissed(loadDismissed(user._id));
+      api
+        .getReceivedFriendRecommendations()
+        .then(setFriendRecs)
+        .catch(() => setFriendRecs([]));
     }
   }, [user?._id]);
 
@@ -196,10 +201,53 @@ export default function Recommendations() {
     fetchRecs(seedOffset, true);
   };
 
+  const handleFriendRecWatchlist = async (rec: FriendRecommendation) => {
+    if (busyMbid) return;
+    setBusyMbid(rec.id);
+    try {
+      await api.addToWatchlist(rec.album.mbid, 2, {
+        title: rec.album.title,
+        artist: rec.album.artist,
+        coverImage: rec.album.coverImage,
+        releaseDate: rec.album.releaseDate,
+      });
+      await api.updateFriendRecommendationStatus(rec.id, 'accepted').catch(() => undefined);
+      setFriendRecs((prev) => prev.filter((x) => x.id !== rec.id));
+      await refreshUser().catch(() => undefined);
+      notifyChange(`«${rec.album.title}» añadido a Por escuchar`);
+    } catch (err) {
+      alert(api.errorMessage(err));
+    } finally {
+      setBusyMbid(null);
+    }
+  };
+
+  const handleFriendRecRate = (rec: FriendRecommendation) => {
+    openLog(
+      {
+        mbid: rec.album.mbid,
+        title: rec.album.title,
+        artist: rec.album.artist,
+        coverImage: rec.album.coverImage,
+      },
+      () => {
+        api.updateFriendRecommendationStatus(rec.id, 'accepted').catch(() => undefined);
+        setFriendRecs((prev) => prev.filter((x) => x.id !== rec.id));
+      }
+    );
+  };
+
+  const handleFriendRecDismiss = async (rec: FriendRecommendation) => {
+    setFriendRecs((prev) => prev.filter((x) => x.id !== rec.id));
+    await api.updateFriendRecommendationStatus(rec.id, 'dismissed').catch(() => undefined);
+  };
+
   const totalRecs = useMemo(() => {
-    if (!data) return 0;
-    return data.habits.length + data.favorites.length + data.genres.length + data.similarArtists.length;
-  }, [data]);
+    const engineCount = data
+      ? data.habits.length + data.favorites.length + data.genres.length + data.similarArtists.length
+      : 0;
+    return engineCount + friendRecs.length;
+  }, [data, friendRecs.length]);
 
   const renderAlbumCard = (item: RecommendedAlbum) => {
     const busy = busyMbid === item.mbid;
@@ -424,15 +472,20 @@ export default function Recommendations() {
       </section>
 
       {/* Filtros de sección */}
-      {data && totalRecs > 0 && (
+      {totalRecs > 0 && (
         <nav className="rec-filters" role="tablist" aria-label="Filtrar recomendaciones">
           {(
             [
               ['all', 'Todas'],
-              ['habits', `🔥 Hábitos recientes (${data.habits.length})`],
-              ['favorites', `⭐ Por tus ≥ 4★ (${data.favorites.length})`],
-              ['artists', `🎸 Artistas similares (${data.similarArtists.length})`],
-              ['genres', `🧭 Tus géneros (${data.genres.length})`],
+              ...(friendRecs.length > 0 ? ([['friends', `💌 De amigos (${friendRecs.length})`]] as [RecFilter, string][]) : []),
+              ...(data
+                ? ([
+                    ['habits', `🔥 Hábitos recientes (${data.habits.length})`],
+                    ['favorites', `⭐ Por tus ≥ 4★ (${data.favorites.length})`],
+                    ['artists', `🎸 Artistas similares (${data.similarArtists.length})`],
+                    ['genres', `🧭 Tus géneros (${data.genres.length})`],
+                  ] as [RecFilter, string][])
+                : []),
             ] as [RecFilter, string][]
           ).map(([key, label]) => (
             <button
@@ -451,12 +504,12 @@ export default function Recommendations() {
 
       {error && <p className="error mb-md">{error}</p>}
 
-      {loading ? (
+      {loading && friendRecs.length === 0 ? (
         <section className="section">
           <p className="muted small mb-sm">Analizando tu diario musical y buscando discos afines…</p>
           <SkeletonGrid count={6} />
         </section>
-      ) : !data || totalRecs === 0 ? (
+      ) : totalRecs === 0 ? (
         <EmptyState>
           <p>Todavía necesitamos conocer un poco más tus gustos musicales.</p>
           <p className="muted small mt-xs">
@@ -471,8 +524,108 @@ export default function Recommendations() {
         </EmptyState>
       ) : (
         <div className="rec-sections">
+          {/* 0. Recomendaciones directas de amigos */}
+          {(filter === 'all' || filter === 'friends') && friendRecs.length > 0 && (
+            <section className="section">
+              <div className="section__head">
+                <div>
+                  <span className="section__label">RECOMENDACIONES SOCIALES</span>
+                  <h2>💌 Recomendados por tus amigos</h2>
+                </div>
+              </div>
+              <div className="rec-grid">
+                {friendRecs.map((rec) => {
+                  const busy = busyMbid === rec.id;
+                  return (
+                    <article key={rec.id} className="rec-card card">
+                      <div className="rec-card__top">
+                        <Link
+                          to={`/album/${rec.album.mbid}`}
+                          className="rec-card__cover-link"
+                          onClick={(e) =>
+                            openAlbum(
+                              {
+                                mbid: rec.album.mbid,
+                                title: rec.album.title,
+                                artist: rec.album.artist,
+                                coverImage: rec.album.coverImage,
+                                releaseDate: rec.album.releaseDate,
+                              },
+                              e.currentTarget.querySelector('img') || e.currentTarget,
+                              e
+                            )
+                          }
+                        >
+                          <img
+                            src={rec.album.coverImage || FALLBACK_COVER}
+                            alt={rec.album.title}
+                            className="rec-card__cover"
+                            loading="lazy"
+                            onError={(e) => {
+                              e.currentTarget.src = FALLBACK_COVER;
+                            }}
+                          />
+                        </Link>
+                        <div className="rec-card__info">
+                          <Link to={`/u/${rec.sender.username}`} className="rec-card__sender">
+                            💌 @{rec.sender.username} te recomendó
+                          </Link>
+                          <Link to={`/album/${rec.album.mbid}`} className="rec-card__title" title={rec.album.title}>
+                            {rec.album.title}
+                          </Link>
+                          <div className="rec-card__artist-row">
+                            <Link
+                              to={`/artist/name/${encodeURIComponent(rec.album.artist)}`}
+                              className="rec-card__artist"
+                            >
+                              {rec.album.artist}
+                            </Link>
+                            {rec.album.releaseDate && (
+                              <span className="muted small"> · {yearOf(rec.album.releaseDate)}</span>
+                            )}
+                          </div>
+                          {rec.message && <p className="rec-card__note">«{rec.message}»</p>}
+                        </div>
+                      </div>
+                      <div className="rec-card__actions">
+                        <button
+                          type="button"
+                          className="btn btn--subtle btn--sm rec-card__btn"
+                          disabled={busy}
+                          onClick={() => handleFriendRecWatchlist(rec)}
+                          title="Añadir a Por escuchar"
+                        >
+                          ⏱ Quiero
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn--ghost btn--sm rec-card__btn"
+                          disabled={busy}
+                          onClick={() => handleFriendRecRate(rec)}
+                          title="Valorar o escribir reseña"
+                        >
+                          ★ Valorar
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn--ghost btn--sm rec-card__dismiss"
+                          disabled={busy}
+                          onClick={() => handleFriendRecDismiss(rec)}
+                          title="Descartar recomendación"
+                          aria-label={`Descartar recomendación de ${rec.album.title}`}
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
           {/* 1. Hábitos recientes */}
-          {(filter === 'all' || filter === 'habits') && data.habits.length > 0 && (
+          {data && (filter === 'all' || filter === 'habits') && data.habits.length > 0 && (
             <section className="section">
               <div className="section__head">
                 <div>
@@ -485,7 +638,7 @@ export default function Recommendations() {
           )}
 
           {/* 2. Porque te encantaron tus ≥ 4★ */}
-          {(filter === 'all' || filter === 'favorites') && data.favorites.length > 0 && (
+          {data && (filter === 'all' || filter === 'favorites') && data.favorites.length > 0 && (
             <section className="section">
               <div className="section__head">
                 <div>
@@ -498,7 +651,7 @@ export default function Recommendations() {
           )}
 
           {/* 3. Artistas similares */}
-          {(filter === 'all' || filter === 'artists') && data.similarArtists.length > 0 && (
+          {data && (filter === 'all' || filter === 'artists') && data.similarArtists.length > 0 && (
             <section className="section">
               <div className="section__head">
                 <div>
@@ -511,7 +664,7 @@ export default function Recommendations() {
           )}
 
           {/* 4. Joyas en tus géneros favoritos */}
-          {(filter === 'all' || filter === 'genres') && data.genres.length > 0 && (
+          {data && (filter === 'all' || filter === 'genres') && data.genres.length > 0 && (
             <section className="section">
               <div className="section__head">
                 <div>

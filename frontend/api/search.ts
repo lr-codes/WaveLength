@@ -6,7 +6,7 @@ import {
   fetchLiveFeatured,
   generateRecommendations,
   searchCatalog,
-  searchFastAlbums,
+  searchFastAlbumsWithStatus,
 } from './_lib/music.js';
 
 export default route(async (req: VercelRequest, res: VercelResponse) => {
@@ -68,9 +68,13 @@ export default route(async (req: VercelRequest, res: VercelResponse) => {
   }
 
   if (fast) {
-    const results = await searchFastAlbums(queryTerm);
-    res.setHeader('Cache-Control', 'public, s-maxage=600, stale-while-revalidate=1800');
-    return res.status(200).json({ results, artists: [] });
+    const { results, rateLimited } = await searchFastAlbumsWithStatus(queryTerm);
+    if (rateLimited) {
+      res.setHeader('Cache-Control', 'no-store');
+    } else {
+      res.setHeader('Cache-Control', 'public, s-maxage=600, stale-while-revalidate=1800');
+    }
+    return res.status(200).json({ results, artists: [], rateLimited });
   }
 
   const { artists, results, genre } = await searchCatalog(queryTerm, page, forceGenre);

@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import StarRating from '../components/common/StarRating';
 import { HeartIcon, VinylIcon } from '../components/common/MusicIcons';
@@ -6,7 +6,7 @@ import * as api from '../services/api';
 import { useAuth } from './AuthContext';
 import { useLogModal } from './LogModalContext';
 import { FALLBACK_COVER, priorityMeta, WATCHLIST_PRIORITIES, yearOf } from '../utils/helpers';
-import type { AlbumMe, WatchlistPriority } from '../types';
+import type { AlbumMe, UserSummary, WatchlistPriority } from '../types';
 
 export interface QuickAlbumTarget {
   mbid: string;
@@ -16,8 +16,11 @@ export interface QuickAlbumTarget {
   releaseDate?: string;
 }
 
+type SheetTab = 'actions' | 'recommend';
+
 interface AlbumActionsCtx {
   openAlbumActions: (album: QuickAlbumTarget) => void;
+  openRecommendModal: (album: QuickAlbumTarget) => void;
   quickRateAlbum: (album: QuickAlbumTarget, rating: number) => Promise<void>;
 }
 
@@ -29,7 +32,16 @@ export function AlbumActionsProvider({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
 
   const [album, setAlbum] = useState<QuickAlbumTarget | null>(null);
+  const [sheetTab, setSheetTab] = useState<SheetTab>('actions');
   const [meData, setMeData] = useState<AlbumMe | null>(null);
+
+  // Estado de la pestaña "Recomendar a amigos"
+  const [friends, setFriends] = useState<UserSummary[] | null>(null);
+  const [friendsLoading, setFriendsLoading] = useState(false);
+  const [friendFilter, setFriendFilter] = useState('');
+  const [recMessage, setRecMessage] = useState('');
+  const [sentIds, setSentIds] = useState<Set<string>>(() => new Set());
+  const [sendingId, setSendingId] = useState<string | null>(null);
 
   // Estados optimistas instantáneos (0ms al pulsar cualquier botón)
   const [optRating, setOptRating] = useState<number | null>(null);
@@ -60,18 +72,27 @@ export function AlbumActionsProvider({ children }: { children: ReactNode }) {
     needsSyncRef.current = false;
     dirtyRef.current = false;
     setAlbum(null);
+    setSheetTab('actions');
     setMeData(null);
     setError('');
+    setFriendFilter('');
+    setRecMessage('');
+    setSendingId(null);
     // Sincronizar silenciosamente una sola vez al cerrar si hubo cambios (sin recargar nada de fondo mientras editas)
     if (shouldSync) {
       notifyChange();
     }
   }, [notifyChange]);
 
-  const openAlbumActions = useCallback(
-    (target: QuickAlbumTarget) => {
+  const openSheetWithTab = useCallback(
+    (target: QuickAlbumTarget, initialTab: SheetTab) => {
       setError('');
       setMeData(null);
+      setSheetTab(initialTab);
+      setFriendFilter('');
+      setRecMessage('');
+      setSentIds(new Set());
+      setSendingId(null);
       dirtyRef.current = false;
       const cachedWatch = user?.wantToListen?.find((w) => w.mbid === target.mbid);
       setOptRating(null);
@@ -85,6 +106,45 @@ export function AlbumActionsProvider({ children }: { children: ReactNode }) {
     },
     [user?.wantToListen, user?.currentlyListening?.mbid]
   );
+
+  const openAlbumActions = useCallback(
+    (target: QuickAlbumTarget) => openSheetWithTab(target, 'actions'),
+    [openSheetWithTab]
+  );
+
+  const openRecommendModal = useCallback(
+    (target: QuickAlbumTarget) => openSheetWithTab(target, 'recommend'),
+    [openSheetWithTab]
+  );
+
+  // Cargar lista de amigos (seguidos) y recomendaciones ya enviadas al abrir la pestaña "Recomendar"
+  useEffect(() => {
+    if (!album || !user || sheetTab !== 'recommend') return;
+    let alive = true;
+    setFriendsLoading(true);
+    Promise.all([
+      api.getFollowing(user._id).catch(() => [] as UserSummary[]),
+      api.getRecommendedRecipientIdsForAlbum(album.mbid).catch(() => [] as string[]),
+    ])
+      .then(([list, alreadySent]) => {
+        if (!alive) return;
+        setFriends(list);
+        setSentIds(new Set(alreadySent));
+      })
+      .finally(() => {
+        if (alive) setFriendsLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [album, user, sheetTab]);
+
+  const filteredFriends = useMemo(() => {
+    if (!friends) return [];
+    const q = friendFilter.trim().toLowerCase();
+    if (!q) return friends;
+    return friends.filter((f) => f.username.toLowerCase().includes(q));
+  }, [friends, friendFilter]);
 
   useEffect(() => {
     if (!album) return;
@@ -380,6 +440,25 @@ export function AlbumActionsProvider({ children }: { children: ReactNode }) {
     openLog(target);
   };
 
+  const handleRecommendToFriend = async (friend: UserSummary) => {
+    if (!album || !ensureAuth() || sendingId) return;
+    setError('');
+    setSendingId(friend._id);
+    try {
+      await api.recommendAlbumToFriend(friend._id, album.mbid, fallbackMeta, recMessage);
+      setSentIds((prev) => {
+        const next = new Set(prev);
+        next.add(friend._id);
+        return next;
+      });
+      showToast(`💌 «${album.title}» recomendado a @${friend.username}`);
+    } catch (err) {
+      setError(api.errorMessage(err, 'No se pudo enviar la recomendación'));
+    } finally {
+      setSendingId(null);
+    }
+  };
+
   const handleOpenAlbum = () => {
     if (!album) return;
     const mbid = album.mbid;
@@ -429,7 +508,7 @@ export function AlbumActionsProvider({ children }: { children: ReactNode }) {
   );
 
   return (
-    <Ctx.Provider value={{ openAlbumActions, quickRateAlbum }}>
+    <Ctx.Provider value={{ openAlbumActions, openRecommendModal, quickRateAlbum }}>
       {children}
 
       {album && (
@@ -497,112 +576,233 @@ export function AlbumActionsProvider({ children }: { children: ReactNode }) {
               </div>
             ) : (
               <>
-                {/* 1. Valoración directa por estrellas */}
-                <div className="action-sheet__section action-sheet__rate">
-                  <span className="action-sheet__label">Valoración rápida</span>
-                  <StarRating
-                    value={optRating}
-                    onChange={handleQuickRate}
-                    size={32}
-                  />
+                {/* Pestañas: Opciones rápidas · Recomendar a amigos */}
+                <div className="action-sheet__tabs" role="tablist" aria-label="Modo del menú de álbum">
+                  <button
+                    type="button"
+                    role="tab"
+                    id="action-sheet-tab-actions"
+                    aria-selected={sheetTab === 'actions'}
+                    className={`action-sheet__tab ${sheetTab === 'actions' ? 'is-active' : ''}`}
+                    onClick={() => {
+                      setError('');
+                      setSheetTab('actions');
+                    }}
+                  >
+                    Opciones
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    id="action-sheet-tab-recommend"
+                    aria-selected={sheetTab === 'recommend'}
+                    className={`action-sheet__tab ${sheetTab === 'recommend' ? 'is-active' : ''}`}
+                    onClick={() => {
+                      setError('');
+                      setSheetTab('recommend');
+                    }}
+                  >
+                    💌 Recomendar
+                  </button>
                 </div>
 
-                {/* 2. Fila horizontal de 3 acciones instantáneas: Escuchado · Me gusta · Por escuchar */}
-                <div className="action-sheet__section">
-                  <div className="action-sheet__quick-row" role="group" aria-label="Acciones rápidas">
-                    <button
-                      type="button"
-                      className={`action-quick-btn btn--anim-target ${optListened ? 'is-active is-active--listened' : ''} ${listenedAnim ? 'is-anim-vinyl' : ''}`}
-                      onClick={handleToggleListened}
-                      aria-pressed={optListened}
-                    >
-                      <span className="action-quick-btn__icon btn-anim-icon btn-anim-icon--vinyl">
-                        <VinylIcon size={20} filled={optListened} />
-                      </span>
-                      <span className="action-quick-btn__label">
-                        {optListened ? 'Escuchado' : 'No escuchado'}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      className={`action-quick-btn btn--anim-target ${optLiked ? 'is-active is-active--like' : ''} ${likeAnim ? 'is-anim-heart' : ''}`}
-                      onClick={handleToggleLike}
-                      aria-pressed={optLiked}
-                    >
-                      <span className="action-quick-btn__icon btn-anim-icon btn-anim-icon--heart">
-                        <HeartIcon size={21} filled={optLiked} />
-                      </span>
-                      <span className="action-quick-btn__label">Me gusta</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      className={`action-quick-btn btn--anim-target ${optWatchlist ? 'is-active is-active--watch' : ''} ${watchAnim ? 'is-anim-watch' : ''}`}
-                      onClick={handleToggleWatchlist}
-                      aria-pressed={optWatchlist}
-                    >
-                      <span className="action-quick-btn__icon btn-anim-icon btn-anim-icon--watch">
-                        {optWatchlist ? '✓' : '⏱'}
-                      </span>
-                      <span className="action-quick-btn__label">
-                        {optWatchlist ? 'En lista' : 'Por escuchar'}
-                      </span>
-                    </button>
-                  </div>
-
-                  {/* Selector compacto de prioridad cuando está en «Por escuchar» */}
-                  {optWatchlist && (
-                    <div className="action-sheet__prio-inline">
-                      <span className="muted small">Prioridad:</span>
-                      <div className="priority-selector priority-selector--compact">
-                        {WATCHLIST_PRIORITIES.map((p) => (
-                          <button
-                            key={p.value}
-                            type="button"
-                            className={`priority-btn priority-btn--p${p.value} ${optPriority === p.value ? 'is-active' : ''}`}
-                            onClick={() => handleWatchlistPriority(p.value)}
-                          >
-                            {p.label}
-                          </button>
-                        ))}
-                      </div>
+                {sheetTab === 'actions' ? (
+                  <>
+                    {/* 1. Valoración directa por estrellas */}
+                    <div className="action-sheet__section action-sheet__rate">
+                      <span className="action-sheet__label">Valoración rápida</span>
+                      <StarRating
+                        value={optRating}
+                        onChange={handleQuickRate}
+                        size={32}
+                      />
                     </div>
-                  )}
-                </div>
 
-                {/* 3. Debajo: Añadir al diario (log completo), Escuchando ahora y Ver ficha */}
-                <div className="action-sheet__list">
-                  <button
-                    type="button"
-                    className="action-sheet__item action-sheet__item--primary"
-                    onClick={handleOpenFullLog}
-                  >
-                    <span className="action-sheet__icon">＋</span>
-                    <span>Añadir al diario (reseña, fecha, etiquetas…)</span>
-                  </button>
-                  <button
-                    type="button"
-                    className={`action-sheet__item btn--anim-target ${optListeningNow ? 'action-sheet__item--listening' : ''} ${listeningAnim ? 'is-anim-watch' : ''}`}
-                    onClick={handleToggleListeningNow}
-                    aria-pressed={optListeningNow}
-                  >
-                    <span className="action-sheet__icon btn-anim-icon btn-anim-icon--watch">🎧</span>
-                    <span>
-                      {optListeningNow
-                        ? 'Escuchando ahora (pulsar para quitar)'
-                        : 'Poner como «Escuchando ahora»'}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    className="action-sheet__item"
-                    onClick={handleOpenAlbum}
-                  >
-                    <span className="action-sheet__icon">→</span>
-                    <span>Ver ficha del álbum</span>
-                  </button>
-                </div>
+                    {/* 2. Fila horizontal de 3 acciones instantáneas: Escuchado · Me gusta · Por escuchar */}
+                    <div className="action-sheet__section">
+                      <div className="action-sheet__quick-row" role="group" aria-label="Acciones rápidas">
+                        <button
+                          type="button"
+                          className={`action-quick-btn btn--anim-target ${optListened ? 'is-active is-active--listened' : ''} ${listenedAnim ? 'is-anim-vinyl' : ''}`}
+                          onClick={handleToggleListened}
+                          aria-pressed={optListened}
+                        >
+                          <span className="action-quick-btn__icon btn-anim-icon btn-anim-icon--vinyl">
+                            <VinylIcon size={20} filled={optListened} />
+                          </span>
+                          <span className="action-quick-btn__label">
+                            {optListened ? 'Escuchado' : 'No escuchado'}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          className={`action-quick-btn btn--anim-target ${optLiked ? 'is-active is-active--like' : ''} ${likeAnim ? 'is-anim-heart' : ''}`}
+                          onClick={handleToggleLike}
+                          aria-pressed={optLiked}
+                        >
+                          <span className="action-quick-btn__icon btn-anim-icon btn-anim-icon--heart">
+                            <HeartIcon size={21} filled={optLiked} />
+                          </span>
+                          <span className="action-quick-btn__label">Me gusta</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          className={`action-quick-btn btn--anim-target ${optWatchlist ? 'is-active is-active--watch' : ''} ${watchAnim ? 'is-anim-watch' : ''}`}
+                          onClick={handleToggleWatchlist}
+                          aria-pressed={optWatchlist}
+                        >
+                          <span className="action-quick-btn__icon btn-anim-icon btn-anim-icon--watch">
+                            {optWatchlist ? '✓' : '⏱'}
+                          </span>
+                          <span className="action-quick-btn__label">
+                            {optWatchlist ? 'En lista' : 'Por escuchar'}
+                          </span>
+                        </button>
+                      </div>
+
+                      {/* Selector compacto de prioridad cuando está en «Por escuchar» */}
+                      {optWatchlist && (
+                        <div className="action-sheet__prio-inline">
+                          <span className="muted small">Prioridad:</span>
+                          <div className="priority-selector priority-selector--compact">
+                            {WATCHLIST_PRIORITIES.map((p) => (
+                              <button
+                                key={p.value}
+                                type="button"
+                                className={`priority-btn priority-btn--p${p.value} ${optPriority === p.value ? 'is-active' : ''}`}
+                                onClick={() => handleWatchlistPriority(p.value)}
+                              >
+                                {p.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* 3. Debajo: Añadir al diario, Recomendar a amigo, Escuchando ahora y Ver ficha */}
+                    <div className="action-sheet__list">
+                      <button
+                        type="button"
+                        className="action-sheet__item action-sheet__item--primary"
+                        onClick={handleOpenFullLog}
+                      >
+                        <span className="action-sheet__icon">＋</span>
+                        <span>Añadir al diario (reseña, fecha, etiquetas…)</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="action-sheet__item"
+                        onClick={() => {
+                          setError('');
+                          setSheetTab('recommend');
+                        }}
+                      >
+                        <span className="action-sheet__icon">💌</span>
+                        <span>Recomendar a un amigo</span>
+                      </button>
+                      <button
+                        type="button"
+                        className={`action-sheet__item btn--anim-target ${optListeningNow ? 'action-sheet__item--listening' : ''} ${listeningAnim ? 'is-anim-watch' : ''}`}
+                        onClick={handleToggleListeningNow}
+                        aria-pressed={optListeningNow}
+                      >
+                        <span className="action-sheet__icon btn-anim-icon btn-anim-icon--watch">🎧</span>
+                        <span>
+                          {optListeningNow
+                            ? 'Escuchando ahora (pulsar para quitar)'
+                            : 'Poner como «Escuchando ahora»'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        className="action-sheet__item"
+                        onClick={handleOpenAlbum}
+                      >
+                        <span className="action-sheet__icon">→</span>
+                        <span>Ver ficha del álbum</span>
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <div className="action-sheet__recommend">
+                    <input
+                      type="text"
+                      className="input input--compact"
+                      placeholder="Nota opcional (ej. «¡Tienes que escucharlo!»)"
+                      maxLength={300}
+                      value={recMessage}
+                      onChange={(e) => setRecMessage(e.target.value)}
+                    />
+
+                    {friends && friends.length > 5 && (
+                      <input
+                        type="search"
+                        className="input input--compact"
+                        placeholder="Filtrar amigos por nombre…"
+                        value={friendFilter}
+                        onChange={(e) => setFriendFilter(e.target.value)}
+                      />
+                    )}
+
+                    {friendsLoading ? (
+                      <div className="action-sheet__friends-empty">
+                        <span className="spinner" /> Cargando tu lista de amigos…
+                      </div>
+                    ) : !friends || friends.length === 0 ? (
+                      <div className="action-sheet__friends-empty">
+                        <p className="muted small">
+                          Todavía no sigues a ningún amigo. Sigue a otros usuarios para poder recomendarles álbumes.
+                        </p>
+                        <button
+                          type="button"
+                          className="btn btn--subtle btn--sm mt-xs"
+                          onClick={() => {
+                            close();
+                            navigate('/search');
+                          }}
+                        >
+                          Buscar amigos →
+                        </button>
+                      </div>
+                    ) : filteredFriends.length === 0 ? (
+                      <div className="action-sheet__friends-empty">
+                        <p className="muted small">No se encontraron amigos con «{friendFilter}».</p>
+                      </div>
+                    ) : (
+                      <div className="action-sheet__friends-list" role="list">
+                        {filteredFriends.map((f) => {
+                          const alreadySent = sentIds.has(f._id);
+                          const isSending = sendingId === f._id;
+                          return (
+                            <div key={f._id} className="action-sheet__friend-row" role="listitem">
+                              <div className="action-sheet__friend-info">
+                                {f.profilePicture ? (
+                                  <img src={f.profilePicture} alt="" className="avatar avatar--sm" />
+                                ) : (
+                                  <span className="avatar avatar--sm avatar--letter">
+                                    {f.username[0]?.toUpperCase()}
+                                  </span>
+                                )}
+                                <span className="action-sheet__friend-name">@{f.username}</span>
+                              </div>
+                              <button
+                                type="button"
+                                className={`btn btn--sm ${alreadySent ? 'btn--subtle' : 'btn--primary'}`}
+                                disabled={isSending || Boolean(sendingId)}
+                                onClick={() => handleRecommendToFriend(f)}
+                              >
+                                {isSending ? '…' : alreadySent ? '✓ Enviado' : 'Recomendar'}
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
               </>
             )}
 

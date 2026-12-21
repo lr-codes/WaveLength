@@ -18,6 +18,7 @@ import type {
   FollowedArtist,
   FollowingLiveItem,
   FollowSummary,
+  FriendRecommendation,
   LeaderboardPeriod,
   LeaderboardUserRow,
   LogEntry,
@@ -2298,15 +2299,16 @@ export async function importCsv(
   file: File,
   dryRun: boolean,
   onProgress?: (done: number, total: number, phase?: string) => void,
-  wishlistTags?: string[]
+  wishlistTags?: string[],
+  signal?: AbortSignal
 ): Promise<CsvImportResult> {
   if (isSupabaseConfigured()) {
     const { runCsvImport } = await import('../utils/csvImport');
-    return runCsvImport(file, dryRun, onProgress, wishlistTags);
+    return runCsvImport(file, dryRun, onProgress, wishlistTags, signal);
   }
   const fd = new FormData();
   fd.append('file', file);
-  return http.post<CsvImportResult>('/csv/import', fd, { params: { dryRun } }).then((r) => r.data);
+  return http.post<CsvImportResult>('/csv/import', fd, { params: { dryRun }, signal }).then((r) => r.data);
 }
 
 // =====================================================================
@@ -3327,6 +3329,120 @@ export async function updateBugReportStatus(id: string, status: BugReportStatus)
 export async function deleteBugReport(id: string): Promise<void> {
   if (!isSupabaseConfigured()) return;
   const { error } = await supabase.from('bug_reports').delete().eq('id', id);
+  if (error) throw new Error(error.message);
+}
+
+// =====================================================================
+// Recomendaciones de álbumes entre amigos
+// =====================================================================
+
+function mapFriendRecommendationRow(row: any): FriendRecommendation {
+  const senderRow = Array.isArray(row.sender) ? row.sender[0] : row.sender;
+  const albumRow = Array.isArray(row.album) ? row.album[0] : row.album;
+  return {
+    id: String(row.id),
+    sender: {
+      _id: String(senderRow?.id || row.sender_id || ''),
+      username: String(senderRow?.username || 'usuario'),
+      profilePicture: senderRow?.profile_picture || undefined,
+    },
+    recipientId: String(row.recipient_id || ''),
+    album: formatAlbum(albumRow || {}),
+    message: row.message || undefined,
+    status: (row.status || 'pending') as FriendRecommendation['status'],
+    createdAt: row.created_at || new Date().toISOString(),
+  };
+}
+
+export async function recommendAlbumToFriend(
+  recipientId: string,
+  mbid: string,
+  fallbackMeta?: AlbumFallbackMeta,
+  message?: string
+): Promise<void> {
+  if (!isSupabaseConfigured()) {
+    throw new Error('Supabase no está configurado.');
+  }
+  const { data: authData } = await supabase.auth.getUser();
+  const senderId = authData?.user?.id;
+  if (!senderId) throw new Error('Inicia sesión para recomendar álbumes.');
+  if (senderId === recipientId) throw new Error('No puedes recomendarte un álbum a ti mismo.');
+
+  const album = await ensureAlbumFastInDb(mbid, fallbackMeta);
+  const cleanMsg = message?.trim().slice(0, 300) || null;
+
+  const { error } = await supabase.from('album_recommendations').upsert(
+    {
+      sender_id: senderId,
+      recipient_id: recipientId,
+      album_id: album._id,
+      message: cleanMsg,
+      status: 'pending',
+      created_at: new Date().toISOString(),
+    },
+    { onConflict: 'sender_id,recipient_id,album_id' }
+  );
+
+  if (error) {
+    if (error.message?.toLowerCase().includes('album_recommendations') || error.code === '42P01') {
+      throw new Error(
+        'Ejecuta la migración 0009_album_recommendations.sql en Supabase para activar las recomendaciones entre amigos.'
+      );
+    }
+    throw new Error(error.message || 'No se pudo enviar la recomendación.');
+  }
+}
+
+export async function getRecommendedRecipientIdsForAlbum(mbid: string): Promise<string[]> {
+  if (!isSupabaseConfigured() || !mbid) return [];
+  const { data: authData } = await supabase.auth.getUser();
+  const senderId = authData?.user?.id;
+  if (!senderId) return [];
+
+  const { data: albumRow } = await supabase.from('albums').select('id').eq('mbid', mbid).maybeSingle();
+  if (!albumRow?.id) return [];
+
+  const { data, error } = await supabase
+    .from('album_recommendations')
+    .select('recipient_id')
+    .eq('sender_id', senderId)
+    .eq('album_id', albumRow.id);
+
+  if (error || !data) return [];
+  return data.map((r: any) => String(r.recipient_id));
+}
+
+export async function getReceivedFriendRecommendations(): Promise<FriendRecommendation[]> {
+  if (!isSupabaseConfigured()) return [];
+  const { data: authData } = await supabase.auth.getUser();
+  const myId = authData?.user?.id;
+  if (!myId) return [];
+
+  const { data, error } = await supabase
+    .from('album_recommendations')
+    .select(
+      'id, sender_id, recipient_id, message, status, created_at, sender:profiles!album_recommendations_sender_id_fkey(id, username, profile_picture), album:albums(*)'
+    )
+    .eq('recipient_id', myId)
+    .eq('status', 'pending')
+    .order('created_at', { ascending: false })
+    .limit(50);
+
+  if (error || !data) return [];
+  return data
+    .filter((r: any) => r.album && r.sender)
+    .map(mapFriendRecommendationRow);
+}
+
+export async function updateFriendRecommendationStatus(
+  id: string,
+  status: 'accepted' | 'dismissed'
+): Promise<void> {
+  if (!isSupabaseConfigured()) return;
+  const { error } = await supabase
+    .from('album_recommendations')
+    .update({ status })
+    .eq('id', id);
   if (error) throw new Error(error.message);
 }
 

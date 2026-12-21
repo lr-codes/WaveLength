@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type TouchEvent } from 'react';
 import { createPortal } from 'react-dom';
+import { useNavigate } from 'react-router-dom';
+import * as api from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
+import { useLogModal } from '../../context/LogModalContext';
 import { useSpotifySuggestions } from '../../context/SpotifySuggestionsContext';
-import type { Suggestion } from '../../types';
+import type { FriendRecommendation, Suggestion } from '../../types';
 import { FALLBACK_COVER, formatDate } from '../../utils/helpers';
 
 const MAX_VISIBLE = 4;
@@ -264,10 +267,123 @@ function NotificationItem({
   );
 }
 
-/** Campana y centro de notificaciones (4 visibles a la vez, con cola dinámica). */
+interface FriendRecNotificationProps {
+  rec: FriendRecommendation;
+  busy: boolean;
+  onWatchlist: () => void;
+  onOpenAlbum: () => void;
+  onDismiss: () => void;
+}
+
+function FriendRecNotificationItem({
+  rec,
+  busy,
+  onWatchlist,
+  onOpenAlbum,
+  onDismiss,
+}: FriendRecNotificationProps) {
+  const [removing, setRemoving] = useState(false);
+  const timerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    };
+  }, []);
+
+  const triggerRemove = () => {
+    if (removing) return;
+    setRemoving(true);
+    timerRef.current = window.setTimeout(() => {
+      onDismiss();
+    }, REMOVE_ANIMATION_MS);
+  };
+
+  const relTime = formatRelativeTime(rec.createdAt);
+
+  return (
+    <div
+      className={`notif-item ${removing ? 'notif-item--removing' : ''}`}
+      role="listitem"
+    >
+      <div className="notif-item__card">
+        <img
+          src={rec.album.coverImage || FALLBACK_COVER}
+          alt={rec.album.title}
+          className="notif-item__cover"
+          onClick={onOpenAlbum}
+          style={{ cursor: 'pointer' }}
+          onError={(e) => {
+            e.currentTarget.src = FALLBACK_COVER;
+          }}
+        />
+
+        <div className="notif-item__body">
+          <div className="notif-item__top">
+            <span className="notif-item__meta">
+              <span className="notif-item__dot notif-item__dot--friend" aria-hidden="true" />
+              💌 @{rec.sender.username} te recomendó
+              {relTime ? ` · ${relTime}` : ''}
+            </span>
+
+            <button
+              type="button"
+              className="notif-item__trash"
+              aria-label={`Descartar recomendación de ${rec.album.title}`}
+              title="Descartar"
+              onClick={triggerRemove}
+            >
+              <TrashIcon size={15} />
+            </button>
+          </div>
+
+          <p
+            className="notif-item__title"
+            title={rec.album.title}
+            onClick={onOpenAlbum}
+            style={{ cursor: 'pointer' }}
+          >
+            {rec.album.title}
+          </p>
+          <p className="notif-item__artist" title={rec.album.artist}>
+            {rec.album.artist}
+          </p>
+          {rec.message && (
+            <p className="notif-item__quote">«{rec.message}»</p>
+          )}
+
+          <div className="notif-item__actions">
+            <button
+              type="button"
+              className="btn btn--primary btn--sm notif-item__btn"
+              disabled={busy || removing}
+              onClick={onWatchlist}
+            >
+              ⏱ Por escuchar
+            </button>
+            <button
+              type="button"
+              className="btn btn--subtle btn--sm notif-item__btn"
+              disabled={removing}
+              onClick={onOpenAlbum}
+            >
+              → Ver álbum
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Campana y centro de notificaciones (recomendaciones de amigos + sugerencias de Spotify). */
 export default function SuggestionsBell() {
-  const { user } = useAuth();
+  const { user, refreshUser } = useAuth();
+  const { notifyChange, showToast } = useLogModal();
+  const navigate = useNavigate();
   const { suggestions, busyId, refresh, addToWatchlist, rateNow, dismiss } = useSpotifySuggestions();
+  const [friendRecs, setFriendRecs] = useState<FriendRecommendation[]>([]);
+  const [friendBusyId, setFriendBusyId] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const bellRef = useRef<HTMLDivElement>(null);
@@ -275,8 +391,43 @@ export default function SuggestionsBell() {
   const isMobile = useIsMobile(768);
   const connected = !!user?.spotify?.connected;
 
-  const visibleSuggestions = suggestions.slice(0, MAX_VISIBLE);
-  const remainingCount = Math.max(0, suggestions.length - MAX_VISIBLE);
+  const loadFriendRecs = useCallback(async () => {
+    if (!user) {
+      setFriendRecs([]);
+      return;
+    }
+    try {
+      const list = await api.getReceivedFriendRecommendations();
+      setFriendRecs(list);
+    } catch {
+      // Silencioso si la tabla aún no existe
+    }
+  }, [user]);
+
+  useEffect(() => {
+    if (!user) {
+      setFriendRecs([]);
+      return;
+    }
+    loadFriendRecs();
+    const timer = window.setInterval(loadFriendRecs, 90_000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') loadFriendRecs();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [user, loadFriendRecs]);
+
+  const activeSpotify = connected ? suggestions : [];
+  const totalCount = friendRecs.length + activeSpotify.length;
+  const visibleFriendRecs = friendRecs.slice(0, MAX_VISIBLE);
+  const spotifySlots = Math.max(0, MAX_VISIBLE - visibleFriendRecs.length);
+  const visibleSuggestions = activeSpotify.slice(0, spotifySlots);
+  const visibleCount = visibleFriendRecs.length + visibleSuggestions.length;
+  const remainingCount = Math.max(0, totalCount - visibleCount);
 
   useEffect(() => {
     if (!open) return;
@@ -310,16 +461,45 @@ export default function SuggestionsBell() {
     };
   }, [open, isMobile]);
 
-  if (!connected) return null;
+  if (!user) return null;
 
   const handleRefresh = async () => {
     if (refreshing) return;
     setRefreshing(true);
     try {
-      await refresh();
+      await Promise.all([
+        loadFriendRecs(),
+        connected ? refresh() : Promise.resolve(),
+      ]);
     } finally {
       setRefreshing(false);
     }
+  };
+
+  const handleFriendWatchlist = async (rec: FriendRecommendation) => {
+    if (friendBusyId) return;
+    setFriendBusyId(rec.id);
+    try {
+      await api.addToWatchlist(rec.album.mbid, 2, {
+        title: rec.album.title,
+        artist: rec.album.artist,
+        coverImage: rec.album.coverImage,
+        releaseDate: rec.album.releaseDate,
+      });
+      await api.updateFriendRecommendationStatus(rec.id, 'accepted').catch(() => undefined);
+      setFriendRecs((prev) => prev.filter((x) => x.id !== rec.id));
+      refreshUser().catch(() => undefined);
+      notifyChange(`«${rec.album.title}» añadido a Por escuchar`);
+    } catch (err) {
+      showToast(api.errorMessage(err, 'No se pudo añadir a Por escuchar'));
+    } finally {
+      setFriendBusyId(null);
+    }
+  };
+
+  const handleFriendDismiss = async (id: string) => {
+    setFriendRecs((prev) => prev.filter((x) => x.id !== id));
+    await api.updateFriendRecommendationStatus(id, 'dismissed').catch(() => undefined);
   };
 
   const panelContent = (
@@ -334,11 +514,11 @@ export default function SuggestionsBell() {
       <div className="notif-panel__header">
         <div className="notif-panel__heading">
           <h3 className="notif-panel__title">Notificaciones</h3>
-          {suggestions.length > 0 && (
+          {totalCount > 0 && (
             <span className="notif-panel__count">
-              {suggestions.length > MAX_VISIBLE
-                ? `${visibleSuggestions.length} de ${suggestions.length}`
-                : suggestions.length}
+              {totalCount > MAX_VISIBLE
+                ? `${visibleCount} de ${totalCount}`
+                : totalCount}
             </span>
           )}
         </div>
@@ -349,7 +529,7 @@ export default function SuggestionsBell() {
             className={`notif-panel__icon-btn ${refreshing ? 'is-spinning' : ''}`}
             onClick={handleRefresh}
             aria-label="Actualizar notificaciones"
-            title="Comprobar Spotify ahora"
+            title="Comprobar notificaciones ahora"
           >
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M21 12a9 9 0 1 1-2.64-6.36" />
@@ -371,7 +551,7 @@ export default function SuggestionsBell() {
         </div>
       </div>
 
-      {suggestions.length === 0 ? (
+      {totalCount === 0 ? (
         <div className="notif-panel__empty">
           <div className="notif-panel__empty-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.6">
@@ -381,18 +561,33 @@ export default function SuggestionsBell() {
           </div>
           <p className="notif-panel__empty-title">Todo al día</p>
           <p className="notif-panel__empty-desc">
-            Cuando escuches en torno al 70% de un álbum en Spotify aparecerá aquí para valorarlo o guardarlo.
+            Cuando un amigo te recomiende un álbum{connected ? ' o escuches en torno al 70% de un disco en Spotify' : ''} aparecerá aquí.
           </p>
         </div>
       ) : (
         <>
           <p className="notif-panel__hint">
-            {isMobile
-              ? 'Desliza a la izquierda sobre un aviso para eliminarlo'
-              : 'Detectado en Spotify (≥ 65%) · Pulsa la papelera para descartar'}
+            {friendRecs.length > 0 && activeSpotify.length === 0
+              ? 'Recomendaciones de tus amigos · Pulsa la papelera para descartar'
+              : isMobile
+                ? 'Desliza a la izquierda sobre un aviso para eliminarlo'
+                : 'Recomendaciones y avisos de Spotify · Pulsa la papelera para descartar'}
           </p>
 
           <div className="notif-list" role="list">
+            {visibleFriendRecs.map((rec) => (
+              <FriendRecNotificationItem
+                key={rec.id}
+                rec={rec}
+                busy={friendBusyId === rec.id}
+                onWatchlist={() => handleFriendWatchlist(rec)}
+                onOpenAlbum={() => {
+                  setOpen(false);
+                  navigate(`/album/${rec.album.mbid}`);
+                }}
+                onDismiss={() => handleFriendDismiss(rec.id)}
+              />
+            ))}
             {visibleSuggestions.map((s) => (
               <NotificationItem
                 key={s._id}
@@ -427,7 +622,7 @@ export default function SuggestionsBell() {
         type="button"
         id="suggestions-bell"
         className={`icon-btn bell__btn ${open ? 'bell__btn--active' : ''}`}
-        aria-label={`Notificaciones${suggestions.length > 0 ? ` (${suggestions.length} pendientes)` : ''}`}
+        aria-label={`Notificaciones${totalCount > 0 ? ` (${totalCount} pendientes)` : ''}`}
         aria-expanded={open}
         aria-haspopup="dialog"
         onClick={() => setOpen((v) => !v)}
@@ -436,9 +631,9 @@ export default function SuggestionsBell() {
           <path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
           <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
         </svg>
-        {suggestions.length > 0 && (
+        {totalCount > 0 && (
           <span className="bell__dot" aria-hidden="true">
-            {suggestions.length > 99 ? '99+' : suggestions.length}
+            {totalCount > 99 ? '99+' : totalCount}
           </span>
         )}
       </button>

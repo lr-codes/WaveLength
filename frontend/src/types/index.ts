@@ -167,6 +167,7 @@ export interface CsvImportResult {
   duplicates: number;
   watchlistAdded?: number;
   tagsUpdated?: number;
+  failedCount?: number;
   unmatched: { row: number; artist: string; title: string }[];
   preview: {
     artist: string;
@@ -307,6 +308,16 @@ export interface CommunityLeaderboard {
     usersCount: number;
     totalAlbumLogs: number;
   };
+}
+
+export interface FriendRecommendation {
+  id: string;
+  sender: PublicUserRef;
+  recipientId: string;
+  album: Album;
+  message?: string;
+  status: 'pending' | 'accepted' | 'dismissed';
+  createdAt: string;
 }
 
 export type BugReportCategory = 'visual' | 'crash' | 'spotify' | 'profile' | 'other';
