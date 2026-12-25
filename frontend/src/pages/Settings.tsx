@@ -40,6 +40,7 @@ export default function Settings() {
   const [result, setResult] = useState<CsvImportResult | null>(null);
   const [wishlistTagList, setWishlistTagList] = useState<string[]>([]);
   const [wishlistTagDraft, setWishlistTagDraft] = useState('');
+  const [exportIncludeWatchlist, setExportIncludeWatchlist] = useState(true);
   const [busy, setBusy] = useState<'' | 'dry' | 'import' | 'export' | 'unlink'>('');
   const [csvProgress, setCsvProgress] = useState<{ done: number; total: number; phase?: string } | null>(null);
   const [spotifyStatus, setSpotifyStatus] = useState<{ configured: boolean; redirectUri: string } | null>(null);
@@ -269,13 +270,14 @@ export default function Settings() {
   const doExport = async () => {
     setBusy('export');
     try {
-      const blob = await api.exportCsv();
+      const blob = await api.exportCsv({ includeWatchlist: exportIncludeWatchlist });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
       a.download = `wavelength-${user?.username}-${new Date().toISOString().slice(0, 10)}.csv`;
       a.click();
       URL.revokeObjectURL(url);
+      setToast({ type: 'ok', msg: 'CSV completo descargado correctamente.' });
     } catch (err) {
       setToast({ type: 'err', msg: api.errorMessage(err) });
     } finally {
@@ -674,13 +676,22 @@ export default function Settings() {
       <section className="card glass">
         <h2>Importar / Exportar</h2>
         <p className="muted small">
-          Exporta tu diario en CSV o importa desde Wavelength o Rate Your Music (RYM), incluyendo{' '}
-          <strong>Wishlist</strong> (<code>Ownership = w</code>) y <strong>etiquetas (Tags)</strong>.
+          Exporta toda tu colección en CSV completo (artista, álbum, fecha de lanzamiento, géneros, nota 0.5–5 y 1–10,
+          fecha de escucha en el diario, reseña, etiquetas, listas, Top 5, Por escuchar, notas medias, MBID, Spotify ID y
+          portada) o importa desde Wavelength o Rate Your Music (RYM).
         </p>
-        <div className="settings__export">
-          <Button id="settings-export" variant="ghost" loading={busy === 'export'} onClick={doExport}>
-            ⬇ Exportar CSV
+        <div className="settings__export" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.85rem' }}>
+          <Button id="settings-export" variant="subtle" loading={busy === 'export'} onClick={doExport}>
+            ⬇ Exportar colección completa (CSV)
           </Button>
+          <label className="checkbox" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
+            <input
+              type="checkbox"
+              checked={exportIncludeWatchlist}
+              onChange={(e) => setExportIncludeWatchlist(e.target.checked)}
+            />
+            <span className="small muted">Incluir también «Por escuchar» (watchlist)</span>
+          </label>
         </div>
 
         <details className="unmatched mt-sm mb-md">
