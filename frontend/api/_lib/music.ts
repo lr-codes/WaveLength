@@ -2122,6 +2122,25 @@ function formatGenreLabel(raw: string): string {
   return clean.replace(/(^|[\s-/])([a-záéíóúñ])/gi, (_, sep, ch) => `${sep}${ch.toUpperCase()}`);
 }
 
+const JUNK_MB_TAG_PATTERNS: RegExp[] = [
+  /\.(de|com|net|org|co\.uk|uk|fr|es|it|nl|jp|io|fm|tv|ru|br|pl|se|ch|at|info|biz)\b/i,
+  /^https?:\/\//i,
+  /^www\./i,
+  /^\d{2,4}s?$/i,
+  /^\d+\s*\+/i,
+  /\b(wochen|weeks|charts|offizielle|billboard|grammy|plattentests|rollingstone|metacritic|pitchfork|laut)\b/i,
+  /^top\s*\d+/i,
+  /\b\d+\s*\/\s*\d+\b/,
+  /[:@#_=?]/,
+];
+
+function isJunkMbTag(raw: string): boolean {
+  const lower = String(raw || '').trim().toLowerCase();
+  if (!lower || lower.length < 2 || lower.length > 34) return true;
+  if (NON_GENRE_TAGS.has(lower)) return true;
+  return JUNK_MB_TAG_PATTERNS.some((re) => re.test(lower));
+}
+
 function extractMusicBrainzGenres(rg: any, max = 6): string[] {
   const official: any[] = Array.isArray(rg?.genres) ? rg.genres : [];
   const tags: any[] = Array.isArray(rg?.tags) ? rg.tags : [];
@@ -2132,9 +2151,7 @@ function extractMusicBrainzGenres(rg: any, max = 6): string[] {
 
   for (const g of [...source].sort((a, b) => (Number(b.count) || 0) - (Number(a.count) || 0))) {
     const rawName = String(g?.name || '').trim();
-    const lower = rawName.toLowerCase();
-    if (!rawName || lower.length < 2 || lower.length > 34) continue;
-    if (/^\d{4}s?$/.test(lower) || NON_GENRE_TAGS.has(lower)) continue;
+    if (isJunkMbTag(rawName)) continue;
     const formatted = formatGenreLabel(rawName);
     const key = cleanGenreKey(formatted);
     if (!key || seen.has(key)) continue;

@@ -723,3 +723,153 @@ export function searchGenreNodes(term: string): { label: string; query: string; 
   }
   return out.slice(0, 18);
 }
+
+const JUNK_GENRE_EXACT = new Set([
+  'offizielle charts',
+  'deutsche charts',
+  'uk charts',
+  'us charts',
+  'billboard',
+  'billboard 200',
+  'grammy',
+  'grammy winner',
+  'grammy nominated',
+  'aoty',
+  'album of the year',
+  'best of',
+  'seen live',
+  'favorite',
+  'favourite',
+  'favorites',
+  'favourites',
+  'favorite albums',
+  'favourite albums',
+  'my favorite',
+  'loved',
+  'liked',
+  'owned',
+  'wishlist',
+  'want',
+  'spotify',
+  'apple music',
+  'deezer',
+  'tidal',
+  'bandcamp',
+  'soundcloud',
+  'youtube',
+  'discogs',
+  'pitchfork',
+  'metacritic',
+  'allmusic',
+  'rateyourmusic',
+  'rym',
+  'rolling stone',
+  'rollingstone',
+  'plattentests',
+  'laut',
+  'fantano',
+  'the needle drop',
+  'vinyl',
+  'cd',
+  'cassette',
+  'lp',
+  'ep',
+  'single',
+  'album',
+  'compilation',
+  'greatest hits',
+  'anthology',
+  'box set',
+  'deluxe',
+  'remaster',
+  'remastered',
+  'reissue',
+  'explicit',
+  'clean',
+  'censored',
+  'live',
+  'demo',
+  'bonus',
+  'english',
+  'german',
+  'deutsch',
+  'french',
+  'français',
+  'spanish',
+  'español',
+  'japanese',
+  'korean',
+  'italian',
+  'swedish',
+  'british',
+  'american',
+  'canadian',
+  'australian',
+  'uk',
+  'usa',
+  'us',
+  'female vocalists',
+  'male vocalists',
+  'singer',
+  'band',
+  'group',
+  'various artists',
+  'music',
+  'música',
+  'musica',
+  'other',
+  'misc',
+  'unknown',
+  'none',
+  'n/a',
+  'fixme',
+  'check',
+  'todo',
+]);
+
+const JUNK_GENRE_PATTERNS: RegExp[] = [
+  // Dominios web (.de, .com, .org, .co.uk, etc.)
+  /\.(de|com|net|org|co\.uk|uk|fr|es|it|nl|jp|io|fm|tv|ru|br|pl|se|ch|at|info|biz)\b/i,
+  /^https?:\/\//i,
+  /^www\./i,
+  // Años sueltos o décadas sin género ("2024", "1990s", "90s")
+  /^\d{2,4}s?$/i,
+  // Contadores / listas de semanas en charts ("5+ Wochen", "10+ weeks", "Top 10", "#1", "10/10")
+  /^\d+\s*\+/i,
+  /\b(wochen|weeks|charts|offizielle|billboard|grammy|plattentests|rollingstone|laut\.de|metacritic|pitchfork)\b/i,
+  /^top\s*\d+/i,
+  /\b\d+\s*\/\s*\d+\b/,
+  // Caracteres propios de etiquetas técnicas o de usuario, no de géneros
+  /[:@#_=?]/,
+];
+
+/**
+ * Determina si una etiqueta es un género musical legítimo (descartando tags basura
+ * de comunidad en MusicBrainz como sitios web `.de`, `5+ Wochen`, `Offizielle Charts`, etc.).
+ */
+export function isValidGenreTag(raw: string): boolean {
+  const s = String(raw || '').trim();
+  if (!s || s.length < 2 || s.length > 36) return false;
+  const low = s.toLowerCase().replace(/\s+/g, ' ');
+  if (JUNK_GENRE_EXACT.has(low)) return false;
+  for (const re of JUNK_GENRE_PATTERNS) {
+    if (re.test(low)) return false;
+  }
+  return true;
+}
+
+/** Limpia y deduplica un array de géneros eliminando etiquetas no musicales. */
+export function sanitizeGenres(genres?: string[] | null): string[] {
+  if (!Array.isArray(genres) || genres.length === 0) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of genres) {
+    const clean = String(raw || '').trim();
+    if (!isValidGenreTag(clean)) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean);
+  }
+  return out;
+}

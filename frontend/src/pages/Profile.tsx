@@ -326,8 +326,7 @@ export default function Profile() {
     if (!selectedFavGenre) return [];
     return uniqueAlbums
       .filter((e) => (e.album.genres || []).some((g) => g.toLowerCase() === selectedFavGenre.toLowerCase()))
-      .sort((a, b) => (b.rating ?? -1) - (a.rating ?? -1))
-      .slice(0, 10);
+      .sort((a, b) => (b.rating ?? -1) - (a.rating ?? -1));
   }, [uniqueAlbums, selectedFavGenre]);
 
   const openEditModal = () => {

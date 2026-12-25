@@ -48,6 +48,11 @@ export default function Settings() {
   const [pushBusy, setPushBusy] = useState<'' | 'toggle' | 'test'>('');
   const [pushFeedback, setPushFeedback] = useState<{ type: 'ok' | 'err'; msg: string } | null>(null);
   const [bugModalOpen, setBugModalOpen] = useState(false);
+  const [resetModalOpen, setResetModalOpen] = useState(false);
+  const [resetConfirmText, setResetConfirmText] = useState('');
+  const [resetIncludeWatchlist, setResetIncludeWatchlist] = useState(false);
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resetProgress, setResetProgress] = useState<{ deleted: number; total: number } | null>(null);
 
   const pushSupported = isPushSupported();
   const iosNeedsInstall = isIosDevice() && !isStandalonePwa();
@@ -355,6 +360,37 @@ export default function Settings() {
     } finally {
       setBusy('');
       setCsvProgress(null);
+    }
+  };
+
+  const handleResetCollection = async (e: FormEvent) => {
+    e.preventDefault();
+    if (resetBusy || resetConfirmText.trim().toUpperCase() !== 'REINICIAR') return;
+    setResetBusy(true);
+    setResetProgress({ deleted: 0, total: 0 });
+    try {
+      const res = await api.resetMyCollection({
+        includeWatchlist: resetIncludeWatchlist,
+        onProgress: (deleted, total) => setResetProgress({ deleted, total }),
+      });
+      await refreshUser().catch(() => undefined);
+      setResetModalOpen(false);
+      setResetConfirmText('');
+      setResetIncludeWatchlist(false);
+      const watchMsg =
+        res.deletedWatchlist > 0 ? ` y ${res.deletedWatchlist} álbumes de «Por escuchar»` : '';
+      setToast({
+        type: 'ok',
+        msg:
+          res.deletedEntries > 0 || res.deletedWatchlist > 0
+            ? `Colección reiniciada: eliminadas ${res.deletedEntries} entradas${watchMsg}.`
+            : 'Tu colección ya estaba vacía.',
+      });
+    } catch (err) {
+      setToast({ type: 'err', msg: api.errorMessage(err, 'No se pudo reiniciar la colección.') });
+    } finally {
+      setResetBusy(false);
+      setResetProgress(null);
     }
   };
 
@@ -926,6 +962,31 @@ export default function Settings() {
         )}
       </section>
 
+      {/* ZONA DE PELIGRO: REINICIAR COLECCIÓN */}
+      <section className="card settings-card" style={{ borderColor: 'rgba(239, 68, 68, 0.35)' }}>
+        <div className="bug-settings-row">
+          <div>
+            <h2>⚠️ Reiniciar colección de álbumes</h2>
+            <p className="muted small">
+              Elimina todos tus álbumes escuchados, valoraciones, reseñas, etiquetas y entradas del diario.
+              Tu cuenta, perfil y seguidores se mantienen intactos. Esta acción no se puede deshacer.
+            </p>
+          </div>
+          <Button
+            id="settings-reset-collection"
+            variant="danger"
+            size="sm"
+            onClick={() => {
+              setResetConfirmText('');
+              setResetIncludeWatchlist(false);
+              setResetModalOpen(true);
+            }}
+          >
+            🗑️ Reiniciar colección
+          </Button>
+        </div>
+      </section>
+
       {/* REPORTAR UN BUG */}
       <section className="card settings-card">
         <div className="bug-settings-row">
@@ -1101,6 +1162,105 @@ export default function Settings() {
           if (isCreator) loadBugReports();
         }}
       />
+
+      {resetModalOpen && (
+        <div
+          className="modal-backdrop"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget && !resetBusy) setResetModalOpen(false);
+          }}
+        >
+          <form
+            className="modal stack"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Reiniciar colección de álbumes"
+            onSubmit={handleResetCollection}
+          >
+            {!resetBusy && (
+              <button
+                type="button"
+                className="modal__close"
+                onClick={() => setResetModalOpen(false)}
+                aria-label="Cerrar"
+              >
+                ×
+              </button>
+            )}
+            <div>
+              <span className="eyebrow" style={{ color: '#f87171' }}>
+                ACCIÓN IRREVERSIBLE
+              </span>
+              <h2>¿Reiniciar toda tu colección?</h2>
+              <p className="muted small">
+                Se borrarán permanentemente todos los álbumes escuchados, notas, reseñas, etiquetas y entradas
+                del diario de <strong>@{user?.username}</strong>.
+              </p>
+            </div>
+
+            <label className="checkbox" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <input
+                type="checkbox"
+                checked={resetIncludeWatchlist}
+                disabled={resetBusy}
+                onChange={(e) => setResetIncludeWatchlist(e.target.checked)}
+              />
+              <span className="small">Vaciar también mi lista «Por escuchar» (watchlist)</span>
+            </label>
+
+            <Input
+              id="settings-reset-confirm-input"
+              label="Escribe REINICIAR para confirmar"
+              placeholder="REINICIAR"
+              value={resetConfirmText}
+              disabled={resetBusy}
+              autoFocus
+              onChange={(e) => setResetConfirmText(e.target.value)}
+            />
+
+            {resetBusy && resetProgress && (
+              <div className="csv-progress">
+                <div>
+                  <span className="spinner" />{' '}
+                  {resetProgress.total > 0
+                    ? `Eliminando entradas (${resetProgress.deleted}/${resetProgress.total})…`
+                    : 'Preparando borrado…'}
+                </div>
+                {resetProgress.total > 0 && (
+                  <div className="csv-progress__bar">
+                    <div
+                      className="csv-progress__fill"
+                      style={{
+                        width: `${Math.min(100, Math.round((resetProgress.deleted / resetProgress.total) * 100))}%`,
+                      }}
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="modal__actions">
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={resetBusy}
+                onClick={() => setResetModalOpen(false)}
+              >
+                Cancelar
+              </Button>
+              <Button
+                id="settings-reset-confirm-btn"
+                type="submit"
+                variant="danger"
+                loading={resetBusy}
+                disabled={resetConfirmText.trim().toUpperCase() !== 'REINICIAR'}
+              >
+                Eliminar toda la colección
+              </Button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

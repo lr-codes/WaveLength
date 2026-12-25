@@ -4,6 +4,7 @@ import RatingDistribution, { BarChart } from './RatingDistribution';
 import { useAlbumTransition } from '../../context/AlbumTransitionContext';
 import { EmptyState } from '../common/Skeleton';
 import { FALLBACK_COVER, isCollectionOnlyEntry } from '../../utils/helpers';
+import { isValidGenreTag } from '../../utils/genres';
 import type { LogEntry, UserStats } from '../../types';
 
 interface Props {
@@ -19,7 +20,7 @@ const MONTHS_FULL = [
 
 function normalizeGenre(raw: string): string {
   const s = raw.trim();
-  if (!s) return '';
+  if (!s || !isValidGenreTag(s)) return '';
   const low = s.toLowerCase();
   if (low === 'hip-hop' || low === 'hip hop' || low === 'hip-hop/rap' || low === 'rap') return 'Hip Hop';
   if (low === 'r&b/soul' || low === 'r&b' || low === 'contemporary r&b') return 'R&B';

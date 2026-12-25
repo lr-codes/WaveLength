@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { supabase, isSupabaseConfigured } from './supabase';
 import { cachedFetch, getCached, invalidateCache, setCached } from '../utils/cache';
+import { isValidGenreTag, sanitizeGenres } from '../utils/genres';
 import type {
   Album,
   BugReport,
@@ -194,7 +195,7 @@ export function formatAlbum(row: any): Album {
     primaryType: row.primary_type || row.primaryType,
     secondaryTypes: row.secondary_types || row.secondaryTypes || [],
     coverImage: row.cover_image || row.coverImage,
-    genres: row.genres || [],
+    genres: sanitizeGenres(row.genres),
     tracks: row.tracks || [],
     spotifyId: row.spotify_id || row.spotifyId,
     averageRating: Number(row.average_rating ?? row.averageRating ?? 0),
@@ -1949,10 +1950,71 @@ export async function deleteEntry(id: string): Promise<{ ok: true }> {
   if (isSupabaseConfigured()) {
     const { error } = await supabase.from('log_entries').delete().eq('id', id);
     if (error) throw new Error(error.message);
+    invalidateUserDataCaches();
     return { ok: true };
   }
 
   return http.delete<{ ok: true }>(`/diary/${id}`).then((r) => r.data);
+}
+
+/**
+ * Elimina por completo todas las entradas de la colección/diario del usuario actual
+ * en lotes seguros (para no saturar el trigger de recálculo en colecciones grandes).
+ */
+export async function resetMyCollection(options?: {
+  includeWatchlist?: boolean;
+  onProgress?: (deleted: number, total: number) => void;
+}): Promise<{ deletedEntries: number; deletedWatchlist: number }> {
+  if (!isSupabaseConfigured()) {
+    throw new Error('Esta acción solo está disponible con Supabase configurado.');
+  }
+
+  const { data: authData, error: authErr } = await supabase.auth.getUser();
+  if (authErr || !authData?.user) {
+    throw new Error('Debes iniciar sesión para reiniciar tu colección.');
+  }
+  const uid = authData.user.id;
+
+  const entryRows = await fetchAllRows<{ id: string }>((from, to) =>
+    supabase
+      .from('log_entries')
+      .select('id', { count: 'exact' })
+      .eq('user_id', uid)
+      .order('id', { ascending: true })
+      .range(from, to)
+  );
+
+  const ids = entryRows.map((r) => r.id).filter(Boolean);
+  const total = ids.length;
+  let deletedEntries = 0;
+  options?.onProgress?.(0, total);
+
+  const BATCH_SIZE = 150;
+  for (let i = 0; i < ids.length; i += BATCH_SIZE) {
+    const batch = ids.slice(i, i + BATCH_SIZE);
+    const { error } = await supabase
+      .from('log_entries')
+      .delete()
+      .eq('user_id', uid)
+      .in('id', batch);
+    if (error) throw new Error(error.message);
+    deletedEntries += batch.length;
+    options?.onProgress?.(deletedEntries, total);
+  }
+
+  let deletedWatchlist = 0;
+  if (options?.includeWatchlist) {
+    const { count } = await supabase
+      .from('watchlist')
+      .select('*', { count: 'exact', head: true })
+      .eq('user_id', uid);
+    const { error: wErr } = await supabase.from('watchlist').delete().eq('user_id', uid);
+    if (wErr) throw new Error(wErr.message);
+    deletedWatchlist = count || 0;
+  }
+
+  invalidateUserDataCaches();
+  return { deletedEntries, deletedWatchlist };
 }
 
 export async function getUserDiary(
@@ -3137,7 +3199,7 @@ export async function getPersonalizedRecommendations(
 // =====================================================================
 function normalizeLeaderboardGenre(raw: string): string {
   const s = String(raw || '').trim();
-  if (!s) return '';
+  if (!s || !isValidGenreTag(s)) return '';
   const low = s.toLowerCase();
   if (low === 'hip-hop' || low === 'hip hop' || low === 'hip-hop/rap' || low === 'rap') return 'Hip-Hop';
   if (low === 'r&b/soul' || low === 'r&b' || low === 'contemporary r&b') return 'R&B';
