@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import * as api from '../services/api';
 import { getCached } from '../utils/cache';
@@ -8,7 +8,7 @@ import { useAlbumTransition } from '../context/AlbumTransitionContext';
 import EntryRow from '../components/music/EntryRow';
 import AlbumCard from '../components/music/AlbumCard';
 import { EmptyState, SkeletonGrid, SkeletonRows } from '../components/common/Skeleton';
-import { FALLBACK_COVER, formatDate } from '../utils/helpers';
+import { entryUsername, FALLBACK_COVER, formatDate } from '../utils/helpers';
 import type {
   ArtistReleaseItem,
   FollowedArtist,
@@ -44,12 +44,15 @@ export default function Home() {
   );
   const [recent, setRecent] = useState<LogEntry[] | null>(() => getCached<LogEntry[]>('recent:activity'));
   const [followingFeed, setFollowingFeed] = useState<LogEntry[] | null>(
-    () => getCached<{ entries: LogEntry[]; followingCount: number }>('feed:following:30')?.entries ?? null
+    () => getCached<{ entries: LogEntry[]; followingCount: number }>('feed:following:60')?.entries ?? null
   );
   const [followingCount, setFollowingCount] = useState(
-    () => getCached<{ entries: LogEntry[]; followingCount: number }>('feed:following:30')?.followingCount ?? 0
+    () => getCached<{ entries: LogEntry[]; followingCount: number }>('feed:following:60')?.followingCount ?? 0
   );
   const [feedMode, setFeedMode] = useState<FeedMode>(() => (user ? 'following' : 'community'));
+  const [expandedFriends, setExpandedFriends] = useState<Record<string, number>>({});
+  const [visibleFriendsCount, setVisibleFriendsCount] = useState(6);
+  const [communityVisible, setCommunityVisible] = useState(6);
   const [friendsListening, setFriendsListening] = useState<FollowingLiveItem[]>([]);
   const [followedArtists, setFollowedArtists] = useState<FollowedArtist[]>(
     () => getCached<{ artists: FollowedArtist[]; releases: ArtistReleaseItem[] }>('radar:releases')?.artists ?? []
@@ -93,7 +96,7 @@ export default function Home() {
         setArtistReleases([]);
       });
     api
-      .getFollowingFeed(30)
+      .getFollowingFeed(60)
       .then((res) => {
         setFollowingFeed(res.entries);
         setFollowingCount(res.followingCount);
@@ -143,6 +146,52 @@ export default function Home() {
   const spotlight = featured?.trending?.[0] || featured?.classics?.[0];
   const activeFeed = user && feedMode === 'following' ? followingFeed : recent;
   const freshReleasesCount = (artistReleases || []).filter((r) => r.isNew || r.isUpcoming).length;
+
+  // Agrupar escuchas de amigos por usuario manteniendo el orden cronológico de su último álbum
+  const friendGroups = useMemo(() => {
+    if (!followingFeed?.length) return [];
+    const map = new Map<
+      string,
+      { userId: string; username: string; entries: LogEntry[]; seenAlbums: Set<string> }
+    >();
+
+    for (const entry of followingFeed) {
+      const uid = typeof entry.user === 'string' ? entry.user : entry.user?._id;
+      if (!uid) continue;
+      const uname = entryUsername(entry) || 'usuario';
+      const albumKey = entry.album?.mbid || entry.album?._id || entry._id;
+
+      let group = map.get(uid);
+      if (!group) {
+        group = { userId: uid, username: uname, entries: [], seenAlbums: new Set() };
+        map.set(uid, group);
+      }
+      if (group.seenAlbums.has(albumKey)) continue;
+      group.seenAlbums.add(albumKey);
+      group.entries.push(entry);
+    }
+
+    return Array.from(map.values()).map(({ userId, username, entries }) => ({
+      userId,
+      username,
+      entries,
+    }));
+  }, [followingFeed]);
+
+  const handleExpandFriend = (userId: string) => {
+    setExpandedFriends((prev) => ({
+      ...prev,
+      [userId]: (prev[userId] || 0) + 4,
+    }));
+  };
+
+  const handleCollapseFriend = (userId: string) => {
+    setExpandedFriends((prev) => {
+      const next = { ...prev };
+      delete next[userId];
+      return next;
+    });
+  };
 
   return (
     <div className="home-container">
@@ -229,7 +278,7 @@ export default function Home() {
                 <span className="section__label">MOTOR PERSONALIZADO</span>
                 <strong>✨ Recomendaciones para ti</strong>
                 <p className="muted small">
-                  Álbumes y artistas similares según tus hábitos recientes, discos ≥ 4★ y géneros favoritos.
+                  Álbumes y artistas afines basados en toda tu colección de álbumes escuchados y hábitos recientes.
                 </p>
               </div>
               <span className="btn btn--primary btn--sm">Descubrir →</span>
@@ -247,65 +296,186 @@ export default function Home() {
           </Link>
         </div>
 
-        {/* Radar de nuevos lanzamientos de tus artistas seguidos */}
-        {user && followedArtists.length > 0 && (
-          <section className="section">
+        {/* Feed de amigos / comunidad (primero en Inicio) + Tus últimas escuchas */}
+        <div className="two-col">
+          <section className="section" style={{ marginTop: 0 }}>
             <div className="section__head">
               <div>
                 <span className="section__label">
-                  ARTISTAS SEGUIDOS · RADAR DE LANZAMIENTOS
-                  {freshReleasesCount > 0 ? ` · ${freshReleasesCount} ${freshReleasesCount === 1 ? 'NOVEDAD' : 'NOVEDADES'}` : ''}
+                  {user && feedMode === 'following' ? 'AMIGOS · SIGUIENDO' : 'COMUNIDAD'}
                 </span>
-                <h2>Últimos lanzamientos de tus artistas</h2>
+                <h2>
+                  {user && feedMode === 'following'
+                    ? 'Últimas escuchas de tus amigos'
+                    : 'Reseñas y actividad reciente'}
+                </h2>
               </div>
-              <button
-                type="button"
-                className="btn btn--ghost btn--sm"
-                onClick={() => setArtistsModalOpen(true)}
-              >
-                Artistas seguidos ({followedArtists.length})
-              </button>
+              {user && (
+                <div className="segmented" role="tablist" aria-label="Tipo de feed">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={feedMode === 'following'}
+                    className={feedMode === 'following' ? 'is-active' : ''}
+                    onClick={() => setFeedMode('following')}
+                  >
+                    Siguiendo
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={feedMode === 'community'}
+                    className={feedMode === 'community' ? 'is-active' : ''}
+                    onClick={() => setFeedMode('community')}
+                  >
+                    Comunidad
+                  </button>
+                </div>
+              )}
             </div>
 
-            {artistReleases === null ? (
-              <SkeletonGrid count={6} />
-            ) : artistReleases.length === 0 ? (
-              <EmptyState>
-                No hay lanzamientos recientes disponibles de los artistas que sigues todavía.
-              </EmptyState>
-            ) : (
-              <div className="poster-row">
-                {artistReleases.slice(0, 12).map((r) => {
-                  const badgeText = r.isUpcoming
-                    ? 'PRÓXIMO'
-                    : r.isNew
-                      ? 'NUEVO'
-                      : r.primaryType && r.primaryType !== 'Album'
-                        ? r.primaryType
-                        : undefined;
+            {activeFeed === null ? (
+              <SkeletonRows count={4} />
+            ) : activeFeed.length === 0 ? (
+              user && feedMode === 'following' ? (
+                <EmptyState>
+                  <p>
+                    {followingCount === 0
+                      ? 'Todavía no sigues a nadie.'
+                      : 'Las personas a las que sigues aún no han registrado escuchas.'}
+                  </p>
+                  <p className="small muted mt-xs">
+                    Busca usuarios en Buscar para seguirlos y ver aquí sus valoraciones, reseñas y lo que escuchan ahora mismo.
+                  </p>
+                  <div className="home-empty-actions mt-sm">
+                    <Link to="/search" className="btn btn--primary btn--sm">
+                      Buscar usuarios →
+                    </Link>
+                    <button
+                      type="button"
+                      className="btn btn--ghost btn--sm"
+                      onClick={() => setFeedMode('community')}
+                    >
+                      Ver comunidad global
+                    </button>
+                  </div>
+                </EmptyState>
+              ) : (
+                <EmptyState>
+                  <p>Aún no hay reseñas en la comunidad.</p>
+                  <p className="small muted">¡Busca cualquier álbum y sé el primero en calificarlo con tus estrellas!</p>
+                </EmptyState>
+              )
+            ) : user && feedMode === 'following' ? (
+              <div className="stack">
+                {friendGroups.slice(0, visibleFriendsCount).map((group) => {
+                  const latest = group.entries[0];
+                  const extraEntries = group.entries.slice(1);
+                  const shownExtra = expandedFriends[group.userId] || 0;
+                  const visibleExtra = extraEntries.slice(0, shownExtra);
+                  const remaining = Math.max(0, extraEntries.length - shownExtra);
+
                   return (
-                    <div key={`${r.artistId}-${r.mbid}`} className="radar-item">
-                      <AlbumCard
-                        mbid={r.mbid}
-                        title={r.title}
-                        artist={r.artist}
-                        coverImage={r.coverImage}
-                        releaseDate={r.releaseDate}
-                        badge={badgeText}
-                      />
-                      {r.releaseDate && (
-                        <span className="radar-item__date muted">
-                          {formatDate(r.releaseDate)}
-                          {r.primaryType ? ` · ${r.primaryType}` : ''}
-                        </span>
+                    <div key={group.userId} className="friend-activity-group">
+                      <EntryRow entry={latest} showUser showReviewActions />
+
+                      {visibleExtra.length > 0 && (
+                        <div className="friend-activity-group__extra">
+                          {visibleExtra.map((entry) => (
+                            <EntryRow key={entry._id} entry={entry} showUser showReviewActions />
+                          ))}
+                        </div>
+                      )}
+
+                      {extraEntries.length > 0 && (
+                        <div className="friend-activity-group__actions">
+                          {remaining > 0 && (
+                            <button
+                              type="button"
+                              className="friend-activity-group__btn"
+                              onClick={() => handleExpandFriend(group.userId)}
+                            >
+                              {shownExtra === 0
+                                ? `Más actividad de @${group.username} (+${remaining})`
+                                : `Ver más de @${group.username} (+${remaining})`}
+                            </button>
+                          )}
+                          {shownExtra > 0 && (
+                            <button
+                              type="button"
+                              className="friend-activity-group__btn friend-activity-group__btn--muted"
+                              onClick={() => handleCollapseFriend(group.userId)}
+                            >
+                              Ocultar ▴
+                            </button>
+                          )}
+                        </div>
                       )}
                     </div>
                   );
                 })}
+
+                {friendGroups.length > visibleFriendsCount && (
+                  <button
+                    type="button"
+                    className="btn btn--ghost btn--sm"
+                    onClick={() => setVisibleFriendsCount((n) => n + 6)}
+                  >
+                    Ver más amigos ({friendGroups.length - visibleFriendsCount} más)
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="stack">
+                {activeFeed.slice(0, communityVisible).map((e) => (
+                  <EntryRow key={e._id} entry={e} showUser showReviewActions />
+                ))}
+                {activeFeed.length > communityVisible && (
+                  <button
+                    type="button"
+                    className="btn btn--ghost btn--sm"
+                    onClick={() => setCommunityVisible((n) => n + 8)}
+                  >
+                    Más actividad ({activeFeed.length - communityVisible} más)
+                  </button>
+                )}
               </div>
             )}
           </section>
-        )}
+
+          {user && (
+            <aside className="section" style={{ marginTop: 0 }}>
+              <div className="section__head">
+                <div>
+                  <span className="section__label">TU DIARIO</span>
+                  <h2>Tus últimas escuchas</h2>
+                </div>
+                <Link to={`/u/${user.username}`} id="home-see-diary" className="link-more">Ver todo →</Link>
+              </div>
+              {mine === null ? (
+                <SkeletonGrid count={4} />
+              ) : mine.length === 0 ? (
+                <EmptyState>
+                  <p>Tu diario está vacío.</p>
+                  <p className="small muted">Pulsa «+ Registrar escucha» en cualquier portada.</p>
+                </EmptyState>
+              ) : (
+                <div className="album-grid album-grid--sm">
+                  {mine.map((e) => (
+                    <AlbumCard
+                      key={e._id}
+                      mbid={e.album.mbid}
+                      title={e.album.title}
+                      artist={e.album.artist}
+                      coverImage={e.album.coverImage}
+                      rating={e.rating}
+                    />
+                  ))}
+                </div>
+              )}
+            </aside>
+          )}
+        </div>
 
         {/* Qué están escuchando ahora tus seguidos (Spotify público en directo o álbum fijado) */}
         {user && friendsListening.length > 0 && (
@@ -401,118 +571,65 @@ export default function Home() {
           </section>
         )}
 
-        {/* Feed de seguidos / comunidad + Tus últimas escuchas */}
-        <div className="two-col mt-xl">
-          <section className="section" style={{ marginTop: 0 }}>
+        {/* Radar de nuevos lanzamientos de tus artistas seguidos */}
+        {user && followedArtists.length > 0 && (
+          <section className="section">
             <div className="section__head">
               <div>
                 <span className="section__label">
-                  {user && feedMode === 'following' ? 'TU FEED' : 'COMUNIDAD'}
+                  ARTISTAS SEGUIDOS · RADAR DE LANZAMIENTOS
+                  {freshReleasesCount > 0 ? ` · ${freshReleasesCount} ${freshReleasesCount === 1 ? 'NOVEDAD' : 'NOVEDADES'}` : ''}
                 </span>
-                <h2>
-                  {user && feedMode === 'following'
-                    ? 'Actividad de seguidos'
-                    : 'Reseñas y actividad reciente'}
-                </h2>
+                <h2>Últimos lanzamientos de tus artistas</h2>
               </div>
-              {user && (
-                <div className="segmented" role="tablist" aria-label="Tipo de feed">
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={feedMode === 'following'}
-                    className={feedMode === 'following' ? 'is-active' : ''}
-                    onClick={() => setFeedMode('following')}
-                  >
-                    Siguiendo
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={feedMode === 'community'}
-                    className={feedMode === 'community' ? 'is-active' : ''}
-                    onClick={() => setFeedMode('community')}
-                  >
-                    Comunidad
-                  </button>
-                </div>
-              )}
+              <button
+                type="button"
+                className="btn btn--ghost btn--sm"
+                onClick={() => setArtistsModalOpen(true)}
+              >
+                Artistas seguidos ({followedArtists.length})
+              </button>
             </div>
 
-            {activeFeed === null ? (
-              <SkeletonRows count={4} />
-            ) : activeFeed.length === 0 ? (
-              user && feedMode === 'following' ? (
-                <EmptyState>
-                  <p>
-                    {followingCount === 0
-                      ? 'Todavía no sigues a nadie.'
-                      : 'Las personas a las que sigues aún no han registrado escuchas.'}
-                  </p>
-                  <p className="small muted mt-xs">
-                    Busca usuarios en Buscar para seguirlos y ver aquí sus valoraciones, reseñas y lo que escuchan ahora mismo.
-                  </p>
-                  <div className="home-empty-actions mt-sm">
-                    <Link to="/search" className="btn btn--primary btn--sm">
-                      Buscar usuarios →
-                    </Link>
-                    <button
-                      type="button"
-                      className="btn btn--ghost btn--sm"
-                      onClick={() => setFeedMode('community')}
-                    >
-                      Ver comunidad global
-                    </button>
-                  </div>
-                </EmptyState>
-              ) : (
-                <EmptyState>
-                  <p>Aún no hay reseñas en la comunidad.</p>
-                  <p className="small muted">¡Busca cualquier álbum y sé el primero en calificarlo con tus estrellas!</p>
-                </EmptyState>
-              )
+            {artistReleases === null ? (
+              <SkeletonGrid count={6} />
+            ) : artistReleases.length === 0 ? (
+              <EmptyState>
+                No hay lanzamientos recientes disponibles de los artistas que sigues todavía.
+              </EmptyState>
             ) : (
-              <div className="stack">
-                {activeFeed.map((e) => (
-                  <EntryRow key={e._id} entry={e} showUser showReviewActions />
-                ))}
+              <div className="poster-row">
+                {artistReleases.slice(0, 12).map((r) => {
+                  const badgeText = r.isUpcoming
+                    ? 'PRÓXIMO'
+                    : r.isNew
+                      ? 'NUEVO'
+                      : r.primaryType && r.primaryType !== 'Album'
+                        ? r.primaryType
+                        : undefined;
+                  return (
+                    <div key={`${r.artistId}-${r.mbid}`} className="radar-item">
+                      <AlbumCard
+                        mbid={r.mbid}
+                        title={r.title}
+                        artist={r.artist}
+                        coverImage={r.coverImage}
+                        releaseDate={r.releaseDate}
+                        badge={badgeText}
+                      />
+                      {r.releaseDate && (
+                        <span className="radar-item__date muted">
+                          {formatDate(r.releaseDate)}
+                          {r.primaryType ? ` · ${r.primaryType}` : ''}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </section>
-
-          {user && (
-            <aside className="section" style={{ marginTop: 0 }}>
-              <div className="section__head">
-                <div>
-                  <span className="section__label">TU DIARIO</span>
-                  <h2>Tus últimas escuchas</h2>
-                </div>
-                <Link to={`/u/${user.username}`} id="home-see-diary" className="link-more">Ver todo →</Link>
-              </div>
-              {mine === null ? (
-                <SkeletonGrid count={4} />
-              ) : mine.length === 0 ? (
-                <EmptyState>
-                  <p>Tu diario está vacío.</p>
-                  <p className="small muted">Pulsa «+ Registrar escucha» en cualquier portada.</p>
-                </EmptyState>
-              ) : (
-                <div className="album-grid album-grid--sm">
-                  {mine.map((e) => (
-                    <AlbumCard
-                      key={e._id}
-                      mbid={e.album.mbid}
-                      title={e.album.title}
-                      artist={e.album.artist}
-                      coverImage={e.album.coverImage}
-                      rating={e.rating}
-                    />
-                  ))}
-                </div>
-              )}
-            </aside>
-          )}
-        </div>
+        )}
 
         {/* Popular This Week */}
         <section className="section">

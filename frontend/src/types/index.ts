@@ -276,8 +276,11 @@ export interface TasteProfileSummary {
   recentArtists: string[];
   recentGenres: string[];
   topRatedArtists: string[];
+  topCollectionArtists?: string[];
   topGenres: string[];
   totalDiaryAlbums: number;
+  totalCollectionAlbums?: number;
+  totalRatedAlbums?: number;
   usedSpotify: boolean;
 }
 

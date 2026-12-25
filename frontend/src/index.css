@@ -5178,6 +5178,53 @@ input, textarea, [contenteditable="true"], .entry__review, .profile-bio, .select
   flex-wrap: wrap;
 }
 
+.friend-activity-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.friend-activity-group__extra {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding-left: 0.85rem;
+  border-left: 2px solid var(--border-subtle);
+}
+
+.friend-activity-group__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding-left: 0.25rem;
+}
+
+.friend-activity-group__btn {
+  background: transparent;
+  border: none;
+  padding: 0.2rem 0.35rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--accent-green);
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.friend-activity-group__btn:hover {
+  background-color: rgba(0, 224, 84, 0.08);
+  color: var(--text-white);
+}
+
+.friend-activity-group__btn--muted {
+  color: var(--text-muted);
+}
+
+.friend-activity-group__btn--muted:hover {
+  background-color: rgba(255, 255, 255, 0.06);
+  color: var(--text-white);
+}
+
 @media (max-width: 768px) {
   .profile-follow-bar {
     justify-content: center;

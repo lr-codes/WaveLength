@@ -401,9 +401,9 @@ export default function Recommendations() {
             <span className="section__label">MOTOR PERSONALIZADO · PARA TI</span>
             <h1 className="page-title">Recomendaciones para ti</h1>
             <p className="muted small">
-              {data?.taste.totalDiaryAlbums
-                ? `Analizados ${data.taste.totalDiaryAlbums} álbumes de tu diario${data.taste.usedSpotify ? ' + tu actividad reciente de Spotify' : ''} para encontrar joyas que aún no has escuchado.`
-                : 'Descubre discos y artistas afines a tus gustos, hábitos recientes y mejores valoraciones.'}
+              {(data?.taste.totalCollectionAlbums || data?.taste.totalDiaryAlbums)
+                ? `Analizados ${data.taste.totalCollectionAlbums || data.taste.totalDiaryAlbums} álbumes de tu colección completa${data.taste.totalRatedAlbums ? ` (${data.taste.totalRatedAlbums} valorados)` : ''}${data.taste.usedSpotify ? ' + tu actividad reciente de Spotify' : ''} para encontrar joyas que aún no has escuchado.`
+                : 'Descubre discos y artistas afines a toda tu colección de álbumes escuchados, favoritos y hábitos recientes.'}
             </p>
           </div>
           <div className="rec-hero__actions">
@@ -424,8 +424,27 @@ export default function Recommendations() {
           </div>
         </div>
 
-        {data && (data.taste.recentArtists.length > 0 || data.taste.topGenres.length > 0) && (
+        {data &&
+          (data.taste.recentArtists.length > 0 ||
+            (data.taste.topCollectionArtists?.length || data.taste.topRatedArtists.length) > 0 ||
+            data.taste.topGenres.length > 0) && (
           <div className="rec-dna">
+            {(data.taste.topCollectionArtists?.length || data.taste.topRatedArtists.length) > 0 && (
+              <div className="rec-dna__row">
+                <span className="rec-dna__label">⭐ Artistas clave de tu colección:</span>
+                <div className="rec-dna__pills">
+                  {(data.taste.topCollectionArtists || data.taste.topRatedArtists).slice(0, 6).map((a) => (
+                    <Link
+                      key={a}
+                      to={`/artist/name/${encodeURIComponent(a)}`}
+                      className="chip chip--xs chip--tag-link"
+                    >
+                      {a}
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            )}
             {data.taste.recentArtists.length > 0 && (
               <div className="rec-dna__row">
                 <span className="rec-dna__label">🔥 Hábitos recientes:</span>
@@ -455,7 +474,7 @@ export default function Recommendations() {
               <div className="rec-dna__row">
                 <span className="rec-dna__label">🧭 Tus géneros clave:</span>
                 <div className="rec-dna__pills">
-                  {data.taste.topGenres.slice(0, 5).map((g) => (
+                  {data.taste.topGenres.slice(0, 6).map((g) => (
                     <Link
                       key={g}
                       to={`/search?genre=${encodeURIComponent(g)}`}
@@ -480,8 +499,8 @@ export default function Recommendations() {
               ...(friendRecs.length > 0 ? ([['friends', `💌 De amigos (${friendRecs.length})`]] as [RecFilter, string][]) : []),
               ...(data
                 ? ([
+                    ['favorites', `⭐ Según tu colección (${data.favorites.length})`],
                     ['habits', `🔥 Hábitos recientes (${data.habits.length})`],
-                    ['favorites', `⭐ Por tus ≥ 4★ (${data.favorites.length})`],
                     ['artists', `🎸 Artistas similares (${data.similarArtists.length})`],
                     ['genres', `🧭 Tus géneros (${data.genres.length})`],
                   ] as [RecFilter, string][])
@@ -506,14 +525,14 @@ export default function Recommendations() {
 
       {loading && friendRecs.length === 0 ? (
         <section className="section">
-          <p className="muted small mb-sm">Analizando tu diario musical y buscando discos afines…</p>
+          <p className="muted small mb-sm">Analizando tu colección completa de álbumes escuchados y buscando discos afines…</p>
           <SkeletonGrid count={6} />
         </section>
       ) : totalRecs === 0 ? (
         <EmptyState>
           <p>Todavía necesitamos conocer un poco más tus gustos musicales.</p>
           <p className="muted small mt-xs">
-            Registra o valora algunos álbumes en tu diario (o conecta Spotify en Ajustes) y aquí aparecerán
+            Añade o valora algunos álbumes en tu colección (o conecta Spotify en Ajustes) y aquí aparecerán
             recomendaciones hechas a tu medida.
           </p>
           <div className="mt">
@@ -624,7 +643,20 @@ export default function Recommendations() {
             </section>
           )}
 
-          {/* 1. Hábitos recientes */}
+          {/* 1. Según tu colección completa y favoritos */}
+          {data && (filter === 'all' || filter === 'favorites') && data.favorites.length > 0 && (
+            <section className="section">
+              <div className="section__head">
+                <div>
+                  <span className="section__label">AFINIDAD CON TODA TU COLECCIÓN</span>
+                  <h2>⭐ Según tu colección y artistas favoritos</h2>
+                </div>
+              </div>
+              <div className="rec-grid">{data.favorites.map(renderAlbumCard)}</div>
+            </section>
+          )}
+
+          {/* 2. Hábitos recientes */}
           {data && (filter === 'all' || filter === 'habits') && data.habits.length > 0 && (
             <section className="section">
               <div className="section__head">
@@ -634,19 +666,6 @@ export default function Recommendations() {
                 </div>
               </div>
               <div className="rec-grid">{data.habits.map(renderAlbumCard)}</div>
-            </section>
-          )}
-
-          {/* 2. Porque te encantaron tus ≥ 4★ */}
-          {data && (filter === 'all' || filter === 'favorites') && data.favorites.length > 0 && (
-            <section className="section">
-              <div className="section__head">
-                <div>
-                  <span className="section__label">AFINIDAD CON TUS MEJORES VALORACIONES</span>
-                  <h2>⭐ Porque te encantaron tus discos ≥ 4★</h2>
-                </div>
-              </div>
-              <div className="rec-grid">{data.favorites.map(renderAlbumCard)}</div>
             </section>
           )}
 

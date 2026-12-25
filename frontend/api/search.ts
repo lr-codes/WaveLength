@@ -19,10 +19,10 @@ export default route(async (req: VercelRequest, res: VercelResponse) => {
     const data = await generateRecommendations({
       recentArtists: strArr(req.body.recentArtists, 12),
       recentGenres: strArr(req.body.recentGenres, 12),
-      topRatedArtists: strArr(req.body.topRatedArtists, 20),
-      topGenres: strArr(req.body.topGenres, 15),
-      excludeKeys: strArr(req.body.excludeKeys, 4000),
-      excludeMbids: strArr(req.body.excludeMbids, 4000),
+      topRatedArtists: strArr(req.body.topRatedArtists, 24),
+      topGenres: strArr(req.body.topGenres, 18),
+      excludeKeys: strArr(req.body.excludeKeys, 6000),
+      excludeMbids: strArr(req.body.excludeMbids, 6000),
       seedOffset: Number(req.body.seedOffset || 0) || 0,
     });
     res.setHeader('Cache-Control', 'private, max-age=120');
