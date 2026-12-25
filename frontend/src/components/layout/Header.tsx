@@ -25,7 +25,44 @@ export default function Header() {
       <div className="header__inner container">
         <Link to="/" className="logo" id="nav-logo" aria-label="Wavelength, inicio">
           <span className="logo__mark" aria-hidden>
-            <svg viewBox="0 0 32 32" width="26" height="26"><path d="M2 16c3 0 3-8 6-8s3 16 6 16 3-20 6-20 3 24 6 24 3-12 4-12" fill="none" stroke="url(#lg)" strokeWidth="2.6" strokeLinecap="round" /><defs><linearGradient id="lg" x1="0" x2="1"><stop offset="0" stopColor="#f59e6b" /><stop offset="1" stopColor="#f472b6" /></linearGradient></defs></svg>
+            <svg viewBox="0 0 512 512" width="28" height="28">
+              <defs>
+                <linearGradient id="nav-ring" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stopColor="#38bdf8" />
+                  <stop offset="50%" stopColor="#2563eb" />
+                  <stop offset="100%" stopColor="#f59e0b" />
+                </linearGradient>
+                <linearGradient id="nav-wave" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%" stopColor="#38bdf8" />
+                  <stop offset="50%" stopColor="#00e054" />
+                  <stop offset="100%" stopColor="#f59e0b" />
+                </linearGradient>
+                <mask id="nav-cut">
+                  <rect width="512" height="512" fill="white" />
+                  <path
+                    d="M 16 256 L 116 256 L 144 198 L 198 330 L 256 180 L 314 330 L 368 198 L 396 256 L 496 256"
+                    fill="none"
+                    stroke="black"
+                    strokeWidth="76"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </mask>
+              </defs>
+              <g mask="url(#nav-cut)">
+                <circle cx="256" cy="256" r="218" fill="#121a27" stroke="url(#nav-ring)" strokeWidth="14" />
+                <circle cx="256" cy="256" r="168" fill="none" stroke="rgba(255,255,255,0.16)" strokeWidth="8" />
+                <circle cx="256" cy="256" r="92" fill="url(#nav-ring)" fillOpacity="0.24" stroke="url(#nav-ring)" strokeWidth="10" />
+              </g>
+              <path
+                d="M 28 256 L 116 256 L 144 198 L 198 330 L 256 180 L 314 330 L 368 198 L 396 256 L 484 256"
+                fill="none"
+                stroke="url(#nav-wave)"
+                strokeWidth="34"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
           </span>
           <span className="logo__text">Wavelength</span>
         </Link>
