@@ -32,24 +32,24 @@ Documento vivo con el estado actual del proyecto, las funcionalidades ya complet
 - [x] **Catálogo musical en vivo con APIs públicas (sin placeholders):** Rankings reales de Apple Music RSS + Deezer Charts, buscador combinado (iTunes + Deezer + MusicBrainz) y detalle de álbumes con portadas HD y lista de canciones.
 - [x] **Autenticación y perfil propio:** Registro con comprobación de `@usuario` en vivo, login, recuperación de contraseña, edición de perfil con subida de foto desde galería/PC, estado «Escuchando ahora» (desde perfil y mini-menú Liquid Glass del botón `＋`), Spotify en directo público opcional, Top 5 favoritos / por género, últimos escuchados, vista «Todos los álbumes» con ordenación/filtros avanzados, diario, listas, watchlist y exportación CSV.
 - [x] **Listas personalizadas:** Crear, editar, añadir/quitar álbumes con búsqueda en vivo, privacidad Pública/Privada y explorar listas de la comunidad.
-- [x] **Top Global público de la comunidad (`/leaderboard`):** Ranking público de quién ha escuchado más álbumes únicos en total y por cada género musical *(pendiente: Top por artista basado en escuchas de pistas > 50 canciones)*.
+- [x] **Top Global público de la comunidad (`/leaderboard`):** Ranking público de quién ha escuchado más álbumes únicos en total, por cada género musical y **por artista** (basado en escuchas acumuladas de pistas de Spotify > 50 canciones).
 
 ---
 
 ## 🚀 Ideas pendientes y su progreso
 
-### 1. 🟡 Conectividad completa con Spotify
-- **Progreso actual:** Integración completa implementada en código ([`frontend/api/spotify.ts`](frontend/api/spotify.ts), [`SpotifySuggestionsContext.tsx`](frontend/src/context/SpotifySuggestionsContext.tsx), [`SuggestionsBell.tsx`](frontend/src/components/spotify/SuggestionsBell.tsx) y [`Settings.tsx`](frontend/src/pages/Settings.tsx)).
+### 1. ✅ Conectividad completa con Spotify
+- **Progreso actual:** Completado ([`frontend/api/spotify.ts`](frontend/api/spotify.ts), [`SpotifySuggestionsContext.tsx`](frontend/src/context/SpotifySuggestionsContext.tsx), [`SuggestionsBell.tsx`](frontend/src/components/spotify/SuggestionsBell.tsx), [`Settings.tsx`](frontend/src/pages/Settings.tsx), [`Leaderboard.tsx`](frontend/src/pages/Leaderboard.tsx) y [`0012_spotify_track_plays.sql`](supabase/migrations/0012_spotify_track_plays.sql)).
 - **Hecho:**
   - [x] Flujo OAuth PKCE con tokens cifrados AES-256-GCM en Supabase.
   - [x] Todos los endpoints en Vercel Serverless: `status`, `login`, `callback`, `now-playing`, `recent`, `top-albums`, `saved-albums`, `suggestions` y acciones (`watchlist`, `accept`, `dismiss`).
   - [x] Resolución automática de álbumes de Spotify a IDs del catálogo público (iTunes/Deezer) con caché en `spotify_album_map`.
   - [x] **Detección del 70% (±5% de margen → desde el 65%, ej. 67%):** pop-up automático flotante en móvil y escritorio para añadir el álbum con 1 clic a **«Escuchar más tarde»** (o valorarlo al momento).
   - [x] App creada en Spotify Developer Dashboard, `SPOTIFY_CLIENT_ID` y `SPOTIFY_CLIENT_SECRET` configurados en Vercel y widget en directo funcionando.
-- **Qué falta:**
-  - [ ] **Tabla ligera de escuchas de pistas en Supabase (> 50 canciones vista):** guardar las pistas individuales escuchadas en base de datos para ir acumulándolas y:
-    - Detectar el 65% de un álbum aunque se escuche repartido en varios días o con más de 50 canciones entre medias (superando el límite de `recently-played?limit=50` de Spotify).
-    - Alimentar el **Top Global por Artista** (quién ha escuchado más música de cada artista en la comunidad).
+  - [x] **Tabla ligera de escuchas de pistas en Supabase (`spotify_track_plays`, > 50 canciones):**
+    - Acumula automáticamente las pistas escuchadas en Supabase para detectar el 65% de un álbum en ventana de 14 días aunque se escuche repartido en varios días o con más de 50 canciones entre medias.
+    - Alimenta la pestaña **🎤 Top 10 por artista** en `/leaderboard` mediante la función RPC `get_artist_leaderboard`.
+  - [x] Migración [`0012_spotify_track_plays.sql`](supabase/migrations/0012_spotify_track_plays.sql) ejecutada en Supabase → SQL Editor.
 
 ---
 
@@ -183,31 +183,27 @@ Documento vivo con el estado actual del proyecto, las funcionalidades ya complet
 
 ---
 
-### 12. 🟡 Notificaciones push nativas en móvil (Web Push PWA)
-- **Progreso actual:** Implementación completa en código ([`frontend/public/sw.js`](frontend/public/sw.js), [`frontend/api/push.ts`](frontend/api/push.ts), [`frontend/api/_lib/push.ts`](frontend/api/_lib/push.ts), [`frontend/src/utils/push.ts`](frontend/src/utils/push.ts), [`Settings.tsx`](frontend/src/pages/Settings.tsx), [`0010_push_subscriptions.sql`](supabase/migrations/0010_push_subscriptions.sql)). Solo falta ejecutar la migración SQL y añadir las claves VAPID en Vercel.
+### 12. ✅ Notificaciones push nativas en móvil (Web Push PWA)
+- **Progreso actual:** Completado y funcionando en producción ([`frontend/public/sw.js`](frontend/public/sw.js), [`frontend/api/push.ts`](frontend/api/push.ts), [`frontend/api/_lib/push.ts`](frontend/api/_lib/push.ts), [`frontend/src/utils/push.ts`](frontend/src/utils/push.ts), [`Settings.tsx`](frontend/src/pages/Settings.tsx), [`0010_push_subscriptions.sql`](supabase/migrations/0010_push_subscriptions.sql)).
 - **Hecho:**
-  - [x] Tabla `push_subscriptions` en Supabase con RLS por `user_id` ([`0010_push_subscriptions.sql`](supabase/migrations/0010_push_subscriptions.sql)).
+  - [x] Tabla `push_subscriptions` en Supabase con RLS por `user_id` ([`0010_push_subscriptions.sql`](supabase/migrations/0010_push_subscriptions.sql)) ejecutada en producción.
+  - [x] Claves **VAPID** (`VAPID_PUBLIC_KEY` y `VAPID_PRIVATE_KEY`) configuradas en Vercel y push verificado en móvil.
   - [x] Opción en **Ajustes** (*«Activar notificaciones en este dispositivo»* + botón *«Enviar prueba»* + guía iOS PWA) con suscripción mediante `pushManager.subscribe(...)`.
   - [x] Listeners `push` y `notificationclick` en [`frontend/public/sw.js`](frontend/public/sw.js) con portada, título, artista y navegación directa al álbum.
-  - [x] Envío instantáneo de push al recomendar un álbum a un amigo y al detectar un álbum ≥ 65% en Spotify.
-  - [x] Endpoint `/api/push?action=cron` (protegido con `CRON_SECRET`) listo para revisar Spotify en segundo plano.
-- **Qué falta (configuración en producción):**
-  - [ ] Ejecutar [`0010_push_subscriptions.sql`](supabase/migrations/0010_push_subscriptions.sql) en Supabase → SQL Editor.
-  - [ ] Generar par de claves **VAPID** (`npx web-push generate-vapid-keys`) y configurar `VAPID_PUBLIC_KEY` y `VAPID_PRIVATE_KEY` en Vercel.
-  - [ ] *(Opcional)* Configurar un cron externo o Vercel Cron cada 15 min llamando a `https://wave-length-five.vercel.app/api/push?action=cron` con `CRON_SECRET`.
+  - [x] Envío instantáneo de push al recomendar un álbum a un amigo, eventos sociales (respuestas, likes, seguidores) y al detectar un álbum ≥ 65% en Spotify.
 
 ---
 
 ## 🗂️ Orden sugerido de implementación
 
-1. ✅ **Conectividad completa con Spotify + Pop-up 70% (±5%)** *(credenciales y widget activos; pendiente solo tabla ligera de escuchas de pistas en Supabase)*.
+1. ✅ **Conectividad completa con Spotify + Pop-up 70% (±5%) + Top Global por Artista** *(funcionando en producción)*.
 2. ✅ **Estrellas deslizables + mejora general de animaciones + interfaz minimalista móvil**.
-3. ✅ **Reviews completas en los álbumes** *(edición, likes, orden, filtros y spoilers)*.
+3. ✅ **Reviews completas en los álbumes** *(edición, likes, respuestas, orden, filtros y spoilers)*.
 4. ✅ **Estadísticas mensuales por género, año, década y artista**.
 5. ✅ **Perfiles de artistas** *(Top 3, géneros, barra de progreso, separación por formato/edición, coexistencia Original/Deluxe y fechas reales vía MusicBrainz)*.
-6. 🟡 **Precisión de géneros y subgéneros (estilo RYM)** *(árbol de 3 niveles + MusicBrainz hechos; pendiente solo votación comunitaria a futuro)*.
-7. 🟡 **Notificaciones push nativas en móvil (Web Push PWA)** *(código completo: Service Worker, `/api/push`, Ajustes y push al recomendar álbumes; pendiente solo ejecutar migración `0010` y añadir claves VAPID en Vercel)*.
-8. ⬜ **Nuevos lanzamientos añadidos por usuarios + control de veracidad**.
-9. ⬜ **Página de recomendaciones** *(detección de géneros/artistas que más escuchas + sugerencias personalizadas)*.
+6. ✅ **Página de recomendaciones** *(detección de géneros/artistas que más escuchas + colección completa + sugerencias personalizadas)*.
+7. ✅ **Notificaciones push nativas en móvil (Web Push PWA)** *(funcionando en producción)*.
+8. 🟡 **Precisión de géneros y subgéneros (estilo RYM)** *(árbol de 3 niveles + MusicBrainz hechos; pendiente solo votación comunitaria a futuro)*.
+9. ⬜ **Catálogo profundo (nicho RYM) y nuevos lanzamientos añadidos por usuarios + control de veracidad**.
 10. ⬜ **Posible migración del backend a NestJS** *(cuando se necesiten cron jobs, caché compartida, WebSockets o una API centralizada dedicada)*.
 11. ⬜ **Publicación en Google Play y Apple App Store** *(empaquetado con Capacitor, requisitos legales/técnicos y despliegue Android/iOS)*.

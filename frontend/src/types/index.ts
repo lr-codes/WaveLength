@@ -313,6 +313,32 @@ export interface CommunityLeaderboard {
   };
 }
 
+export interface ArtistLeaderboardUserRow {
+  user: PublicUserRef;
+  playsCount: number;
+  uniqueTracks: number;
+  uniqueAlbums: number;
+  totalMinutes: number;
+}
+
+export interface ArtistLeaderboardSummary {
+  artistKey: string;
+  artistName: string;
+  totalPlays: number;
+  usersCount: number;
+}
+
+export interface CommunityArtistLeaderboard {
+  artists: ArtistLeaderboardSummary[];
+  byArtist: Record<string, ArtistLeaderboardUserRow[]>;
+  totals: {
+    usersCount: number;
+    totalPlays: number;
+    artistsCount: number;
+  };
+  missingTable?: boolean;
+}
+
 export interface FriendRecommendation {
   id: string;
   sender: PublicUserRef;

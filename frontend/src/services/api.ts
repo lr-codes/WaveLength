@@ -9,9 +9,12 @@ import type {
   BugReportStatus,
   AlbumFriendActivity,
   AlbumMe,
+  ArtistLeaderboardSummary,
+  ArtistLeaderboardUserRow,
   ArtistReleaseItem,
   ArtistSearchResult,
   AuthResponse,
+  CommunityArtistLeaderboard,
   CommunityLeaderboard,
   CsvImportResult,
   CustomList,
@@ -24,6 +27,7 @@ import type {
   LeaderboardUserRow,
   LogEntry,
   NowPlaying,
+  PublicUserRef,
   RecommendationsPayload,
   ReviewReply,
   SearchResult,
@@ -3655,6 +3659,162 @@ export async function getCommunityLeaderboard(
 
   const dataset = await fetchRawLeaderboardDataset();
   const result = computeLeaderboardForPeriod(dataset, period);
+  setCached(periodKey, result, 3 * 60 * 1000, false);
+  return result;
+}
+
+export function getCachedArtistLeaderboard(
+  period: LeaderboardPeriod = 'all'
+): CommunityArtistLeaderboard | null {
+  return getCached<CommunityArtistLeaderboard>(`leaderboard:artists:period:${period}`);
+}
+
+export async function getCommunityArtistLeaderboard(
+  period: LeaderboardPeriod = 'all'
+): Promise<CommunityArtistLeaderboard> {
+  const empty: CommunityArtistLeaderboard = {
+    artists: [],
+    byArtist: {},
+    totals: { usersCount: 0, totalPlays: 0, artistsCount: 0 },
+  };
+  if (!isSupabaseConfigured()) return empty;
+
+  const periodKey = `leaderboard:artists:period:${period}`;
+  const cached = getCached<CommunityArtistLeaderboard>(periodKey, false);
+  if (cached) return cached;
+
+  const periodDays: Record<Exclude<LeaderboardPeriod, 'all'>, number> = {
+    '1m': 30,
+    '3m': 90,
+    '6m': 180,
+    '1y': 365,
+  };
+  const sinceIso =
+    period === 'all'
+      ? null
+      : new Date(Date.now() - periodDays[period] * 24 * 60 * 60 * 1000).toISOString();
+
+  const { data: rows, error } = await supabase.rpc('get_artist_leaderboard', {
+    p_since: sinceIso,
+  });
+
+  if (error) {
+    const msg = String(error.message || '').toLowerCase();
+    if (
+      error.code === '42883' ||
+      error.code === '42P01' ||
+      error.code === 'PGRST202' ||
+      msg.includes('get_artist_leaderboard') ||
+      msg.includes('spotify_track_plays')
+    ) {
+      return { ...empty, missingTable: true };
+    }
+    throw new Error(error.message || 'No se pudo cargar el ranking por artista');
+  }
+
+  const list = (rows || []) as {
+    artist_key: string;
+    artist_name: string;
+    user_id: string;
+    plays_count: number | string;
+    unique_tracks: number | string;
+    unique_albums: number | string;
+    total_ms: number | string;
+  }[];
+
+  if (list.length === 0) {
+    setCached(periodKey, empty, 2 * 60 * 1000, false);
+    return empty;
+  }
+
+  const userIds = Array.from(new Set(list.map((r) => r.user_id).filter(Boolean)));
+  const profilesMap = new Map<string, PublicUserRef>();
+
+  for (let i = 0; i < userIds.length; i += 200) {
+    const chunk = userIds.slice(i, i + 200);
+    const { data: profs } = await supabase
+      .from('profiles')
+      .select('id, username, profile_picture')
+      .in('id', chunk);
+    for (const p of profs || []) {
+      profilesMap.set(p.id, {
+        _id: p.id,
+        username: p.username,
+        profilePicture: p.profile_picture || undefined,
+      });
+    }
+  }
+
+  const byArtistMap = new Map<
+    string,
+    { artistName: string; totalPlays: number; rows: ArtistLeaderboardUserRow[] }
+  >();
+  const globalUsers = new Set<string>();
+  let totalPlays = 0;
+
+  for (const r of list) {
+    const user = profilesMap.get(r.user_id);
+    if (!user || !r.artist_key) continue;
+
+    const playsCount = Number(r.plays_count || 0);
+    const uniqueTracks = Number(r.unique_tracks || 0);
+    const uniqueAlbums = Number(r.unique_albums || 0);
+    const totalMinutes = Math.round(Number(r.total_ms || 0) / 60_000);
+    if (playsCount <= 0) continue;
+
+    globalUsers.add(user._id);
+    totalPlays += playsCount;
+
+    let bucket = byArtistMap.get(r.artist_key);
+    if (!bucket) {
+      bucket = {
+        artistName: r.artist_name || r.artist_key,
+        totalPlays: 0,
+        rows: [],
+      };
+      byArtistMap.set(r.artist_key, bucket);
+    }
+    bucket.totalPlays += playsCount;
+    bucket.rows.push({
+      user,
+      playsCount,
+      uniqueTracks,
+      uniqueAlbums,
+      totalMinutes,
+    });
+  }
+
+  const artists: ArtistLeaderboardSummary[] = [];
+  const byArtist: Record<string, ArtistLeaderboardUserRow[]> = {};
+
+  for (const [artistKey, info] of byArtistMap.entries()) {
+    info.rows.sort(
+      (a, b) =>
+        b.playsCount - a.playsCount ||
+        b.uniqueTracks - a.uniqueTracks ||
+        b.totalMinutes - a.totalMinutes
+    );
+    byArtist[artistKey] = info.rows.slice(0, 50);
+    artists.push({
+      artistKey,
+      artistName: info.artistName,
+      totalPlays: info.totalPlays,
+      usersCount: info.rows.length,
+    });
+  }
+
+  artists.sort((a, b) => b.totalPlays - a.totalPlays || b.usersCount - a.usersCount);
+
+  const result: CommunityArtistLeaderboard = {
+    artists: artists.slice(0, 120),
+    byArtist,
+    totals: {
+      usersCount: globalUsers.size,
+      totalPlays,
+      artistsCount: artists.length,
+    },
+  };
+
   setCached(periodKey, result, 3 * 60 * 1000, false);
   return result;
 }

@@ -20,7 +20,8 @@ const SCOPES = [
 const LISTEN_TARGET_RATIO = 0.7;
 const LISTEN_MARGIN_RATIO = 0.05;
 const LISTEN_MIN_RATIO = LISTEN_TARGET_RATIO - LISTEN_MARGIN_RATIO; // 0.65
-const WINDOW_MS = 24 * 60 * 60 * 1000;
+// Ventana acumulada de 14 días apoyada en public.spotify_track_plays (supera el límite de 50 canciones de Spotify)
+const WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
 
 const b64url = (b: Buffer) =>
   b.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -32,6 +33,14 @@ const norm = (s: string) =>
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/\(.*?\)|\[.*?\]/g, '')
     .replace(/[^a-z0-9]/g, '');
+
+const normalizeArtistKey = (name: string) =>
+  name
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
 
 function isSpotifyConfigured() {
   return Boolean(process.env.SPOTIFY_CLIENT_ID);
@@ -281,8 +290,60 @@ function dayKeyUtc(d: Date) {
 }
 
 /**
- * Analiza las escuchas recientes (+ canción actual) de Spotify y crea sugerencias
- * cuando el usuario escucha >= 65% (70% con ±5% de margen de error) de un álbum.
+ * Persiste en public.spotify_track_plays las pistas recientes de Spotify (deduplicadas por user_id + track_id + played_at).
+ * Permite superar el límite de 50 canciones de recently-played y alimentar el Top Global por Artista.
+ */
+async function recordTrackPlays(userId: string, recentItems: any[]): Promise<void> {
+  if (!Array.isArray(recentItems) || recentItems.length === 0) return;
+
+  const rows: any[] = [];
+  const seenKeys = new Set<string>();
+
+  for (const it of recentItems) {
+    const track = it?.track;
+    const album = track?.album;
+    const playedAt = it?.played_at;
+    if (!track?.id || !album?.id || !playedAt) continue;
+
+    const dedupeKey = `${track.id}::${playedAt}`;
+    if (seenKeys.has(dedupeKey)) continue;
+    seenKeys.add(dedupeKey);
+
+    const primaryArtist = track.artists?.[0] || album.artists?.[0];
+    const artistName = String(primaryArtist?.name || '').trim();
+    const artistKey = normalizeArtistKey(artistName);
+    if (!artistName || !artistKey) continue;
+
+    rows.push({
+      user_id: userId,
+      track_id: String(track.id),
+      album_id: String(album.id),
+      album_title: String(album.name || '').slice(0, 260),
+      album_total_tracks: Number(album.total_tracks) > 0 ? Number(album.total_tracks) : null,
+      album_cover: album.images?.[0]?.url || null,
+      artist_name: artistName.slice(0, 200),
+      artist_key: artistKey.slice(0, 200),
+      artist_spotify_id: primaryArtist?.id ? String(primaryArtist.id) : null,
+      played_at: new Date(playedAt).toISOString(),
+      duration_ms: Number(track.duration_ms) > 0 ? Math.round(Number(track.duration_ms)) : null,
+    });
+  }
+
+  if (rows.length === 0) return;
+
+  try {
+    const supabase = db();
+    await supabase
+      .from('spotify_track_plays')
+      .upsert(rows, { onConflict: 'user_id,track_id,played_at', ignoreDuplicates: true });
+  } catch {
+    // Si aún no se ha ejecutado la migración 0012_spotify_track_plays.sql, seguir sin romper nada
+  }
+}
+
+/**
+ * Analiza las escuchas acumuladas en Supabase (últimos 14 días) + recientes + canción actual
+ * y crea sugerencias cuando el usuario escucha >= 65% (70% con ±5% de margen) de un álbum.
  */
 async function detectAlbumSuggestions(userId: string, token: string): Promise<number> {
   const supabase = db();
@@ -293,31 +354,68 @@ async function detectAlbumSuggestions(userId: string, token: string): Promise<nu
     spotifyFetch(token, '/me/player/currently-playing').catch(() => null),
   ]);
 
-  const byAlbum = new Map<string, { album: any; plays: { trackId: string; at: number }[] }>();
+  const recentItems: any[] = recentData?.items || [];
+  await recordTrackPlays(userId, recentItems);
 
-  for (const it of recentData?.items || []) {
-    const album = it.track?.album;
-    if (!album?.id || !it.track?.id) continue;
-    if (!byAlbum.has(album.id)) byAlbum.set(album.id, { album, plays: [] });
-    byAlbum.get(album.id)!.plays.push({
-      trackId: it.track.id,
-      at: new Date(it.played_at).getTime(),
-    });
+  const windowStartIso = new Date(Date.now() - WINDOW_MS).toISOString();
+
+  // Cargar historial acumulado de pistas de los últimos 14 días desde Supabase (> 50 canciones)
+  let persistedPlays: any[] = [];
+  try {
+    const { data: dbPlays } = await supabase
+      .from('spotify_track_plays')
+      .select('track_id, album_id, album_title, album_total_tracks, album_cover, artist_name, played_at')
+      .eq('user_id', userId)
+      .gte('played_at', windowStartIso)
+      .order('played_at', { ascending: false })
+      .limit(2000);
+    persistedPlays = dbPlays || [];
+  } catch {
+    persistedPlays = [];
   }
 
-  // Incluir también la pista que está sonando ahora si lleva más de 30s
+  const byAlbum = new Map<string, { album: any; plays: { trackId: string; at: number }[] }>();
+
+  const pushPlay = (albumObj: any, trackId: string, atMs: number) => {
+    if (!albumObj?.id || !trackId || !Number.isFinite(atMs)) return;
+    let bucket = byAlbum.get(albumObj.id);
+    if (!bucket) {
+      bucket = { album: albumObj, plays: [] };
+      byAlbum.set(albumObj.id, bucket);
+    } else if (!bucket.album.images?.length && albumObj.images?.length) {
+      bucket.album = albumObj;
+    }
+    bucket.plays.push({ trackId, at: atMs });
+  };
+
+  // 1. Pistas recién devueltas por Spotify (tienen metadatos completos del álbum)
+  for (const it of recentItems) {
+    const album = it.track?.album;
+    if (!album?.id || !it.track?.id) continue;
+    pushPlay(album, it.track.id, new Date(it.played_at).getTime());
+  }
+
+  // 2. Pistas acumuladas en Supabase (cubre escuchas repartidas en varios días y > 50 canciones)
+  for (const row of persistedPlays) {
+    if (!row.album_id || !row.track_id) continue;
+    const syntheticAlbum = {
+      id: row.album_id,
+      name: row.album_title || '',
+      total_tracks: row.album_total_tracks || 0,
+      images: row.album_cover ? [{ url: row.album_cover }] : [],
+      artists: row.artist_name ? [{ name: row.artist_name }] : [],
+    };
+    pushPlay(syntheticAlbum, row.track_id, new Date(row.played_at).getTime());
+  }
+
+  // 3. Incluir también la pista que está sonando ahora si lleva más de 30s
   if (
     currentData?.currently_playing_type === 'track' &&
     currentData.item?.id &&
     currentData.item?.album?.id &&
     (currentData.progress_ms ?? 0) >= 30_000
   ) {
-    const album = currentData.item.album;
-    if (!byAlbum.has(album.id)) byAlbum.set(album.id, { album, plays: [] });
-    byAlbum.get(album.id)!.plays.push({
-      trackId: currentData.item.id,
-      at: Date.now(),
-    });
+    pushPlay(currentData.item.album, currentData.item.id, Date.now());
   }
 
   // Cargar watchlist actual del usuario para no sugerir discos que ya tiene en "Escuchar más tarde"
@@ -361,34 +459,33 @@ async function detectAlbumSuggestions(userId: string, token: string): Promise<nu
     const detectedAt = new Date(bestEnd || Date.now());
     const dKey = dayKeyUtc(detectedAt);
 
-    // ¿Ya existe una sugerencia para este álbum hoy (pendiente, aceptada o descartada)?
+    // ¿Ya existe una sugerencia reciente (últimos 14 días) para este álbum (pendiente, aceptada o descartada)?
     const { data: existingSug } = await supabase
       .from('listen_suggestions')
       .select('id')
       .eq('user_id', userId)
       .eq('spotify_id', album.id)
-      .eq('day_key', dKey)
+      .gte('detected_at', windowStartIso)
+      .limit(1)
       .maybeSingle();
     if (existingSug) continue;
 
     const [mapped] = await mapSpotifyAlbums([album], 1);
     if (mapped.mbid && watchlistMbids.has(mapped.mbid)) continue;
 
-    // ¿Ya lo registró hoy en su diario?
+    // ¿Ya lo registró recientemente (en los últimos 14 días) en su diario?
     if (mapped.mbid) {
       const { data: dbAlbum } = await supabase.from('albums').select('id').eq('mbid', mapped.mbid).maybeSingle();
       if (dbAlbum) {
-        const startDay = `${dKey}T00:00:00.000Z`;
-        const endDay = `${dKey}T23:59:59.999Z`;
-        const { data: loggedToday } = await supabase
+        const { data: loggedRecently } = await supabase
           .from('log_entries')
           .select('id')
           .eq('user_id', userId)
           .eq('album_id', dbAlbum.id)
-          .gte('listened_at', startDay)
-          .lte('listened_at', endDay)
+          .gte('listened_at', windowStartIso)
+          .limit(1)
           .maybeSingle();
-        if (loggedToday) continue;
+        if (loggedRecently) continue;
       }
     }
 
@@ -645,6 +742,7 @@ export default route(async (req: VercelRequest, res: VercelResponse) => {
     }
 
     const data = await spotifyFetch(token, '/me/player/recently-played?limit=50').catch(() => null);
+    await recordTrackPlays(userId, data?.items || []);
     const groups = new Map<string, { album: any; last: string; tracks: Set<string> }>();
 
     for (const it of data?.items || []) {
