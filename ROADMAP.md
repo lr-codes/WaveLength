@@ -194,6 +194,47 @@ Documento vivo con el estado actual del proyecto, las funcionalidades ya complet
 
 ---
 
+### 13. ✅ Rendimiento, Code-splitting y modularización
+- **Progreso actual:** Completado ([`App.tsx`](frontend/src/App.tsx), [`vite.config.ts`](frontend/vite.config.ts), [`frontend/src/services/api/`](frontend/src/services/api/) y [`api.ts`](frontend/src/services/api.ts)).
+- **Hecho:**
+  - [x] **Code-splitting por rutas (`React.lazy` + `<Suspense>`):** las 10 páginas ahora se cargan bajo demanda; el bundle principal bajó de **930 KB → 189 KB** (~80% menos) y desapareció el aviso de chunks > 500 KB.
+  - [x] **Manual chunks en Vite (`vite.config.ts`):** separados `vendor-react`, `vendor-supabase` y `vendor-http` para maximizar el caché entre despliegues.
+  - [x] **Modularización de [`api.ts`](frontend/src/services/api.ts):** dividido en 12 módulos por dominio (`core`, `auth`, `albums`, `diary`, `lists`, `csv`, `spotify`, `social`, `recommendations`, `leaderboard`, `bugs`, `push`) re-exportados desde el barrel `api.ts`.
+
+---
+
+### 14. ⬜ Tarjetas compartibles personalizables (Stories, WhatsApp y compartir nativo)
+- **Progreso actual:** Pendiente de implementar.
+- **Objetivos:**
+  - [ ] **Generación de imágenes en cliente (Canvas API, sin servidor):** exportar en PNG de alta calidad + botón de compartir nativo (`navigator.share`) en móvil y descarga directa en escritorio.
+  - [ ] **Tipos de tarjetas disponibles:**
+    - **Resumen mensual / anual** (*Wavelength Wrapped* con álbumes top, géneros y estadísticas).
+    - **Top 5 / álbumes favoritos** (general o por género).
+    - **Reseña individual** (portada HD, estrellas, extracto de la reseña y `@usuario`).
+    - **Listas personalizadas** (collage de portadas, título, descripción y recuento de álbumes).
+  - [ ] **Personalización visual antes de compartir:** elegir formato (**Stories 9:16**, **Post cuadrado 1:1** o **horizontal 16:9**), tema/paleta de colores o fondo con portada difuminada, y toggles para mostrar u ocultar `@usuario`, nota media, texto de reseña o fecha.
+
+---
+
+### 15. ⬜ Cron automático de Spotify en segundo plano
+- **Progreso actual:** Pendiente de implementar *(la función `checkSpotifySuggestionsForUser` ya existe en [`frontend/api/spotify.ts`](frontend/api/spotify.ts))*.
+- **Objetivos:**
+  - [ ] Endpoint cron protegido con `CRON_SECRET` que recorra periódicamente las cuentas con Spotify conectado.
+  - [ ] Acumular pistas en `spotify_track_plays` automáticamente aunque el usuario no abra la app, mejorando la precisión del **Top Global por Artista**.
+  - [ ] Disparar notificaciones push al detectar un álbum ≥ 65% escuchado en segundo plano.
+  - [ ] Configurar ejecución periódica (cada 15–30 min mediante cron externo gratuito o Vercel Cron).
+
+---
+
+### 16. ⬜ Objetivos mensuales y anuales de escucha
+- **Progreso actual:** Pendiente de implementar.
+- **Objetivos:**
+  - [ ] Permitir configurar una **meta anual** y/o **meta mensual** de álbumes escuchados (ej. *«100 discos en 2026»*, *«10 discos este mes»*) desde el Perfil o Ajustes.
+  - [ ] Mostrar barra de progreso visual en el Perfil y en Estadísticas, con indicador de ritmo (*vas adelantado / al día / X discos por detrás*).
+  - [ ] Persistencia en Supabase (en `profiles` o tabla de objetivos) para sincronizar entre dispositivos y consultar el histórico de metas cumplidas por año.
+
+---
+
 ## 🗂️ Orden sugerido de implementación
 
 1. ✅ **Conectividad completa con Spotify + Pop-up 70% (±5%) + Top Global por Artista** *(funcionando en producción)*.
@@ -203,7 +244,11 @@ Documento vivo con el estado actual del proyecto, las funcionalidades ya complet
 5. ✅ **Perfiles de artistas** *(Top 3, géneros, barra de progreso, separación por formato/edición, coexistencia Original/Deluxe y fechas reales vía MusicBrainz)*.
 6. ✅ **Página de recomendaciones** *(detección de géneros/artistas que más escuchas + colección completa + sugerencias personalizadas)*.
 7. ✅ **Notificaciones push nativas en móvil (Web Push PWA)** *(funcionando en producción)*.
-8. 🟡 **Precisión de géneros y subgéneros (estilo RYM)** *(árbol de 3 niveles + MusicBrainz hechos; pendiente solo votación comunitaria a futuro)*.
-9. ⬜ **Catálogo profundo (nicho RYM) y nuevos lanzamientos añadidos por usuarios + control de veracidad**.
-10. ⬜ **Posible migración del backend a NestJS** *(cuando se necesiten cron jobs, caché compartida, WebSockets o una API centralizada dedicada)*.
-11. ⬜ **Publicación en Google Play y Apple App Store** *(empaquetado con Capacitor, requisitos legales/técnicos y despliegue Android/iOS)*.
+8. ✅ **Rendimiento, Code-splitting y modularización de `api.ts`** *(bundle principal reducido de 930 KB a 189 KB + 12 módulos de API)*.
+9. ⬜ **Cron automático de Spotify en segundo plano** *(acumulación de pistas y push del 65% sin abrir la app)*.
+10. ⬜ **Tarjetas compartibles personalizables** *(resumen mensual/anual, Top 5, reseñas y listas con estilos configurables)*.
+11. ⬜ **Objetivos mensuales y anuales de escucha** *(metas configurables, barra de progreso y ritmo)*.
+12. 🟡 **Precisión de géneros y subgéneros (estilo RYM)** *(árbol de 3 niveles + MusicBrainz hechos; pendiente solo votación comunitaria a futuro)*.
+13. ⬜ **Catálogo profundo (nicho RYM) y nuevos lanzamientos añadidos por usuarios + control de veracidad**.
+14. ⬜ **Posible migración del backend a NestJS** *(cuando se necesiten cron jobs, caché compartida, WebSockets o una API centralizada dedicada)*.
+15. ⬜ **Publicación en Google Play y Apple App Store** *(empaquetado con Capacitor, requisitos legales/técnicos y despliegue Android/iOS)*.
